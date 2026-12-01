@@ -76,6 +76,12 @@ func (s *Service) rpc(ctx context.Context, chat Chat, r rpcRequest) (any, error)
 		return map[string]any{"protocolVersion": "2024-11-05", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]any{"name": "relay", "version": "1.0.0"}}, nil
 	case "ping", "notifications/initialized":
 		return map[string]any{}, nil
+	case "relay/permission":
+		// The operator's confirmation hook (permission.go), not an MCP method.
+		if chat.Mode != operatorMode {
+			return nil, errors.New("confirmation is for operator chats")
+		}
+		return s.permission(ctx, chat, r.Params)
 	case "tools/list":
 		definitions := s.chatTools(chat)
 		return map[string]any{"tools": definitions}, nil

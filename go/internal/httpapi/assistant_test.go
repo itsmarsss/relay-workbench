@@ -30,6 +30,14 @@ func TestConversationHTTPBoundary(t *testing.T) {
 		{"POST", "/api/chats/id/unknown", `{}`, token, "", 405},
 		{"POST", "/api/chats/id/send", `{}`, token, "", 200},
 		{"GET", "/api/chats", "", "" + token, "", 200},
+		// Inline confirmations and the queue: POST only, with the session token.
+		{"POST", "/api/chats/id/permission", `{"approvalId":"a","decision":"allow"}`, "", "", 403},
+		{"POST", "/api/chats/id/permission", `{"approvalId":"a","decision":"allow"}`, token, "https://example.invalid", 403},
+		{"GET", "/api/chats/id/permission", "", token, "", 405},
+		{"PATCH", "/api/chats/id/permission", `{}`, token, "", 405},
+		{"POST", "/api/chats/id/permission", `{"approvalId":"a","decision":"allow"}`, token, "", 200},
+		{"POST", "/api/chats/id/unqueue", `{"messageId":"m"}`, token, "", 200},
+		{"DELETE", "/api/chats/id/unqueue", `{}`, token, "", 405},
 	} {
 		r := httptest.NewRequest(entry.method, "http://127.0.0.1:4311"+entry.path, strings.NewReader(entry.body))
 		r.Header.Set("X-Relay-Token", entry.key)
@@ -41,7 +49,7 @@ func TestConversationHTTPBoundary(t *testing.T) {
 			t.Fatalf("%s: %d %s", entry.path, w.Code, w.Body.String())
 		}
 	}
-	if a.calls != 2 {
+	if a.calls != 4 {
 		t.Fatalf("unexpected invocations %d", a.calls)
 	}
 }

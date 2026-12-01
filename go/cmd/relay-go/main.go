@@ -197,6 +197,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "--internal-assistant-mcp" {
 		os.Exit(assistant.MCPClient(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "--internal-assistant-hook" {
+		os.Exit(assistant.HookClient(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--internal-worker" {
 		os.Exit(process.Worker(os.Args[2:]))
 	}

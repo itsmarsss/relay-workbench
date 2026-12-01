@@ -20,7 +20,7 @@ func TestCodexToolProtocolPreservesPermissionBoundary(t *testing.T) {
 	chat, _ := s.Create("Tools", "")
 	sent := []map[string]any{}
 	closed := false
-	output := newStream(func(string, []ToolCall) error { return nil })
+	output := newStream(func(string, []ToolCall, []Part) error { return nil })
 	c := codexChat{service: s, chat: chat, thread: "thread", output: output, send: func(v any) error { sent = append(sent, v.(map[string]any)); return nil }, closeInput: func() error { closed = true; return nil }}
 	consume := func(v any) error { raw, _ := json.Marshal(v); return c.consume(context.Background(), string(raw)) }
 	if err := consume(map[string]any{"id": 8, "method": "item/commandExecution/requestApproval", "params": map[string]any{}}); err != nil {
@@ -78,7 +78,7 @@ func TestCodexHandshakeDisablesNativeEnvironment(t *testing.T) {
 }
 
 func TestPiStreamTracksToolCallsAndFailedAnswers(t *testing.T) {
-	s := newStream(func(string, []ToolCall) error { return nil })
+	s := newStream(func(string, []ToolCall, []Part) error { return nil })
 	for _, line := range []string{
 		`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"Hello"}}`,
 		`{"type":"tool_execution_start","toolCallId":"one","toolName":"list_tasks","args":{}}`,

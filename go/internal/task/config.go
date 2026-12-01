@@ -134,6 +134,27 @@ func ValidateConfig(raw map[string]any) (map[string]any, error) {
 		permissions[key] = value
 	}
 	config["workspaceAgent"] = map[string]any{"model": model, "effort": effort, "permissions": permissions}
+	// Extra steps the operator chat asks before running: command prefixes ("deploytool ship"),
+	// MCP tool patterns ("mcp__chat__send_*"), and "!" in front to block one outright. Relay's own
+	// list for git, gh and HTTP clients always applies.
+	if value, exists := assistant["confirmCommands"]; exists && value != nil {
+		items, ok := value.([]any)
+		if !ok || len(items) > 100 {
+			return nil, errors.New("confirmation rules must be a list of at most 100 lines")
+		}
+		rules := []any{}
+		for _, item := range items {
+			line, ok := item.(string)
+			line = strings.TrimSpace(line)
+			if !ok || len(line) > 200 || strings.ContainsAny(line, "\x00\n\r") {
+				return nil, errors.New("each confirmation rule is one line of at most 200 characters")
+			}
+			if line != "" {
+				rules = append(rules, line)
+			}
+		}
+		object(config["workspaceAgent"])["confirmCommands"] = rules
+	}
 	if value, exists := assistant["provider"]; exists {
 		provider, ok := value.(string)
 		if !ok || (provider != "codex" && provider != "claude" && provider != "pi") {
