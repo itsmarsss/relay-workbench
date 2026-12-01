@@ -190,6 +190,10 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
  if(process.argv.includes('--input-format')){console.log(JSON.stringify({type:'control_response',response:{request_id:'models',subtype:'success',response:{models:[{value:'fixture-model',displayName:'Fixture model'}]}}}));return;}
  console.log(JSON.stringify({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'Streaming answer'}}}));
  console.log(JSON.stringify({type:'assistant',message:{content:[{type:'tool_use',id:'tool',name:'mcp__relay__list_tasks',input:{}}]}}));
+ // Like Claude, run the PreToolUse hook Relay installs for operator chats before the tool.
+ const settings=process.argv.includes('--settings')?JSON.parse(process.argv[process.argv.indexOf('--settings')+1]):{};
+ const hook=settings.hooks?.PreToolUse?.[0]?.hooks?.[0]?.command;
+ if(hook)require('node:child_process').spawnSync('/bin/sh',['-c',hook],{input:JSON.stringify({hook_event_name:'PreToolUse',tool_name:'mcp__relay__list_tasks',tool_input:{},tool_use_id:'tool'})});
  console.log(JSON.stringify({type:'user',message:{content:[{type:'tool_result',tool_use_id:'tool',content:'[]'}]}}));
  setTimeout(()=>console.log(JSON.stringify({type:'result',is_error:false,result:'**Audit answer** with a [task link](#tasks).\\n\\n'+('A readable paragraph of context. '.repeat(100))})),300);
 });`,

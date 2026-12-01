@@ -54,7 +54,12 @@ const parser = new Marked({
       imageMarkup(token.href, token.text, token.title) ?? e(token.text || 'Image unavailable'),
   },
 });
-export function markdown(value: unknown, breaks = false): string {
+// fileHref, when given, turns inline code naming a file into a link (a task's Changes tab).
+export function markdown(
+  value: unknown,
+  breaks = false,
+  fileHref?: (path: string) => string | null,
+): string {
   const source = String(value ?? '');
   if (!DOMPurify.isSupported) return `<p>${e(source)}</p>`;
   const fragment = DOMPurify.sanitize(parser.parse(source, { async: false, breaks }), {
@@ -104,6 +109,18 @@ export function markdown(value: unknown, breaks = false): string {
     ALLOW_DATA_ATTR: false,
     ALLOW_ARIA_ATTR: false,
   });
+  if (fileHref)
+    for (const code of fragment.querySelectorAll('code')) {
+      if (code.closest('pre, a')) continue;
+      const href = fileHref(code.textContent || '');
+      if (!href) continue;
+      const link = document.createElement('a');
+      link.setAttribute('href', href);
+      link.className = 'file-link';
+      link.title = 'Open in Changes';
+      code.replaceWith(link);
+      link.append(code);
+    }
   for (const link of fragment.querySelectorAll('a')) {
     try {
       const url = new URL(link.getAttribute('href') || '', window.location.href);

@@ -1,7 +1,15 @@
 import { useState } from 'react';
 import { markdown } from './render-markdown';
 import { Modal } from './Modal';
-export function Markdown({ text, breaks = false }: { text: string; breaks?: boolean }) {
+export function Markdown({
+  text,
+  breaks = false,
+  fileHref,
+}: {
+  text: string;
+  breaks?: boolean;
+  fileHref?: (path: string) => string | null;
+}) {
   const [image, setImage] = useState<{ src: string; alt: string } | null>(null);
   return (
     <>
@@ -15,7 +23,7 @@ export function Markdown({ text, breaks = false }: { text: string; breaks?: bool
             setImage({ src: img.src, alt: img.alt });
           }
         }}
-        dangerouslySetInnerHTML={{ __html: markdown(text, breaks) }}
+        dangerouslySetInnerHTML={{ __html: markdown(text, breaks, fileHref) }}
       />
       {image && (
         <Modal title={image.alt || 'Image'} onClose={() => setImage(null)}>
