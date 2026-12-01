@@ -8,8 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"relay.local/relay/internal/process"
+	"strings"
 	"sync"
 	"time"
 )

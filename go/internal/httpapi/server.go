@@ -603,6 +603,7 @@ func requestObject(w http.ResponseWriter, r *http.Request) (map[string]any, erro
 	}
 	return result, nil
 }
+
 // optionalObject reads a JSON object body where an absent body means {}: start, pause
 // and resume take no fields, so `curl -X POST` with the token alone works. A body that
 // is present must still be a JSON object sent as application/json.
