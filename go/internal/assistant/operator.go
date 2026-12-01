@@ -20,8 +20,9 @@ import (
 // Operator chats are the always-available working agent: the person's own coding agent with its
 // usual shell, files, git, command-line tools and MCP servers, plus Relay's task actions, so a
 // quick request is done directly and larger work is handed to a Relay task. A workspace operator
-// works from Relay's own operator directory; a task operator works in that task's checkout and
-// holds only that checkout for each turn (Relay starts no stage of the task meanwhile; other
+// works from Relay's own operator directory; a task operator works in that task's checkout. It
+// reads freely, even during a stage, and from its first step that could change the checkout it
+// holds that checkout for the rest of the turn (Relay starts no stage of the task meanwhile; other
 // tasks in the same repository keep running). The conversation continues across turns and
 // restarts through the Claude session ID.
 //
@@ -32,8 +33,9 @@ import (
 
 const operatorMode = "operator"
 
-// WorkspaceReserver holds a task's checkout for one operator turn, so Relay does not start a
-// stage of that task while the operator is editing it.
+// WorkspaceReserver holds a task's checkout for the rest of an operator turn, from its first step
+// that could change it, so Relay does not start a stage of that task while the operator edits it.
+// It refuses while Relay is working on the task.
 type WorkspaceReserver interface {
 	ReserveWorkspace(ctx context.Context, taskID string) (func(), error)
 }
@@ -46,7 +48,7 @@ var operatorDisallowed = []string{
 func operatorPrompt(chat Chat, cwd string) string {
 	scope := "You are working for the whole Relay workspace from " + cwd + ". Each task's own checkout is in its workspace field."
 	if chat.TaskID != "" {
-		scope = "You are this task's operator, working in its checkout at " + cwd + ". Relay starts no stage of this task while your turn lasts."
+		scope = "You are this task's operator, working in its checkout at " + cwd + ". Reading works at any time, even while Relay runs a stage here. Your first step that could change the checkout reserves it for the rest of your turn: it is refused while Relay is working on the task, and once you hold it Relay starts no stage of this task until your turn ends."
 	}
 	return "You are Relay's operator: the person's hands-on agent inside Relay, talking with them in Relay's chat. " + scope + "\n" + harness.NoSelfCredit + "\n" +
 		"Do quick, direct work yourself with your normal tools (read and edit files, run commands and targeted checks, use git and the person's command-line tools and MCP servers). For larger or longer work, hand it to Relay: create a task draft or use run_task_action to start, resume, retry, pause, follow up, check a pull request or update a branch, then say what you started.\n" +
@@ -146,14 +148,18 @@ func (s *Service) operatorState(chat Chat, message Message) map[string]any {
 }
 
 func (s *Service) respondOperator(ctx context.Context, chat Chat, message Message, config harness.Config) error {
+	// The turn reserves its task's checkout only at its first step that could change it (see
+	// checkout.go), so reading works while Relay runs a stage on the task.
+	finishClaim := s.startClaim(chat)
+	defer finishClaim()
+	environment := s.Environment
 	if chat.TaskID != "" {
-		if reserver, ok := s.Actions.(WorkspaceReserver); ok {
-			release, err := reserver.ReserveWorkspace(ctx, chat.TaskID)
-			if err != nil {
-				return err
-			}
-			defer release()
+		// The operator's reads (git status) must not take the index lock a running stage uses.
+		environment = map[string]string{}
+		for key, value := range s.Environment {
+			environment[key] = value
 		}
+		environment["GIT_OPTIONAL_LOCKS"] = "0"
 	}
 	cwd, err := s.operatorDirectory(chat)
 	if err != nil {
@@ -199,7 +205,7 @@ func (s *Service) respondOperator(ctx context.Context, chat Chat, message Messag
 		if resume != "" {
 			args = append(args, "--resume", resume)
 		}
-		result, err := process.Run(ctx, process.Options{WorkerExecutable: s.Worker, WorkerArgs: s.WorkerArgs, Environment: s.Environment, Command: config.Command, Args: args, Directory: cwd, Input: []byte(prompt), Timeout: 2 * time.Hour, MaxOutputBytes: 32 * 1024 * 1024, OnLine: func(_ context.Context, line, channel string) error {
+		result, err := process.Run(ctx, process.Options{WorkerExecutable: s.Worker, WorkerArgs: s.WorkerArgs, Environment: environment, Command: config.Command, Args: args, Directory: cwd, Input: []byte(prompt), Timeout: 2 * time.Hour, MaxOutputBytes: 32 * 1024 * 1024, OnLine: func(_ context.Context, line, channel string) error {
 			if channel == "stdout" {
 				return output.consume(line)
 			}

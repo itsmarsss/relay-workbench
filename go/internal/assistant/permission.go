@@ -127,9 +127,16 @@ func (s *Service) permission(ctx context.Context, chat Chat, params map[string]a
 	input := obj(params["tool_input"])
 	toolID := text(params["tool_use_id"])
 	v := classify(tool, input, s.confirmRules())
-	if v.Decision == verdictAllow {
+	// A step allowed to run that could change the task's checkout first reserves it.
+	allow := func() (any, error) {
+		if err := s.claimFor(ctx, chat, tool, input); err != nil {
+			return deny("This step could change the task's checkout, and it did not run: " + strings.TrimRight(err.Error(), ". ") + ". Read-only steps still work: answer from what you can read, or tell the person what you would change.")
+		}
 		s.markChecked(chat.ID, toolID)
 		return map[string]any{"decision": "allow"}, nil
+	}
+	if v.Decision == verdictAllow {
+		return allow()
 	}
 	current, err := s.Get(chat.ID)
 	if err != nil {
@@ -151,8 +158,7 @@ func (s *Service) permission(ctx context.Context, chat Chat, params map[string]a
 		if rule == v.Rule {
 			approval.Status, approval.Note, approval.DecidedAt = "allowed", "Allowed for this chat", now()
 			_ = s.updateMessage(chat.ID, messageID, func(_ *Chat, m *Message) { m.Approvals = append(m.Approvals, approval) })
-			s.markChecked(chat.ID, toolID)
-			return map[string]any{"decision": "allow"}, nil
+			return allow()
 		}
 	}
 	approval.Status = "pending"
@@ -182,8 +188,7 @@ func (s *Service) permission(ctx context.Context, chat Chat, params map[string]a
 	select {
 	case d := <-answer:
 		if d.allow {
-			s.markChecked(chat.ID, toolID)
-			return map[string]any{"decision": "allow"}, nil
+			return allow()
 		}
 		reason := "The person declined this step."
 		if d.note != "" {

@@ -98,6 +98,8 @@ type Service struct {
 	pmu     sync.Mutex
 	waiting map[string]waiter
 	checked map[string]map[string]bool
+	// claims holds each running task-operator turn's checkout reservation (checkout.go).
+	claims map[string]*checkoutClaim
 }
 
 const maxQueued = 5
