@@ -5489,13 +5489,8 @@ p.error::first-letter,
   margin: 0 0 6px;
   font-size: 14px;
 }
-.failure-note {
-  margin: 6px 0 0;
-  font-size: 14px;
-  color: var(--muted);
-}
 .failure-output {
-  max-height: 260px;
+  max-height: 380px;
   margin: 0 0 12px;
   padding: 8px 10px;
   overflow: auto;

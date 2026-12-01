@@ -112,7 +112,7 @@ export function TaskResult({ task, onTab }: { task: FullTask; onTab?: (tab: Task
                 label === 'Verified' && met && waiver ? (
                   <span key={label} className="gate is-waived" title={waiver.note || undefined}>
                     {waiver.type === 'verification_waiver'
-                      ? `Waived as environmental${waiver.note ? `: ${waiver.note.slice(0, 160)}` : ''}`
+                      ? `Waived as environmental${waiver.note ? `: ${waiver.note.length > 160 ? waiver.note.slice(0, 159) + '…' : waiver.note}` : ''}`
                       : 'Verified with an accepted equivalent check'}
                   </span>
                 ) : (

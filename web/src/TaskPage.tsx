@@ -16,7 +16,7 @@ import { MarkdownEditor } from './MarkdownEditor';
 import { SideChat } from './Chat';
 import { useImageUpload } from './ImageUpload';
 import { AutoControl, ForkLinks } from './WorkflowHistory';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { TaskMenu, ContinueWork, PublicationPanel, type FullTask } from './TaskExtras';
 import { NotifyOffer } from './Notifications';
 import { motion } from 'motion/react';
@@ -145,26 +145,28 @@ function FailureDetails({ task }: { task: Details }) {
   if (task.status === 'interrupted' && interruption?.reason === 'restart') {
     const at = Date.parse(asText(interruption.at));
     return (
-      <p className="failure-note">
+      <p>
         Interrupted by a Relay restart
         {Number.isFinite(at) &&
           ` at ${new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
-        . Nothing resumes on its own.
+        . The workspace and activity are kept; nothing resumes on its own.
       </p>
     );
   }
   if (setup && task.status === 'blocked')
     return (
       <div className="failure-details">
-        <p>
-          <strong>{asText(setup.repository, 200) || 'Repository'}</strong> setup ran{' '}
-          <code>{asText(setup.command, 2000)}</code>
-          {typeof setup.code === 'number' && ` and exited ${setup.code}`}.
-        </p>
-        {asText(setup.output) && (
-          <pre className="failure-output" aria-label="End of the setup output">
-            {asText(setup.output, 4000)}
-          </pre>
+        {asText(setup.output) ? (
+          <>
+            <p>
+              Last lines from <code>{asText(setup.command, 2000)}</code>:
+            </p>
+            <TailOutput label="End of the setup output" text={asText(setup.output, 4000)} />
+          </>
+        ) : (
+          <p>
+            <code>{asText(setup.command, 2000)}</code> printed nothing.
+          </p>
         )}
       </div>
     );
@@ -172,12 +174,23 @@ function FailureDetails({ task }: { task: Details }) {
     return (
       <div className="failure-details">
         <p>The agent’s final message ended:</p>
-        <pre className="failure-output" aria-label="End of the agent’s final message">
-          {message}
-        </pre>
+        <TailOutput label="End of the agent’s final message" text={message} />
       </div>
     );
   return null;
+}
+
+// Output whose end matters (the error is usually last) opens scrolled to its end.
+function TailOutput({ label, text }: { label: string; text: string }) {
+  const ref = useRef<HTMLPreElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
+  }, [text]);
+  return (
+    <pre ref={ref} className="failure-output" aria-label={label} tabIndex={0}>
+      {text}
+    </pre>
+  );
 }
 
 function bannerTone(task: Task): { tone: string; kicker: string } {
@@ -504,11 +517,16 @@ export function TaskPage({
   const handoffs = attempts.filter((run) => run?.handoff).length;
   // The list endpoint carries a summary; older and imported tasks only have it on the handoff.
   const failed = ['blocked', 'interrupted', 'failed'].includes(task.status);
-  const summary =
+  const restarted =
+    task.status === 'interrupted' && asObject(task.interruption)?.reason === 'restart';
+  const summary = (
     (failed && task.error) ||
     task.latestSummary ||
     task.error ||
-    asText(asObject(attempts.findLast((run) => run?.handoff)?.handoff)?.summary, 600);
+    asText(asObject(attempts.findLast((run) => run?.handoff)?.handoff)?.summary, 600)
+  )
+    // The agent's final message is shown in full below the summary, not quoted inside it.
+    .split(asText(attempts.at(-1)?.finalMessage) ? ' Its final message ended:' : '\u0000')[0]!;
   // The one thing to do next sits in the banner beside the sentence that names it.
   const single = !(Array.isArray(task.repositories) && task.repositories.length > 1);
   const unpublished =
@@ -624,20 +642,22 @@ export function TaskPage({
                 <h2>{awaitingReview ? 'Ready for your review' : nextStep(task)}</h2>
                 {['queued', 'running'].includes(task.status) && <NotifyOffer />}
                 {/* The Result and Latest handoff cards below carry a finished run's summary. */}
-                {(!handoffs ||
-                  !!task.error ||
-                  ['queued', 'running', 'blocked', 'interrupted'].includes(task.status)) && (
-                  <p>
-                    {/* While an agent works, the summary is the previous run's, so say so. */}
-                    {summary && task.currentRun?.status === 'running' && (
-                      <span className="status-previous">Previous result: </span>
-                    )}
-                    {plainSummary(summary) ||
-                      (task.status === 'draft'
-                        ? 'Relay will investigate, propose an approach and ask before implementing.'
-                        : 'No update yet.')}
-                  </p>
-                )}
+                {/* After a restart the details below say when and why, instead of the summary. */}
+                {!restarted &&
+                  (!handoffs ||
+                    !!task.error ||
+                    ['queued', 'running', 'blocked', 'interrupted'].includes(task.status)) && (
+                    <p>
+                      {/* While an agent works, the summary is the previous run's, so say so. */}
+                      {summary && task.currentRun?.status === 'running' && (
+                        <span className="status-previous">Previous result: </span>
+                      )}
+                      {plainSummary(summary) ||
+                        (task.status === 'draft'
+                          ? 'Relay will investigate, propose an approach and ask before implementing.'
+                          : 'No update yet.')}
+                    </p>
+                  )}
                 {['blocked', 'interrupted'].includes(task.status) && <FailureDetails task={task} />}
               </div>
               {awaitingReview && changes === null && (
