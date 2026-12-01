@@ -84,7 +84,14 @@ func (c *Coordinator) autoPublish(id string) {
 		if entry["publication"] != nil || entry["delivery"] != nil {
 			continue
 		}
-		_, err = c.publish(context.Background(), id, store.TaskRevision(taskRaw), text(object(entry["repository"])["id"]), map[string]store.MetaSnapshot{"automation:" + id: {Value: raw, Exists: true}})
+		// Auto's delegation covers a draft pull request with the drafted title, description and branch.
+		repositoryID := text(object(entry["repository"])["id"])
+		plan, planErr := c.resolvePlan(context.Background(), id, repositoryID, nil)
+		if planErr == nil {
+			_, err = c.publish(context.Background(), id, store.TaskRevision(taskRaw), repositoryID, map[string]store.MetaSnapshot{"automation:" + id: {Value: raw, Exists: true}}, plan)
+		} else {
+			err = planErr
+		}
 		if err != nil {
 			_, _ = c.store.Event(id, mustJSON(map[string]any{"type": "auto_decision", "source": "relay", "summary": "Automatic draft publication stopped: " + err.Error()}))
 		}

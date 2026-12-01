@@ -5,10 +5,13 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"regexp"
 	"relay.local/relay/internal/harness"
 	"strings"
 	"unicode/utf16"
 )
+
+var branchPrefixPattern = regexp.MustCompile(`^[A-Za-z0-9._/-]{0,60}$`)
 
 func nullish(value, fallback any) any {
 	if value == nil {
@@ -291,6 +294,14 @@ func ValidateConfig(raw map[string]any) (map[string]any, error) {
 		result = append(result, map[string]any{"developmentAccess": map[string]any{"analysisCommands": access["analysisCommands"] == true, "networkAccess": access["networkAccess"] == true, "writableRoots": roots}, "id": id, "name": name, "path": path, "cwd": cwd, "strategy": strategy, "workspaceCommand": workspaceCommand, "workspacePath": workspacePath, "verificationMode": nullish(profile["verificationMode"], "agent"), "checks": checks, "setup": setup, "instructions": instructions, "issueCommand": issueCommand, "prCommand": prCommand})
 		if cleanupCommand != nil {
 			result[len(result)-1].(map[string]any)["cleanupCommand"] = cleanupCommand
+		}
+		// branchPrefix starts the branch names Relay proposes when publishing; absent means "relay/".
+		if prefix, set := profile["branchPrefix"]; set && prefix != nil {
+			value, ok := prefix.(string)
+			if !ok || !branchPrefixPattern.MatchString(value) || strings.Contains(value, "..") || strings.Contains(value, "//") || strings.HasPrefix(value, "/") || strings.HasPrefix(value, "-") || strings.HasSuffix(value, ".lock") {
+				return nil, errors.New("Branch prefix may only use letters, digits, '.', '_', '-' and '/'")
+			}
+			result[len(result)-1].(map[string]any)["branchPrefix"] = value
 		}
 	}
 	config["repositories"] = result

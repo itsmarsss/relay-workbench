@@ -200,6 +200,52 @@ func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
 		}
 		return true
 	}
+	if strings.HasPrefix(path, "/api/tasks/") && r.Method == "GET" && (strings.HasSuffix(path, "/publish-preview") || strings.HasSuffix(path, "/branch-update-diff")) {
+		parts := strings.Split(strings.TrimPrefix(path, "/api/tasks/"), "/")
+		if len(parts) != 2 || !taskID.MatchString(parts[0]) {
+			respond(w, 400, map[string]string{"error": "Invalid task ID"})
+			return true
+		}
+		// Both run git in the task's checkout, so they need the session like a write does.
+		if !s.authorized(r) {
+			respond(w, 403, map[string]string{"error": "Session token required"})
+			return true
+		}
+		repositoryID := r.URL.Query().Get("repositoryId")
+		if len(repositoryID) > 200 {
+			respond(w, 400, map[string]string{"error": "Invalid repository"})
+			return true
+		}
+		var value map[string]any
+		var err error
+		if parts[1] == "publish-preview" {
+			previewer, ok := s.workflow.(interface {
+				PublishPreview(context.Context, string, string) (map[string]any, error)
+			})
+			if !ok {
+				respond(w, 503, map[string]string{"error": "Publish preview unavailable"})
+				return true
+			}
+			value, err = previewer.PublishPreview(r.Context(), parts[0], repositoryID)
+		} else {
+			differ, ok := s.workflow.(interface {
+				BranchUpdateDiff(context.Context, string, string) (map[string]any, error)
+			})
+			if !ok {
+				respond(w, 503, map[string]string{"error": "Branch update diff unavailable"})
+				return true
+			}
+			value, err = differ.BranchUpdateDiff(r.Context(), parts[0], repositoryID)
+		}
+		if errors.Is(err, os.ErrNotExist) {
+			respond(w, 404, map[string]string{"error": "Task not found"})
+		} else if err != nil {
+			respond(w, 409, map[string]string{"error": err.Error()})
+		} else {
+			respond(w, 200, value)
+		}
+		return true
+	}
 	if strings.HasPrefix(path, "/api/tasks/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/api/tasks/"), "/")
 		if !taskID.MatchString(parts[0]) {
@@ -214,7 +260,7 @@ func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
 			}
 		} else if len(parts) == 2 && r.Method == "POST" {
 			switch parts[1] {
-			case "automation", "checkpoint", "status-override", "message", "request-changes", "replan", "review-comment", "monitor", "publication", "feedback", "followup", "recreate", "cleanup", "pull-request", "update-branch":
+			case "automation", "checkpoint", "status-override", "message", "request-changes", "replan", "review-comment", "monitor", "publication", "feedback", "followup", "recreate", "cleanup", "pull-request", "update-branch", "ready":
 				operation = parts[1]
 			}
 		}

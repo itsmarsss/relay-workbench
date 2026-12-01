@@ -16,15 +16,41 @@ import (
 )
 
 // Update branch brings a task branch up to date with its mainline, the way a code host's button
-// does. Relay fetches and merges by itself: a clean merge takes seconds and is pushed straight
-// away, with the pull request's CI as the check. Only conflicts call an agent, which resolves the
-// conflicted files and nothing else; that resolution is new content, so a person reviews it and
-// pushes it. Nothing is ever force-pushed, and nothing is pushed without a pull request.
+// does. Relay fetches and merges by itself: a clean merge takes seconds. Only conflicts call an
+// agent, which resolves the conflicted files and nothing else. Either way the merge stays local
+// until a person has seen what will be pushed (the commits, ahead and behind) and pushes it.
+// Nothing is ever force-pushed, and nothing is pushed without a pull request.
 
 const branchUpdateKey = "branchUpdate"
 
 func branchUpdateRecord(value map[string]any, repositoryID string) map[string]any {
 	return object(publicationEntry(value, repositoryID)[branchUpdateKey])
+}
+
+// remoteBranchName is the branch the task's work is pushed to: the name confirmed at publication,
+// or the local branch's own name.
+func remoteBranchName(entry map[string]any) string {
+	if name := text(entry["remoteBranch"]); name != "" && workspace.SafeRef(name) {
+		return name
+	}
+	return text(entry["branch"])
+}
+
+// pushPreview says what pushing head to remote/branch would send: the commits the remote does not
+// have yet, and whether the remote has commits this checkout does not.
+func pushPreview(ctx context.Context, git workspace.Runner, root, remote, branch, remoteHead, head string) map[string]any {
+	preview := map[string]any{"remote": remote, "branch": branch, "head": head, "remoteHead": remoteHead}
+	commits, ahead, err := git.CommitsBetween(ctx, root, remoteHead, head, 20)
+	if err != nil {
+		return preview
+	}
+	preview["commits"], preview["ahead"], preview["behind"] = commits, ahead, 0
+	if remoteHead != "" {
+		if _, behind, err := git.CommitsBetween(ctx, root, head, remoteHead, 1); err == nil {
+			preview["behind"] = behind
+		}
+	}
+	return preview
 }
 
 func pullRequestURL(entry map[string]any) string {
@@ -131,7 +157,7 @@ func (c *Coordinator) UpdateBranch(ctx context.Context, id string, body map[stri
 	err = updateWorkspace(value, repositoryID, func(target map[string]any) {
 		record := map[string]any{"id": attemptID, "status": "running", "phase": action, "summary": summary, "startedAt": timestamp(time.Now()), "harness": provider, "model": config.Model}
 		if action != "start" {
-			for _, key := range []string{"from", "commit", "remote", "mainline", "mainlineCommit", "conflicts", "handoff", "harness", "model", "startedAt"} {
+			for _, key := range []string{"from", "commit", "remote", "mainline", "mainlineCommit", "conflicts", "handoff", "harness", "model", "startedAt", "push", "clean"} {
 				if previous[key] != nil {
 					record[key] = previous[key]
 				}
@@ -210,6 +236,10 @@ func (c *Coordinator) runBranchUpdate(ctx context.Context, id, repositoryID, att
 			}
 		})
 	}, event)
+	if status == "complete" && outcome.fields["pushedAt"] != nil {
+		// The pull request moved; read it once the update has let go of the task.
+		go c.refreshAfter(id, job)
+	}
 }
 
 func (c *Coordinator) branchUpdateSteps(ctx context.Context, id, repositoryID, attemptID, action, provider string, config harness.Config, revalidate func() error) (branchUpdateOutcome, error) {
@@ -249,6 +279,7 @@ func (c *Coordinator) branchUpdateSteps(ctx context.Context, id, repositoryID, a
 	defer lease.Release()
 	git := workspace.Runner{WorkerExecutable: c.worker, WorkerArgs: c.args, Environment: c.env}
 	branch, root := text(entry["branch"]), active.root
+	pushed := remoteBranchName(entry)
 	hasPR := pullRequestURL(entry) != ""
 	note := func(summary string) {
 		_, _ = c.update(id, func(current map[string]any) error {
@@ -299,8 +330,8 @@ func (c *Coordinator) branchUpdateSteps(ctx context.Context, id, repositoryID, a
 		return branchUpdateOutcome{}, err
 	}
 	head := state.Head
-	note("Fetching " + remote + "/" + branch + " and " + remote + "/" + mainline + ".")
-	remoteHead, remoteFound, err := git.FetchBranch(ctx, root, remote, branch)
+	note("Fetching " + remote + "/" + pushed + " and " + remote + "/" + mainline + ".")
+	remoteHead, remoteFound, err := git.FetchBranch(ctx, root, remote, pushed)
 	if err != nil {
 		return branchUpdateOutcome{}, err
 	}
@@ -355,17 +386,16 @@ func (c *Coordinator) branchUpdateSteps(ctx context.Context, id, repositoryID, a
 			return branchUpdateOutcome{}, err
 		}
 		fields["commit"] = merged
+		if err = c.recordBranchHead(ctx, git, id, repositoryID, value, active, workspaces, merged, mainCommit, revalidate); err != nil {
+			return branchUpdateOutcome{}, err
+		}
 		if !hasPR {
-			if err = c.recordBranchHead(ctx, git, id, repositoryID, value, active, workspaces, merged, mainCommit, revalidate); err != nil {
-				return branchUpdateOutcome{}, err
-			}
 			return branchUpdateOutcome{status: "complete", summary: "Merged " + remote + "/" + mainline + " cleanly. Nothing was pushed: this task has no pull request.", fields: fields}, nil
 		}
-		outcome, err := c.pushBranchUpdate(ctx, git, id, repositoryID, attemptID, value, active, workspaces, merged, fields, revalidate)
-		if err == nil {
-			outcome.summary = "Merged " + remote + "/" + mainline + " cleanly and pushed " + merged[:12] + ". CI checks the result."
-		}
-		return outcome, err
+		// Even a clean merge waits for the person: they see what will be pushed, then push it.
+		fields["clean"] = true
+		fields["push"] = pushPreview(ctx, git, root, remote, pushed, pushBase(remoteFound, remoteHead, head), merged)
+		return branchUpdateOutcome{status: "review", summary: "Merged " + remote + "/" + mainline + " cleanly into the branch locally. Check what will be pushed, then push it.", fields: fields}, nil
 	}
 	// Conflicts: an agent resolves them in place, with the merge still in progress.
 	fields["conflicts"] = conflicts
@@ -404,6 +434,7 @@ func (c *Coordinator) branchUpdateSteps(ctx context.Context, id, repositoryID, a
 	if !hasPR {
 		return branchUpdateOutcome{status: "complete", summary: fmt.Sprintf("Resolved %d conflicted %s and committed the merge. Nothing was pushed: this task has no pull request.", len(conflicts), plural(len(conflicts), "file", "files")), fields: fields}, nil
 	}
+	fields["push"] = pushPreview(ctx, git, root, remote, pushed, pushBase(remoteFound, remoteHead, head), merged)
 	return branchUpdateOutcome{status: "review", summary: fmt.Sprintf("Resolved %d conflicted %s and committed the merge locally. Review the resolution, then push it.", len(conflicts), plural(len(conflicts), "file", "files")), fields: fields}, nil
 }
 
@@ -440,8 +471,11 @@ func (c *Coordinator) recordBranchHead(ctx context.Context, git workspace.Runner
 	if err = revalidate(); err != nil {
 		return err
 	}
+	// The files changed after verification and review ran; the task says so until they run again.
+	updatedAt := timestamp(time.Now())
 	_, err = c.update(id, func(current map[string]any) error {
 		accepted := harness.HasFinalApproval(current)
+		current["updatedSinceVerification"] = map[string]any{"at": updatedAt, "head": head, "repositoryId": repositoryID}
 		return updateWorkspace(current, repositoryID, func(target map[string]any) {
 			target["workspaceHead"] = head
 			if base != "" {
@@ -460,7 +494,7 @@ func (c *Coordinator) recordBranchHead(ctx context.Context, git workspace.Runner
 
 func (c *Coordinator) pushBranchUpdate(ctx context.Context, git workspace.Runner, id, repositoryID, attemptID string, value map[string]any, active stageWorkspace, workspaces []workspace.Workspace, head string, record map[string]any, revalidate func() error) (branchUpdateOutcome, error) {
 	entry := publicationEntry(value, repositoryID)
-	branch := text(entry["branch"])
+	branch := remoteBranchName(entry)
 	remote, mainline := text(record["remote"]), text(record["mainline"])
 	if remote == "" || mainline == "" {
 		return branchUpdateOutcome{}, errors.New("the update lost track of its remote; start it again")
@@ -484,7 +518,7 @@ func (c *Coordinator) pushBranchUpdate(ctx context.Context, git workspace.Runner
 	}
 	base := text(record["mainlineCommit"])
 	fields := map[string]any{"commit": head, "pushedAt": timestamp(time.Now())}
-	for _, key := range []string{"remote", "mainline", "mainlineCommit", "from", "conflicts"} {
+	for _, key := range []string{"remote", "mainline", "mainlineCommit", "from", "conflicts", "clean", "handoff"} {
 		if record[key] != nil {
 			fields[key] = record[key]
 		}
@@ -673,4 +707,13 @@ func (c *Coordinator) ReserveWorkspace(ctx context.Context, id string) (func(), 
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
+}
+
+// pushBase is where the commits a push would send start: the remote branch, or when the remote
+// does not have it, the branch as it was before the update.
+func pushBase(found bool, remoteHead, before string) string {
+	if found {
+		return remoteHead
+	}
+	return before
 }

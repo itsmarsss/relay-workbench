@@ -76,12 +76,12 @@ func (c *Coordinator) ForkCheckpoint(ctx context.Context, sourceID string, body 
 	value["fork"] = map[string]any{"sourceTaskId": sourceID, "checkpointId": saved.ID, "sourceAttemptId": saved.AttemptID, "mode": mode, "at": nowCheckpoint()}
 	value["checkpointRestore"] = map[string]any{"status": "preparing"}
 	value["status"] = "paused"
-	for _, key := range []string{"verifiedFingerprint", "reviewedFingerprint", "acceptedFingerprint", "publicationRecovery", "publication", "publicationMonitor", "delivery", "deliveryRuns", "feedback", "feedbackHandled", "feedbackAutomation", "automation", "currentRun", "error", "loopGuard", "executionBudget", "terminal", "terminalControl", "nativeSession"} {
+	for _, key := range []string{"verifiedFingerprint", "reviewedFingerprint", "acceptedFingerprint", "publicationRecovery", "publication", "publicationMonitor", "delivery", "deliveryRuns", "feedback", "feedbackHandled", "feedbackAutomation", "automation", "currentRun", "error", "loopGuard", "executionBudget", "terminal", "terminalControl", "nativeSession", "updatedSinceVerification"} {
 		delete(value, key)
 	}
 	value["round"], value["repositoryCursor"] = float64(0), float64(0)
 	for _, entry := range append([]map[string]any{value}, taskRepositoriesForFork(value)...) {
-		for _, key := range []string{"workspaceRoot", "workspace", "branch", "baseCommit", "workspaceHead", "workspaceDraft", "setupCompleted", "acceptedFingerprint", "publication", "delivery", "publicationMonitor", "feedback", "feedbackAutomation", "feedbackHandled"} {
+		for _, key := range []string{"workspaceRoot", "workspace", "branch", "baseCommit", "workspaceHead", "workspaceDraft", "setupCompleted", "acceptedFingerprint", "publication", "delivery", "publicationMonitor", "feedback", "feedbackAutomation", "feedbackHandled", "publishPlan", "remoteBranch", "branchUpdate"} {
 			delete(entry, key)
 		}
 		if profile := object(entry["repository"]); profile["strategy"] == "attach" {

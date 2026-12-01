@@ -40,6 +40,16 @@ func (c *Coordinator) Monitor(ctx context.Context, id, revision, repositoryID st
 	if err := c.waitAtGate(ctx, id, "completed"); err != nil {
 		return nil, err
 	}
+	// How the pull request is read is decided before taking the lock: it may read git config.
+	var tool *prTool
+	if raw, err := c.store.Get(id); err == nil {
+		var value map[string]any
+		if json.Unmarshal(raw, &value) == nil {
+			if entry := publicationEntry(value, repositoryID); entry != nil {
+				tool = c.pullRequestTool(ctx, entry)
+			}
+		}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
@@ -62,17 +72,22 @@ func (c *Coordinator) Monitor(ctx context.Context, id, revision, repositoryID st
 	if url, _ := watchedPullRequest(value, entry); url == "" {
 		return nil, errors.New("publish or link a pull request first")
 	}
-	config, err := (task.ConfigurationService{Store: c.store}).Read()
-	if err != nil {
-		return nil, err
-	}
-	enabled, configs := enabledAgents(config.Value)
-	provider := text(object(value["routing"])["investigate"])
-	if !enabled[provider] {
-		provider = text(object(value["routing"])["implement"])
-	}
-	if !enabled[provider] {
-		return nil, errors.New("monitoring agent is unavailable")
+	provider := ""
+	var configs map[string]harness.Config
+	if tool == nil {
+		config, err := (task.ConfigurationService{Store: c.store}).Read()
+		if err != nil {
+			return nil, err
+		}
+		var enabled map[string]bool
+		enabled, configs = enabledAgents(config.Value)
+		provider = text(object(value["routing"])["investigate"])
+		if !enabled[provider] {
+			provider = text(object(value["routing"])["implement"])
+		}
+		if !enabled[provider] {
+			return nil, errors.New("monitoring agent is unavailable")
+		}
 	}
 	attemptID, err := stageUUID()
 	if err != nil {
@@ -80,7 +95,21 @@ func (c *Coordinator) Monitor(ctx context.Context, id, revision, repositoryID st
 	}
 	previous := object(entry["publicationMonitor"])
 	if err = updateWorkspace(value, repositoryID, func(target map[string]any) {
-		target["publicationMonitor"] = map[string]any{"id": attemptID, "attemptId": attemptID, "enabled": previous["enabled"] == true, "status": "running", "harness": provider, "startedAt": timestamp(time.Now()), "summary": "Checking pull request status."}
+		monitor := map[string]any{"id": attemptID, "attemptId": attemptID, "enabled": previous["enabled"] == true, "status": "running", "harness": provider, "startedAt": timestamp(time.Now()), "summary": "Checking pull request status."}
+		for _, key := range []string{"failures", "intervalSeconds"} {
+			if previous[key] != nil {
+				monitor[key] = previous[key]
+			}
+		}
+		if tool != nil {
+			monitor["tool"] = "gh"
+			delete(monitor, "harness")
+			// The last observation stays readable while the next one is taken.
+			if text(previous["status"]) == "complete" && text(previous["summary"]) != "" {
+				monitor["summary"] = previous["summary"]
+			}
+		}
+		target["publicationMonitor"] = monitor
 	}); err != nil {
 		return nil, err
 	}
@@ -95,8 +124,194 @@ func (c *Coordinator) Monitor(ctx context.Context, id, revision, repositoryID st
 	jobCtx, cancel := context.WithCancel(context.Background())
 	job := &coordinatorJob{cancel: cancel, done: make(chan struct{}), kind: "monitor"}
 	c.jobs[id] = job
-	go c.runMonitor(jobCtx, id, repositoryID, attemptID, provider, configs[provider], job)
+	if tool != nil {
+		go c.runPoll(jobCtx, id, repositoryID, attemptID, tool, job)
+	} else {
+		go c.runMonitor(jobCtx, id, repositoryID, attemptID, provider, configs[provider], job)
+	}
 	return value, nil
+}
+
+// runPoll reads the pull request with the repository's own tool: no agent and no workspace lease.
+func (c *Coordinator) runPoll(ctx context.Context, id, repositoryID, attemptID string, tool *prTool, job *coordinatorJob) {
+	var feedback string
+	var receipt feedbackReceipt
+	defer func() {
+		c.mu.Lock()
+		job.cancel()
+		delete(c.jobs, id)
+		c.notifyLocked()
+		close(job.done)
+		c.mu.Unlock()
+		if feedback != "" && ctx.Err() == nil {
+			c.applyRemoteFeedback(id, repositoryID, feedback, &receipt)
+		}
+	}()
+	var err error
+	feedback, receipt, err = c.pollOnce(ctx, id, repositoryID, attemptID, tool)
+	c.finishMonitor(id, repositoryID, attemptID, job, err)
+}
+
+// pollOnce reads the watched pull request and records what it saw. It returns the actionable
+// feedback an agent may address, when the task allows that.
+func (c *Coordinator) pollOnce(ctx context.Context, id, repositoryID, attemptID string, tool *prTool) (string, feedbackReceipt, error) {
+	raw, err := c.store.Get(id)
+	if err != nil {
+		return "", feedbackReceipt{}, err
+	}
+	var value map[string]any
+	if json.Unmarshal(raw, &value) != nil {
+		return "", feedbackReceipt{}, errors.New("invalid task")
+	}
+	entry := publicationEntry(value, repositoryID)
+	watchedURL, accepted := watchedPullRequest(value, entry)
+	if watchedURL == "" {
+		return "", feedbackReceipt{}, errors.New("the pull request is no longer published or linked")
+	}
+	pr, err := c.viewPullRequest(ctx, tool, text(entry["workspaceRoot"]), watchedURL)
+	if err != nil {
+		return "", feedbackReceipt{}, err
+	}
+	observed, items, err := pr.observation()
+	if err != nil {
+		return "", feedbackReceipt{}, err
+	}
+	if observed.URL != watchedURL {
+		// The provider may spell the same link differently; the number must agree.
+		wanted, got := prNumberInURL.FindString(watchedURL), prNumberInURL.FindString(observed.URL)
+		if wanted == "" || got != wanted {
+			return "", feedbackReceipt{}, errors.New("the provider returned a different pull request")
+		}
+		observed.URL = watchedURL
+	}
+	return c.recordObservation(id, repositoryID, attemptID, watchedURL, accepted, observed, items, observationSummary(observed))
+}
+
+// recordObservation stores one pull request observation, schedules the next check and returns the
+// unhandled repair feedback an agent may act on when feedback automation allows it.
+func (c *Coordinator) recordObservation(id, repositoryID, attemptID, watchedURL string, accepted bool, observed publication.Snapshot, items []any, summary string) (string, feedbackReceipt, error) {
+	var feedback string
+	var receipt feedbackReceipt
+	// Whether anything changed decides if the observation is worth an activity event.
+	changed := true
+	if raw, err := c.store.Get(id); err == nil {
+		var current map[string]any
+		if json.Unmarshal(raw, &current) == nil {
+			changed = observationChanged(publicationEntry(current, repositoryID), watchedURL, observed, items)
+		}
+	}
+	var event map[string]any
+	if changed {
+		event = map[string]any{"type": "publication", "stage": "monitor", "source": "relay", "repositoryId": repositoryID, "observationChange": true, "summary": summary}
+	}
+	_, err := c.update(id, func(task map[string]any) error {
+		target := publicationEntry(task, repositoryID)
+		monitor := object(target["publicationMonitor"])
+		if text(monitor["id"]) != attemptID || text(monitor["status"]) != "running" {
+			return errors.New("monitor changed")
+		}
+		delay, schedule := nextPollAfter(monitor, changed, observed.Checks, false)
+		for key, item := range schedule {
+			monitor[key] = item
+		}
+		monitor["status"], monitor["summary"], monitor["finishedAt"], monitor["nextCheckAt"] = "complete", summary, timestamp(time.Now()), timestamp(time.Now().Add(delay))
+		target["feedback"] = items
+		own := text(object(target["publication"])["url"]) == watchedURL
+		if own {
+			target["publication"] = observed
+		} else {
+			// A linked pull request keeps being a link: what was observed is recorded on it,
+			// and nothing about the task's own publication or gates changes.
+			link := object(target["pullRequestLink"])
+			if text(link["url"]) != watchedURL {
+				return errors.New("pull request link changed")
+			}
+			link["number"], link["title"], link["state"], link["checks"], link["review"], link["checkedAt"] = observed.Number, observed.Title, observed.State, observed.Checks, observed.Review, timestamp(time.Now())
+			if observed.Draft != nil {
+				link["draft"] = *observed.Draft
+			}
+		}
+		if observed.State == "merged" || observed.State == "closed" {
+			// Nothing more will happen to it; the poller stops.
+			monitor["enabled"] = false
+			delete(monitor, "nextCheckAt")
+		}
+		if accepted && own && object(target["feedbackAutomation"])["enabled"] == true && observed.State == "open" {
+			handled := object(target["feedbackHandled"])
+			if handled == nil {
+				handled = map[string]any{}
+				target["feedbackHandled"] = handled
+			}
+			parts := []string{}
+			for _, item := range items {
+				f := object(item)
+				key := feedbackKey(text(f["id"]), text(f["revision"]))
+				if f["kind"] == "repair" && handled[key] != true {
+					parts = append(parts, text(f["summary"])+"\n"+text(f["details"]))
+					receipt.keys = append(receipt.keys, key)
+				}
+			}
+			receipt.repositoryID = repositoryID
+			feedback = strings.Join(parts, "\n\n")
+		}
+		return nil
+	}, event)
+	return feedback, receipt, err
+}
+
+func observationChanged(entry map[string]any, watchedURL string, observed publication.Snapshot, items []any) bool {
+	watched := entry["publication"]
+	if text(object(watched)["url"]) != watchedURL {
+		watched = entry["pullRequestLink"]
+	}
+	previous, _ := json.Marshal(watched)
+	var old publication.Snapshot
+	_ = json.Unmarshal(previous, &old)
+	encodedOld, _ := json.Marshal(old)
+	encodedNew, _ := json.Marshal(observed)
+	feedbackOld, _ := json.Marshal(entry["feedback"])
+	feedbackNew, _ := json.Marshal(items)
+	if entry["feedback"] == nil && len(items) == 0 {
+		feedbackOld = feedbackNew
+	}
+	return string(encodedNew) != string(encodedOld) || string(feedbackOld) != string(feedbackNew)
+}
+
+// finishMonitor records how a check ended when it could not record an observation.
+func (c *Coordinator) finishMonitor(id, repositoryID, attemptID string, job *coordinatorJob, err error) {
+	if err == nil {
+		return
+	}
+	c.mu.Lock()
+	preempted := job.preempted
+	c.mu.Unlock()
+	if preempted {
+		// Stopped for the person's own action: not a failure, just check again soon.
+		_, _ = c.update(id, func(value map[string]any) error {
+			entry := publicationEntry(value, repositoryID)
+			monitor := object(entry["publicationMonitor"])
+			if text(monitor["id"]) != attemptID {
+				return errTaskNoLongerActive
+			}
+			// The last real observation's summary stays.
+			monitor["status"], monitor["finishedAt"], monitor["nextCheckAt"] = "complete", timestamp(time.Now()), timestamp(time.Now().Add(pollQuick))
+			return nil
+		}, nil)
+		return
+	}
+	_, _ = c.update(id, func(value map[string]any) error {
+		entry := publicationEntry(value, repositoryID)
+		monitor := object(entry["publicationMonitor"])
+		if text(monitor["id"]) != attemptID {
+			return errTaskNoLongerActive
+		}
+		delay, schedule := nextPollAfter(monitor, false, "", true)
+		for key, item := range schedule {
+			monitor[key] = item
+		}
+		monitor["status"], monitor["summary"], monitor["finishedAt"], monitor["nextCheckAt"] = "blocked", err.Error(), timestamp(time.Now()), timestamp(time.Now().Add(delay))
+		return nil
+	}, map[string]any{"type": "publication", "stage": "monitor", "source": "relay", "repositoryId": repositoryID, "observationChange": true, "summary": "Could not refresh PR status: " + err.Error()})
 }
 func (c *Coordinator) runMonitor(ctx context.Context, id, repositoryID, attemptID, provider string, config harness.Config, job *coordinatorJob) {
 	var feedback string
@@ -223,7 +438,12 @@ func (c *Coordinator) runMonitor(ctx context.Context, id, repositoryID, attemptI
 				if text(monitor["id"]) != attemptID || text(monitor["status"]) != "running" {
 					return errors.New("monitor changed")
 				}
-				monitor["status"], monitor["summary"], monitor["finishedAt"], monitor["nextCheckAt"] = "complete", handoff["summary"], timestamp(time.Now()), timestamp(time.Now().Add(5*time.Minute))
+				// An agent check is costly: never sooner than every few minutes, less often when quiet.
+				delay, schedule := nextPollAfter(monitor, changed, observed.Checks, false)
+				for key, item := range schedule {
+					monitor[key] = item
+				}
+				monitor["status"], monitor["summary"], monitor["finishedAt"], monitor["nextCheckAt"] = "complete", handoff["summary"], timestamp(time.Now()), timestamp(time.Now().Add(delay))
 				target["feedback"] = items
 				if own {
 					if text(object(target["publication"])["url"]) != watchedURL {
@@ -273,34 +493,7 @@ func (c *Coordinator) runMonitor(ctx context.Context, id, repositoryID, attemptI
 			return err
 		})
 	}
-	c.mu.Lock()
-	preempted := job.preempted
-	c.mu.Unlock()
-	if err != nil && preempted {
-		// Stopped for the person's own action: not a failure, just check again soon.
-		_, _ = c.update(id, func(value map[string]any) error {
-			entry := publicationEntry(value, repositoryID)
-			monitor := object(entry["publicationMonitor"])
-			if text(monitor["id"]) != attemptID {
-				return errTaskNoLongerActive
-			}
-			// The last real observation's summary stays.
-			monitor["status"], monitor["finishedAt"], monitor["nextCheckAt"] = "complete", timestamp(time.Now()), timestamp(time.Now().Add(5*time.Minute))
-			return nil
-		}, nil)
-		return
-	}
-	if err != nil {
-		_, _ = c.update(id, func(value map[string]any) error {
-			entry := publicationEntry(value, repositoryID)
-			monitor := object(entry["publicationMonitor"])
-			if text(monitor["id"]) != attemptID {
-				return errTaskNoLongerActive
-			}
-			monitor["status"], monitor["summary"], monitor["finishedAt"], monitor["nextCheckAt"] = "blocked", err.Error(), timestamp(time.Now()), timestamp(time.Now().Add(10*time.Minute))
-			return nil
-		}, map[string]any{"type": "publication", "stage": "monitor", "source": "relay", "repositoryId": repositoryID, "observationChange": true, "summary": "Could not refresh PR status: " + err.Error()})
-	}
+	c.finishMonitor(id, repositoryID, attemptID, job, err)
 }
 func (c *Coordinator) applyRemoteFeedback(id, repositoryID, message string, receipt *feedbackReceipt) {
 	raw, err := c.store.Get(id)

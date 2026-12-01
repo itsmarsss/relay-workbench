@@ -122,6 +122,10 @@ func (c *Coordinator) runFollowup(ctx context.Context, id, attemptID, provider s
 		c.notifyLocked()
 		close(job.done)
 		c.mu.Unlock()
+		if nextRequest == nil && proceed && started {
+			// A follow-up may have changed the pull request (marked it ready, edited it): show it.
+			go c.refreshAfter(id, nil)
+		}
 		if nextRequest != nil && proceed {
 			_, err := c.Control(context.Background(), id, "request-changes", nextRequest)
 			if err == nil {

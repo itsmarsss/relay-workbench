@@ -85,7 +85,8 @@ func TestFollowupPreservesUnexpectedEditsAndInvalidatesAcceptance(t *testing.T) 
 }
 func TestFollowupAfterPublicationUsesAcceptedContentAndCanResume(t *testing.T) {
 	c, db, id, _, program := acceptedPublicationFixture(t)
-	if err := os.WriteFile(program, []byte("#!/bin/sh\ncat >/dev/null\ngit add -A\ngit -c user.name=Fixture -c user.email=fixture@example.invalid commit -q -m 'test: publish'\nprintf '%s\\n' '"+publicationHandoff("complete")+"'\n"), 0700); err != nil {
+	// Without a confirmed plan the drafted one is published; its commit message is the task title.
+	if err := os.WriteFile(program, []byte("#!/bin/sh\ncat >/dev/null\ngit add -A\ngit -c user.name=Fixture -c user.email=fixture@example.invalid commit -q -m 'Investigate'\nprintf '%s\\n' '"+publicationHandoff("complete")+"'\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := db.Get(id)
