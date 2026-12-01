@@ -79,6 +79,24 @@ func TestImportGitHubIncludesFullDiscussionAndAuthor(t *testing.T) {
 	}
 }
 
+func TestImportGitHubKeepsTheIssueWhenCommentsFail(t *testing.T) {
+	calls := 0
+	run := func(context.Context, string, []string, string) (process.Result, error) {
+		calls++
+		if calls == 1 {
+			return process.Result{ExitCode: 0, Stdout: `{"title":"Issue title","body":"Issue body","url":"https://code.example/team/repo/issues/42"}`}, nil
+		}
+		return process.Result{ExitCode: 1, Stderr: "HTTP 403: rate limited"}, nil
+	}
+	result, err := Import(context.Background(), Command{Executable: "gh", Args: []string{"issue", "view", "{ticket}"}}, "42", t.TempDir(), run)
+	if err != nil {
+		t.Fatalf("comments failure failed the import: %v", err)
+	}
+	if result.Title != "Issue title" || !strings.Contains(result.Description, "Issue body") || len(result.Warnings) != 1 || !strings.Contains(result.Warnings[0], "without comments") || !strings.Contains(result.Warnings[0], "rate limited") {
+		t.Fatalf("partial import: %#v", result)
+	}
+}
+
 func TestImportGitHubRejectsMismatchedIssueBeforeLoadingComments(t *testing.T) {
 	calls := 0
 	run := func(context.Context, string, []string, string) (process.Result, error) {
