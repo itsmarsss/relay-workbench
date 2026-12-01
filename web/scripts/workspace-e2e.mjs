@@ -8,7 +8,7 @@ import { chromium } from 'playwright';
 const directory = await mkdtemp(join(tmpdir(), 'relay-workspace-e2e-')),
   root = resolve('..'),
   binary = join(directory, 'relay-go');
-let server, browser;
+let server, browser, failurePage;
 let output = '';
 async function capture(page, name) {
   if (!process.env.RELAY_TEST_ARTIFACTS) return;
@@ -43,6 +43,28 @@ try {
     `#!/usr/bin/env node
 let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
  if(process.argv.includes('--input-format')){console.log(JSON.stringify({type:'control_response',response:{request_id:'models',subtype:'success',response:{models:[{value:'fixture-model',displayName:'Fixture model'}]}}}));return}
+ const decide=/DECIDE-TEST ([0-9a-f,-]+)/.exec(input);
+ if(decide){
+  // An operator turn that approves several plans: one run_task_action call, which Relay's hook
+  // shows as one grouped confirmation; then the call itself, over Relay's MCP bridge.
+  const {spawnSync}=require('node:child_process');
+  const settings=JSON.parse(process.argv[process.argv.indexOf('--settings')+1]);
+  const hook=settings.hooks.PreToolUse[0].hooks[0].command;
+  const mcp=JSON.parse(process.argv[process.argv.indexOf('--mcp-config')+1]).mcpServers.relay;
+  const args={action:'approve_plan',taskIds:decide[1].split(',')};
+  const call={type:'tool_use',id:'decide-'+Date.now(),name:'mcp__relay__run_task_action',input:args};
+  console.log(JSON.stringify({type:'assistant',message:{content:[call]}}));
+  const out=spawnSync('/bin/sh',['-c',hook],{input:JSON.stringify({hook_event_name:'PreToolUse',tool_name:call.name,tool_input:args,tool_use_id:call.id,cwd:process.cwd()}),encoding:'utf8'}).stdout.trim();
+  const denied=out?JSON.parse(out).hookSpecificOutput.permissionDecisionReason:'';
+  let result=denied;
+  if(!denied){
+   const reply=spawnSync(mcp.command,mcp.args,{input:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'run_task_action',arguments:args}})+'\\n',encoding:'utf8'}).stdout.trim();
+   result=JSON.parse(reply).result.content[0].text;
+  }
+  console.log(JSON.stringify({type:'user',message:{content:[{type:'tool_result',tool_use_id:call.id,content:result,is_error:!!denied}]}}));
+  console.log(JSON.stringify({type:'result',is_error:false,result:denied?'Decision denied.':'Decision done: '+result}));
+  return;
+ }
  if(input.includes('PUSH-TEST')){
   // An operator turn that pushes: ask Relay's PreToolUse hook (from --settings) first, as Claude does.
   const settings=JSON.parse(process.argv[process.argv.indexOf('--settings')+1]);
@@ -104,6 +126,7 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
     assert.ok(response.headers.get('Content-Type').startsWith(contentType));
   }
   const page = await browser.newPage({ viewport: { width: 1440, height: 950 } });
+  failurePage = page;
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(origin + '/#relay');
@@ -669,12 +692,76 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
     'remembered rule',
   );
   assert.equal(await card.count(), 0, 'An allowed rule does not ask again in the same chat');
+  // Decisions: plans waiting for approval are in the inbox with their recommendation inline.
+  const taskState = async (id) => (await (await fetch(origin + '/api/tasks/' + id)).json()).status;
+  const batch = [];
+  for (const title of ['Batch plan A', 'Batch plan B']) {
+    const created = await api('/api/tasks', { title, description: 'Batch fixture', demo: true });
+    await api(`/api/tasks/${created.id}/start`, {});
+    batch.push(created.id);
+  }
+  for (const id of batch)
+    await until(async () => (await taskState(id)) === 'awaiting_plan', 'plan gate ' + id);
+  await page.goto(origin + '/#inbox');
+  const planCard = (title) => page.locator('.inbox-card', { hasText: title });
+  await planCard('Batch plan A').getByRole('button', { name: 'Approve recommended' }).waitFor();
+  await planCard('Batch plan B').getByRole('button', { name: 'Approve recommended' }).waitFor();
+  const inboxNav = page
+    .getByRole('navigation', { name: 'Workspace', exact: true })
+    .getByRole('button', {
+      name: /^Approval inbox, \d+ need you$/,
+    });
+  const badge = Number((await inboxNav.getAttribute('aria-label')).match(/(\d+) need you/)[1]);
+  assert.equal(badge, await page.locator('.inbox-card').count(), 'The badge counts the inbox');
+  assert.match(await page.title(), /^\(\d+\) Relay/);
+  // Screenshots in both themes; the page keeps its saved theme afterwards.
+  const themed = async (name) => {
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((theme) => (document.documentElement.dataset.theme = theme), theme);
+      await capture(page, `${name}-${theme}`);
+    }
+  };
+  await themed('inbox');
+  // "Approve these" in an operator chat: one grouped confirmation with a checkbox per task.
+  await page.goto(origin + '/#relay');
+  await page.getByRole('button', { name: 'New chat', exact: true }).click();
+  await page.getByRole('heading', { name: 'New operator chat', exact: true }).waitFor();
+  await operatorInput.fill(`DECIDE-TEST ${batch.join(',')}`);
+  await operatorInput.press('Enter');
+  const decisionCard = page.getByRole('group', {
+    name: 'Confirm: relay approve_plan',
+    exact: true,
+  });
+  await decisionCard.getByText('Approve plan · 2 tasks?').waitFor();
+  assert.equal(await decisionCard.getByRole('checkbox').count(), 2);
+  await decisionCard.getByText('Approve “Focused', { exact: false }).first().waitFor();
+  await themed('operator-batch-confirm');
+  // With the chat closed, the waiting step shows on every page and in the inbox.
+  await page.goto(origin + '/#tasks');
+  await page.getByRole('button', { name: 'A chat is waiting for your confirmation' }).click();
+  await until(async () => (await page.title()).includes('Confirm a step'), 'title shows the step');
+  const waitingCard = page.locator('.inbox-card[data-kind="confirmation"]');
+  await waitingCard.waitFor();
+  await waitingCard.getByRole('checkbox', { name: /Batch plan B/ }).uncheck();
+  await themed('inbox-confirmation');
+  await waitingCard.getByRole('button', { name: 'Allow 1 selected', exact: true }).click();
+  await until(async () => (await taskState(batch[0])) !== 'awaiting_plan', 'first plan approved');
+  assert.equal(await taskState(batch[1]), 'awaiting_plan', 'An unchecked task is left alone');
+  // The other plan is approved from its inbox card in one click.
+  await planCard('Batch plan B').getByRole('button', { name: 'Approve recommended' }).click();
+  await until(async () => (await taskState(batch[1])) !== 'awaiting_plan', 'second plan approved');
+  // Final approval from the inbox: Accept inline.
+  for (const id of batch)
+    await until(async () => (await taskState(id)) === 'awaiting_final', 'final gate ' + id);
+  await planCard('Batch plan A').getByRole('button', { name: 'Accept', exact: true }).click();
+  await until(async () => (await taskState(batch[0])) === 'completed', 'accepted from the inbox');
   assert.equal(errors.length, 0, errors.join('\n'));
   console.log(
     'Workspace browser checks passed: persistent streaming chats, mentions, edit, task filters, sidebar resizing, board overrides, context deletion, modal controls, side chat, resizing, saved URL state, repeat settings saves and inline operator confirmations.',
   );
 } catch (error) {
   console.error('Workspace fixture output:', output);
+  if (failurePage) await capture(failurePage, 'failure').catch(() => {});
   throw error;
 } finally {
   await browser?.close();

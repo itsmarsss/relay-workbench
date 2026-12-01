@@ -251,8 +251,12 @@ export function primaryLabel(item: InboxItem): string {
 }
 
 // selectable is whether "Approve selected" may take the item's primary action.
+// A grouped confirmation is decided with its own checkboxes, not in bulk.
 export const selectable = (item: InboxItem) =>
-  !!primaryLabel(item) && item.kind !== 'stopped' && !item.stale;
+  !!primaryLabel(item) &&
+  item.kind !== 'stopped' &&
+  !item.stale &&
+  (item.approval?.preview?.items?.length || 0) <= 1;
 
 // pendingConfirmations counts operator steps waiting on the person, wherever they are shown.
 export const pendingConfirmations = (items: InboxItem[]) =>

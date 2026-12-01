@@ -72,3 +72,21 @@ func TestInboxListsEveryDecisionOnceInOrder(t *testing.T) {
 		t.Fatalf("final or publish card lacks evidence: %#v", body.Items[1:3])
 	}
 }
+
+func TestInboxGroupedConfirmationIsTheCardForItsTasks(t *testing.T) {
+	app, db := setup(t)
+	app.SetCoordinator(&fakeCoordinator{})
+	ids := []string{"11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"}
+	for _, id := range ids {
+		raw, _ := json.Marshal(map[string]any{"id": id, "title": id[:4], "status": "awaiting_plan", "messages": []any{}, "approvals": []any{}})
+		if err := db.Save(raw, json.RawMessage(`{"type":"test"}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app.SetAssistant(pendingAssistant{items: []map[string]any{{"kind": "confirmation", "id": "confirmation:c", "operation": "approve", "taskIds": ids[:2], "at": "2026-01-01T00:00:00Z"}}})
+	w := request(app, "GET", "/api/inbox", "127.0.0.1:4311", "", "")
+	var body struct{ Items []map[string]any }
+	if json.Unmarshal(w.Body.Bytes(), &body) != nil || len(body.Items) != 2 || body.Items[0]["kind"] != "confirmation" || body.Items[1]["taskId"] != ids[2] {
+		t.Fatalf("grouped confirmation: %s", w.Body.String())
+	}
+}

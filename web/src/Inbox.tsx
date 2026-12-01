@@ -58,6 +58,17 @@ export function useInbox(token: string | undefined, changes: unknown) {
   return { items, loading, error };
 }
 
+const clipName = (name = '') => (name.length > 48 ? name.slice(0, 47) + '…' : name);
+
+// A confirmation card is named for what it decides: "Approve plan · 2 tasks", or the command.
+function confirmationTitle(item: InboxItem) {
+  const preview = item.approval?.preview,
+    count = preview?.items?.length || 0;
+  if (count)
+    return `${operationLabels[preview?.operation || ''] || preview?.operation}${count > 1 ? ` · ${count} tasks` : ''}`;
+  return item.approval?.rule ? `Allow ${item.approval.rule}?` : item.title || 'Confirmation';
+}
+
 function changed() {
   window.dispatchEvent(new Event('relay-data-change'));
 }
@@ -89,7 +100,7 @@ function Confirmation({ item, onDone }: { item: InboxItem; onDone: () => void })
   return (
     <div className="inbox-confirmation">
       <p className="muted">
-        <Icon name="chat" size={14} /> The operator in “{item.chatName}” is waiting:{' '}
+        <Icon name="chat" size={14} /> The operator in “{clipName(item.chatName)}” is waiting:{' '}
         {approval.reason}
       </p>
       {items.length ? (
@@ -269,7 +280,7 @@ function InboxCard({
           <Icon name="arrow" size={14} />
         </button>
       ) : (
-        <strong className="inbox-title">{item.title || item.chatName}</strong>
+        <strong className="inbox-title">{confirmationTitle(item)}</strong>
       )}
       {item.summary && item.kind !== 'proposal' && (
         <p className="attention-reason">{plainSummary(item.summary)}</p>

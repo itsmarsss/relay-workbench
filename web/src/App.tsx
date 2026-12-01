@@ -583,18 +583,21 @@ export default function App() {
               </motion.main>
             </div>
             {/* An operator step waiting on the person stays visible when its chat is closed. */}
-            {confirmations > 0 && !relayOpen && route.kind !== 'inbox' && (
-              <button
-                type="button"
-                className="confirm-pending-pill"
-                onClick={() => navigate('#inbox')}
-              >
-                <Icon name="alert" size={15} />
-                {confirmations === 1
-                  ? 'A chat is waiting for your confirmation'
-                  : `${confirmations} chat steps are waiting for your confirmation`}
-              </button>
-            )}
+            {confirmations > 0 &&
+              !relayOpen &&
+              route.kind !== 'inbox' &&
+              route.kind !== 'relay' && (
+                <button
+                  type="button"
+                  className="confirm-pending-pill"
+                  onClick={() => navigate('#inbox')}
+                >
+                  <Icon name="alert" size={15} />
+                  {confirmations === 1
+                    ? 'A chat is waiting for your confirmation'
+                    : `${confirmations} chat steps are waiting for your confirmation`}
+                </button>
+              )}
             {/* The task page's conversation renders here, as a column beside the page. */}
             <div id="ask-dock" className="ask-dock-slot" />
             {relayOpen && (

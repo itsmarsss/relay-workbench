@@ -210,9 +210,24 @@ func (s *Server) inboxItems(ctx context.Context) ([]map[string]any, error) {
 					continue
 				}
 			}
+			// A grouped confirmation is the card for every task it decides.
+			if ids, _ := item["taskIds"].([]string); item["kind"] == "confirmation" && kind != "" && len(ids) > 1 {
+				for _, id := range ids {
+					if target := gates[id+"|"+kind]; target != nil {
+						target["covered"] = true
+					}
+				}
+			}
 			items = append(items, item)
 		}
 	}
+	shown := items[:0]
+	for _, item := range items {
+		if item["covered"] != true {
+			shown = append(shown, item)
+		}
+	}
+	items = shown
 	sort.SliceStable(items, func(i, j int) bool {
 		a, b := text(items[i]["at"]), text(items[j]["at"])
 		if a == b {
