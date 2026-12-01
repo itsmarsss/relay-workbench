@@ -98,6 +98,12 @@ type Service struct {
 	pmu     sync.Mutex
 	waiting map[string]waiter
 	checked map[string]map[string]bool
+	// gated holds what the person allowed for gated Relay actions this turn (operator_gates.go).
+	gated map[string][]*gatedStep
+	// base outlives requests: approved proposals apply on it, so a closed page cannot cancel them.
+	base     context.Context
+	stop     context.CancelFunc
+	applying sync.WaitGroup
 }
 
 const maxQueued = 5
@@ -128,7 +134,8 @@ func checkFields(body map[string]any, allowed ...string) error {
 	return nil
 }
 func New(db *store.Store, worker string, args []string, env map[string]string, actions Actions) (*Service, error) {
-	s := &Service{Store: db, Worker: worker, WorkerArgs: args, Environment: env, Actions: actions, jobs: map[string]*job{}, turns: map[string]string{}, waiting: map[string]waiter{}, checked: map[string]map[string]bool{}}
+	s := &Service{Store: db, Worker: worker, WorkerArgs: args, Environment: env, Actions: actions, jobs: map[string]*job{}, turns: map[string]string{}, waiting: map[string]waiter{}, checked: map[string]map[string]bool{}, gated: map[string][]*gatedStep{}}
+	s.base, s.stop = context.WithCancel(context.Background())
 	rows, err := s.List("*")
 	if err != nil {
 		return nil, err
@@ -174,7 +181,7 @@ func New(db *store.Store, worker string, args []string, env map[string]string, a
 		}
 		if p.Status == "applying" {
 			p.Status = "interrupted"
-			p.Error = "Relay stopped while applying this proposal. Inspect current state before proposing again."
+			p.Error = "Relay stopped while applying this proposal. Retry checks the task again and applies it."
 			p.FinishedAt = now()
 			raw, _ := json.Marshal(p)
 			if err = db.SetMeta(entry.Key, string(raw)); err != nil {
@@ -200,9 +207,11 @@ func (s *Service) Close() {
 		pending = append(pending, j)
 	}
 	s.mu.Unlock()
+	s.stop()
 	for _, j := range pending {
 		<-j.done
 	}
+	s.applying.Wait()
 }
 func (s *Service) Get(id string) (Chat, error) {
 	if !identifier.MatchString(id) {
@@ -615,6 +624,7 @@ func (s *Service) launchLocked(id string, message Message) {
 			return nil
 		})
 		s.forgetChecks(id)
+		s.forgetGated(id)
 		cancel()
 		s.mu.Lock()
 		defer s.mu.Unlock()

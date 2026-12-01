@@ -89,12 +89,17 @@ func classify(tool string, input map[string]any, rules []confirmRule) verdict {
 	return allowed()
 }
 
-// Relay's own task actions: the ones that push or throw work away ask first.
+// Relay's own task actions: the person's decisions (approve, accept, publish, resolve, delete) and
+// the ones that push or throw work away ask first.
 func classifyRelay(name string, input map[string]any) verdict {
 	if name != "run_task_action" {
 		return allowed()
 	}
-	switch text(input["action"]) {
+	action := text(input["action"])
+	if operation := gatedOperations[action]; operation != "" {
+		return verdict{verdictConfirm, "relay " + action, gatedReasons[operation]}
+	}
+	switch action {
 	case "update_branch":
 		return verdict{verdictConfirm, "relay update_branch", "Updates the task's branch with main and pushes a clean merge."}
 	case "push_update":

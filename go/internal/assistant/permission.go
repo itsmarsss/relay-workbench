@@ -24,19 +24,21 @@ import (
 // Approval is one step that needed the person: pending, allowed, denied, blocked (never allowed),
 // expired (no answer) or cancelled (the turn stopped).
 type Approval struct {
-	ID        string `json:"id"`
-	ToolID    string `json:"toolId,omitempty"`
-	Tool      string `json:"tool"`
-	Rule      string `json:"rule"`
-	Reason    string `json:"reason"`
-	Command   string `json:"command,omitempty"`
-	Input     any    `json:"input,omitempty"`
-	Cwd       string `json:"cwd,omitempty"`
-	Status    string `json:"status"`
-	Note      string `json:"note,omitempty"`
-	Remember  bool   `json:"remember,omitempty"`
-	CreatedAt string `json:"createdAt"`
-	DecidedAt string `json:"decidedAt,omitempty"`
+	ID       string `json:"id"`
+	ToolID   string `json:"toolId,omitempty"`
+	Tool     string `json:"tool"`
+	Rule     string `json:"rule"`
+	Reason   string `json:"reason"`
+	Command  string `json:"command,omitempty"`
+	Input    any    `json:"input,omitempty"`
+	Cwd      string `json:"cwd,omitempty"`
+	Status   string `json:"status"`
+	Note     string `json:"note,omitempty"`
+	Remember bool   `json:"remember,omitempty"`
+	// Preview is the artefact a gated Relay decision acts on (operator_gates.go): one item per task.
+	Preview   map[string]any `json:"preview,omitempty"`
+	CreatedAt string         `json:"createdAt"`
+	DecidedAt string         `json:"decidedAt,omitempty"`
 }
 
 type decision struct {
@@ -142,6 +144,16 @@ func (s *Service) permission(ctx context.Context, chat Chat, params map[string]a
 	if raw, _ := json.Marshal(input); len(raw) > 20000 {
 		approval.Input = trim(string(raw), 20000)
 	}
+	var step *gatedStep
+	if tool == "mcp__relay__run_task_action" && gatedOperations[text(input["action"])] != "" && v.Decision == verdictConfirm {
+		items, err := s.previewGated(ctx, chat, input)
+		if err != nil {
+			return deny("Relay did not ask the person, because this decision cannot be taken now: " + err.Error())
+		}
+		step = &gatedStep{input: canonical(input), approvalID: approval.ID, items: items}
+		approval.Preview = map[string]any{"operation": gatedOperations[text(input["action"])], "items": items}
+		s.recordGated(chat.ID, step)
+	}
 	if v.Decision == verdictBlock {
 		approval.Status, approval.DecidedAt = "blocked", now()
 		_ = s.updateMessage(chat.ID, messageID, func(_ *Chat, m *Message) { m.Approvals = append(m.Approvals, approval) })
@@ -150,6 +162,9 @@ func (s *Service) permission(ctx context.Context, chat Chat, params map[string]a
 	for _, rule := range current.Allowed {
 		if rule == v.Rule {
 			approval.Status, approval.Note, approval.DecidedAt = "allowed", "Allowed for this chat", now()
+			if step != nil {
+				s.allowGated(chat.ID, approval.ID, nil)
+			}
 			_ = s.updateMessage(chat.ID, messageID, func(_ *Chat, m *Message) { m.Approvals = append(m.Approvals, approval) })
 			s.markChecked(chat.ID, toolID)
 			return map[string]any{"decision": "allow"}, nil
@@ -207,7 +222,7 @@ type waiter struct {
 // DecidePermission is the person's answer to a pending step: allow, always (allow this rule for
 // the rest of the chat) or deny, with an optional reason.
 func (s *Service) DecidePermission(id string, body map[string]any) (ChatView, error) {
-	if err := checkFields(body, "approvalId", "decision", "reason"); err != nil {
+	if err := checkFields(body, "approvalId", "decision", "reason", "selected"); err != nil {
 		return ChatView{}, err
 	}
 	approvalID, choice := text(body["approvalId"]), text(body["decision"])
@@ -217,6 +232,21 @@ func (s *Service) DecidePermission(id string, body map[string]any) (ChatView, er
 	}
 	if len(note) > 2000 {
 		return ChatView{}, errors.New("keep the reason under 2000 characters")
+	}
+	// selected narrows a confirmation for several tasks to the ones the person kept checked.
+	var selected []string
+	if raw, given := body["selected"]; given {
+		items, ok := raw.([]any)
+		if !ok || len(items) > 50 {
+			return ChatView{}, errors.New("selected lists task ids")
+		}
+		selected = []string{}
+		for _, item := range items {
+			selected = append(selected, text(item))
+		}
+		if len(selected) == 0 && choice != "deny" {
+			return ChatView{}, errors.New("select at least one task, or deny")
+		}
 	}
 	s.pmu.Lock()
 	w, ok := s.waiting[approvalID]
@@ -228,9 +258,18 @@ func (s *Service) DecidePermission(id string, body map[string]any) (ChatView, er
 		return ChatView{}, errors.New("this step is no longer waiting for an answer")
 	}
 	status := map[string]string{"allow": "allowed", "always": "allowed", "deny": "denied"}[choice]
+	if choice != "deny" {
+		s.allowGated(id, approvalID, selected)
+	}
 	err := s.updateMessage(id, w.messageID, func(c *Chat, m *Message) {
 		setApproval(m, approvalID, func(a *Approval) {
 			a.Status, a.Note, a.DecidedAt, a.Remember = status, note, now(), choice == "always"
+			if selected != nil && a.Preview != nil {
+				for _, item := range array(a.Preview["items"]) {
+					row := obj(item)
+					row["selected"] = contains(selected, text(row["taskId"]))
+				}
+			}
 			if choice == "always" {
 				known := false
 				for _, rule := range c.Allowed {

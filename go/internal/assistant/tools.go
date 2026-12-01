@@ -58,9 +58,9 @@ func tools() []tool {
 		makeTool("search", "Search a literal string in a narrow prepared source directory.", map[string]any{"taskId": str, "repositoryId": str, "path": str, "text": str}, "repositoryId", "text"),
 		makeTool("git_inspect", "Read worktree status, diff or recent history; no arbitrary arguments.", map[string]any{"taskId": str, "repositoryId": str, "operation": map[string]any{"enum": []string{"status", "diff", "log"}}, "path": str}, "repositoryId", "operation"),
 		makeTool("github_read", "Read GitHub issue, PR, checks, diff, search or relative REST GET with host authentication. Never writes.", map[string]any{"operation": map[string]any{"enum": []string{"issue", "pull_request", "checks", "diff", "search_issues", "search_prs", "api_get"}}, "repository": str, "number": map[string]any{"type": "integer", "minimum": 1}, "query": str, "endpoint": str}, "operation"),
-		makeTool("run_task_action", "Operator chats only: act on a Relay task as the person could from its page. Start, resume or retry, pause, follow up on an accepted task, send direction (message), request changes, check its pull request now, or update its branch with main (update_branch merges and pushes a clean merge; conflicts are resolved and wait for push_update or discard_update). Plan approval and final acceptance stay with the person.", map[string]any{"taskId": str, "action": map[string]any{"enum": []string{"start", "resume", "retry", "pause", "followup", "message", "request_changes", "check_pull_request", "update_branch", "push_update", "discard_update"}}, "message": str, "repositoryId": str}, "action"),
+		makeTool("run_task_action", "Operator chats only: act on Relay tasks as the person could from Relay. Start, resume or retry, pause, follow up on an accepted task, send direction (message), request changes, check its pull request now, or update its branch with main (update_branch merges and pushes a clean merge; conflicts are resolved and wait for push_update or discard_update). The person's decisions — approve_plan (optionId defaults to the recommended option), accept (final acceptance), publish (draft pull request), resolve_blocker (resolution retry/replan/pause/environmental) and delete — run only after the person confirms the exact artefact Relay shows them in the chat; take one only when their current message asks for that outcome. For several tasks, pass taskIds in one call: the person gets one grouped confirmation.", map[string]any{"taskId": str, "taskIds": map[string]any{"type": "array", "items": str, "maxItems": 20, "description": "Several tasks for one grouped approve_plan, accept or publish confirmation."}, "action": map[string]any{"enum": []string{"start", "resume", "retry", "pause", "followup", "message", "request_changes", "check_pull_request", "update_branch", "push_update", "discard_update", "approve_plan", "accept", "publish", "resolve_blocker", "delete"}}, "message": str, "repositoryId": str, "optionId": map[string]any{"type": "string", "description": "approve_plan or resolve_blocker: the option id; omit for the recommendation."}, "note": map[string]any{"type": "string", "description": "approve_plan or resolve_blocker: a note recorded with the decision."}, "resolution": map[string]any{"type": "string", "enum": []string{"retry", "replan", "pause", "environmental"}}}, "action"),
 		makeTool("create_draft", "Create an unstarted task draft if permitted. Read issue context and reuse existing tickets.", map[string]any{"task": map[string]any{"type": "object", "additionalProperties": true}}, "task"),
-		makeTool("propose_task_change", "Persist an exact task action for separate human approval. Never applies it. Settings, direction, workflow, publication and PR feedback controls are supported.", map[string]any{"taskId": str, "operation": map[string]any{"enum": []string{"edit", "start", "resume", "pause", "approve", "accept", "resolve", "automation", "checkpoint", "message", "request-changes", "replan", "publish", "publication", "feedback", "monitor", "followup", "review-comment", "recreate", "cleanup", "delete"}}, "body": map[string]any{"type": "object", "additionalProperties": true}, "reason": str}, "taskId", "operation", "body", "reason"),
+		makeTool("propose_task_change", "Persist an exact task action for separate human approval. Never applies it. Relay fills the gate ids itself (plan attempt, blocker decision, the only repository, the recommended option when optionId is omitted) and rejects a proposal that cannot apply now with the reason. Operations and their body: "+operationGuide(), map[string]any{"taskId": str, "operation": map[string]any{"enum": operationNames()}, "body": bodySchemas(), "reason": str}, "taskId", "operation", "reason"),
 		makeTool("propose_storage_change", "Propose a complete storage policy replacement for separate human approval; read_storage first.", map[string]any{"policy": map[string]any{"type": "object", "additionalProperties": true}, "reason": str}, "policy", "reason"),
 		makeTool("propose_config_change", "Propose a complete validated configuration replacement; read_configuration first. Human approval and matching revision are required.", map[string]any{"config": map[string]any{"type": "object", "additionalProperties": true}, "reason": str}, "config", "reason"),
 	}
@@ -180,6 +180,16 @@ func (s *Service) call(ctx context.Context, chat Chat, name string, input map[st
 			if obj(value) == nil {
 				return nil, fmt.Errorf("%s must be an object", key)
 			}
+		case "array":
+			items, ok := value.([]any)
+			if !ok {
+				return nil, fmt.Errorf("%s must be an array", key)
+			}
+			for _, item := range items {
+				if _, ok := item.(string); !ok {
+					return nil, fmt.Errorf("%s must list strings", key)
+				}
+			}
 		}
 		if allowed, ok := property["enum"].([]string); ok {
 			valid := false
@@ -189,7 +199,7 @@ func (s *Service) call(ctx context.Context, chat Chat, name string, input map[st
 				}
 			}
 			if !valid {
-				return nil, errors.New("unsupported tool option")
+				return nil, fmt.Errorf("%s must be one of: %s", key, strings.Join(allowed, ", "))
 			}
 		}
 		if text(value) != "" && len(text(value)) > 20000 {
