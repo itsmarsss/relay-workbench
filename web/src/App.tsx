@@ -1,4 +1,4 @@
-import { useTaskNotifications } from './Notifications';
+import { useConfirmationNotifications, useTaskNotifications } from './Notifications';
 import { ignoreStrayFileDrops } from './ImageUpload';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MotionConfig, motion, useReducedMotion } from 'motion/react';
@@ -8,9 +8,10 @@ import { Appearance, type Theme } from './Appearance';
 import { OverviewPage } from './OverviewPage';
 import { Icon, RelayMark } from './UI';
 import { Modal } from './Modal';
-import { SettingsPage, MemoryPage, InboxPage } from './WorkspacePages';
+import { SettingsPage, MemoryPage } from './WorkspacePages';
+import { InboxPage, useInbox } from './Inbox';
+import { pageTitle, pendingConfirmations } from './approvals';
 import { emptyPane, newDeck, parseDeck, type Deck } from './deck';
-import { inTaskScope } from './board';
 import { type RelayConfig, type RepositoryProfile } from './types';
 import { TaskDeck } from './TaskDeck';
 import { useRelay } from './useRelay';
@@ -131,7 +132,14 @@ export default function App() {
     return () => window.removeEventListener('keydown', shortcut);
   }, [bootstrap]);
   useTaskNotifications(tasks, !!bootstrap);
-  const waiting = tasks.filter((task) => inTaskScope(task, 'attention')).length;
+  // The inbox is the one list of decisions: the nav badge, the page title and the inbox page agree.
+  const inbox = useInbox(bootstrap?.token, tasks),
+    waiting = inbox.items.length,
+    confirmations = pendingConfirmations(inbox.items);
+  useEffect(() => {
+    document.title = pageTitle('Relay — Development workbench', waiting, confirmations);
+  }, [waiting, confirmations]);
+  useConfirmationNotifications(inbox.items);
   useEffect(ignoreStrayFileDrops, []);
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -448,6 +456,7 @@ export default function App() {
                 {route.kind === 'overview' ? (
                   <OverviewPage
                     tasks={tasks}
+                    decisions={waiting}
                     loading={!bootstrap}
                     onNavigate={navigate}
                     onCreate={() => setDraftOpen(true)}
@@ -504,8 +513,9 @@ export default function App() {
                   />
                 ) : route.kind === 'inbox' ? (
                   <InboxPage
-                    tasks={tasks}
-                    loading={!bootstrap}
+                    items={inbox.items}
+                    loading={!bootstrap || inbox.loading}
+                    error={inbox.error}
                     onOpen={(id) => navigate(`#task/${id}/overview`)}
                   />
                 ) : route.kind === 'memory' ? (
@@ -572,6 +582,19 @@ export default function App() {
                 )}
               </motion.main>
             </div>
+            {/* An operator step waiting on the person stays visible when its chat is closed. */}
+            {confirmations > 0 && !relayOpen && route.kind !== 'inbox' && (
+              <button
+                type="button"
+                className="confirm-pending-pill"
+                onClick={() => navigate('#inbox')}
+              >
+                <Icon name="alert" size={15} />
+                {confirmations === 1
+                  ? 'A chat is waiting for your confirmation'
+                  : `${confirmations} chat steps are waiting for your confirmation`}
+              </button>
+            )}
             {/* The task page's conversation renders here, as a column beside the page. */}
             <div id="ask-dock" className="ask-dock-slot" />
             {relayOpen && (

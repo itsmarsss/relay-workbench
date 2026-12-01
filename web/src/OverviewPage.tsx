@@ -14,9 +14,12 @@ export function OverviewPage({
   loading,
   onNavigate,
   onCreate,
+  decisions,
 }: {
   tasks: Task[];
   loading: boolean;
+  // Decisions in the approval inbox, the same count as its nav badge.
+  decisions?: number;
   onNavigate: (hash: string) => void;
   onCreate: () => void;
 }) {
@@ -112,7 +115,7 @@ export function OverviewPage({
               Needs you <span className="count-chip">{waiting.length}</span>
             </h2>
             <button className="text-button" onClick={() => onNavigate('#inbox')}>
-              Approval inbox
+              Approval inbox{decisions ? ` · ${decisions}` : ''}
               <Icon name="arrow" size={16} />
             </button>
           </div>

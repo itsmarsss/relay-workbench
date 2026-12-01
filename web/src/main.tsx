@@ -4,6 +4,7 @@ import App from './App';
 import './styles.css';
 import './workbench.css';
 import './chat.css';
+import './decisions.css';
 const root = document.getElementById('root');
 if (!root) throw new Error('Application root is missing');
 createRoot(root).render(

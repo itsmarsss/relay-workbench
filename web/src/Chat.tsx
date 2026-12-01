@@ -1,4 +1,5 @@
-import { ReviewChanges } from './ReviewChanges';
+import { ProposalCard } from './Decisions';
+import { groupProposals, type Proposal } from './approvals';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
@@ -28,17 +29,6 @@ type Message = {
   toolCalls: Call[];
   parts?: Part[];
   approvals?: Approval[];
-};
-type Proposal = {
-  id: string;
-  kind: string;
-  taskTitle?: string;
-  operation?: string;
-  reason: string;
-  status: string;
-  body: Record<string, unknown>;
-  before?: Record<string, unknown>;
-  error?: string;
 };
 type Chat = {
   id: string;
@@ -266,13 +256,26 @@ export function ChatPanel({
       .filter(Boolean);
   })();
   const linkFile = taskId ? (path: string) => fileHref(taskId, path, roots) : undefined;
-  const decide: Decide = async (approval, decision, reason) => {
+  const proposalGroups = groupProposals(current?.proposals || []),
+    messageIds = new Set((current?.messages || []).map((m) => m.id));
+  function decideProposals(ids: string[], decision: 'approve' | 'reject' | 'retry') {
+    if (!ids.length) return;
+    void mutation
+      .run(
+        `/api/chats/${selected}/proposal`,
+        ids.length === 1 ? { proposalId: ids[0], decision } : { proposalIds: ids, decision },
+      )
+      .then(chat.refresh)
+      .catch(() => {});
+  }
+  const decide: Decide = async (approval, decision, reason, chosen) => {
     if (!current) return;
     try {
       await mutation.run(`/api/chats/${current.id}/permission`, {
         approvalId: approval.id,
         decision,
         ...(reason ? { reason } : {}),
+        ...(chosen ? { selected: chosen } : {}),
       });
       follow.current = true;
       await chat.refresh();
@@ -629,62 +632,30 @@ export function ChatPanel({
                   {message.status === 'interrupted' && !message.error && (
                     <p className="muted">Response stopped. Your question is saved.</p>
                   )}
+                  {proposalGroups
+                    .filter((group) => group[0]!.messageId === message.id)
+                    .map((group) => (
+                      <ProposalCard
+                        key={group[0]!.id}
+                        group={group}
+                        busy={mutation.busy}
+                        onDecide={decideProposals}
+                      />
+                    ))}
                 </div>
               </article>
             ))}
-            {current?.proposals?.map((p) => (
-              <article className="chat-proposal surface" key={p.id}>
-                <div className="section-heading">
-                  <h3>
-                    {p.kind === 'configuration'
-                      ? 'Settings change'
-                      : p.kind === 'storage'
-                        ? 'Storage policy'
-                        : p.taskTitle || 'Task change'}
-                  </h3>
-                  <span className="task-status">{p.status}</span>
-                </div>
-                <Markdown text={p.reason} />
-                <details>
-                  <summary>Review exact changes{p.operation ? ' · ' + p.operation : ''}</summary>
-                  <ReviewChanges before={p.before} after={p.body} />
-                </details>
-                {p.error && <Notice>{p.error}</Notice>}
-                {p.status === 'pending' && (
-                  <div className="record-actions">
-                    <button
-                      disabled={mutation.busy}
-                      onClick={() =>
-                        void mutation
-                          .run(`/api/chats/${selected}/proposal`, {
-                            proposalId: p.id,
-                            decision: 'reject',
-                          })
-                          .then(chat.refresh)
-                          .catch(() => {})
-                      }
-                    >
-                      Decline
-                    </button>
-                    <button
-                      className="primary"
-                      disabled={mutation.busy}
-                      onClick={() =>
-                        void mutation
-                          .run(`/api/chats/${selected}/proposal`, {
-                            proposalId: p.id,
-                            decision: 'approve',
-                          })
-                          .then(chat.refresh)
-                          .catch(() => {})
-                      }
-                    >
-                      Approve change
-                    </button>
-                  </div>
-                )}
-              </article>
-            ))}
+            {/* Proposals no answer of this chat claims (older ones) follow the conversation. */}
+            {proposalGroups
+              .filter((group) => !messageIds.has(group[0]!.messageId || ''))
+              .map((group) => (
+                <ProposalCard
+                  key={group[0]!.id}
+                  group={group}
+                  busy={mutation.busy}
+                  onDecide={decideProposals}
+                />
+              ))}
           </div>
         </div>
         {behind && (

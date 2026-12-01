@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Task } from './types';
+import type { InboxItem } from './approvals';
 const key = 'relay-desktop-notifications';
 function enabled() {
   try {
@@ -141,4 +142,41 @@ export function NotifyOffer() {
       Notify me when it needs me
     </button>
   );
+}
+
+// A step an operator chat waits on gets a desktop notification once, so a confirmation is not
+// missed while its chat is closed or Relay is in the background.
+export function useConfirmationNotifications(items: InboxItem[]) {
+  const seen = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const waiting = items.flatMap((item) =>
+      item.kind === 'confirmation' ? [item] : item.confirmation ? [item.confirmation] : [],
+    );
+    const ids = new Set(waiting.map((item) => item.id));
+    const before = seen.current;
+    seen.current = ids;
+    if (
+      !before ||
+      !enabled() ||
+      typeof Notification === 'undefined' ||
+      Notification.permission !== 'granted'
+    )
+      return;
+    for (const item of waiting) {
+      if (before.has(item.id)) continue;
+      try {
+        const notice = new Notification(`Confirm · ${item.chatName || 'Relay chat'}`, {
+          body: (item.approval?.reason || 'A chat step is waiting for you.').slice(0, 240),
+          tag: `relay-${item.id}`,
+        });
+        notice.onclick = () => {
+          window.focus();
+          location.hash = 'inbox';
+          notice.close();
+        };
+      } catch {
+        /* Browsers can reject notifications after permission is revoked. */
+      }
+    }
+  }, [items]);
 }

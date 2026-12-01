@@ -9,9 +9,7 @@ import { Markdown } from './Markdown';
 import { Modal } from './Modal';
 import { Select, ProviderIcon, ProviderName, providerName } from './UI';
 import { Notice, useMutation, useResource, useSession, request } from './Session';
-import type { RelayConfig, Bootstrap, Task } from './types';
-import { AttentionList } from './AttentionList';
-import { inTaskScope } from './board';
+import type { RelayConfig, Bootstrap } from './types';
 import { asObject } from './task-data';
 import { stageNames } from './presentation';
 const providers = ['codex', 'claude', 'pi'];
@@ -684,63 +682,6 @@ export function MemoryPage() {
     </section>
   );
 }
-export function InboxPage({
-  tasks,
-  loading,
-  onOpen,
-}: {
-  tasks: Task[];
-  loading: boolean;
-  onOpen: (id: string) => void;
-}) {
-  const waiting = tasks
-    .filter((task) => inTaskScope(task, 'attention'))
-    .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
-  const approvals = waiting.filter((task) =>
-    ['awaiting_plan', 'awaiting_final'].includes(task.status),
-  );
-  const stopped = waiting.filter((task) => !approvals.includes(task));
-  const groups: [string, Task[]][] = [
-    ['Approvals', approvals],
-    ['Stopped', stopped],
-  ];
-  return (
-    <section className="inbox-page" aria-busy={loading}>
-      <div className="page-title">
-        <div>
-          <h1>Approval inbox</h1>
-          <p>
-            {loading
-              ? 'Loading…'
-              : waiting.length
-                ? `${waiting.length} ${waiting.length === 1 ? 'task needs' : 'tasks need'} your input.`
-                : 'Nothing is waiting on you.'}
-          </p>
-        </div>
-      </div>
-      {groups.map(
-        ([label, rows]) =>
-          !!rows.length && (
-            <section className="overview-section" key={label} aria-label={label}>
-              <div className="section-heading">
-                <h2>
-                  {label} <span className="count-chip">{rows.length}</span>
-                </h2>
-              </div>
-              <AttentionList tasks={rows} onOpen={(task) => onOpen(task.id)} />
-            </section>
-          ),
-      )}
-      {!loading && !waiting.length && (
-        <div className="empty-state">
-          <h2>All caught up</h2>
-          <p>Relay will surface the next decision here.</p>
-        </div>
-      )}
-    </section>
-  );
-}
-
 export function EffortSelect({
   provider,
   value,
