@@ -5596,6 +5596,10 @@ p.error::first-letter,
   color: var(--muted);
 }
 .gate.is-stale {
+  border-color: transparent;
+  background: var(--status-attention);
+  color: var(--status-attention-ink);
+}
 /* Failure details: the command and the end of its output, under the one-line summary. */
 .failure-details {
   margin: 8px 0 0;
@@ -5689,6 +5693,7 @@ p.error::first-letter,
 }
 .direction-queue > button {
   justify-self: start;
+}
 /* After a restart, the stopped work waits in one list. */
 .restart-banner {
   margin: 0 0 20px;
