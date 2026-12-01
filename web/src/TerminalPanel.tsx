@@ -392,7 +392,7 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
     agents = ['claude', 'codex', 'pi'].filter(
       (name) =>
         asObject(asObject(bootstrap?.config.harnesses)?.[name])?.enabled === true &&
-        (!catalog.data || asObject(catalog.data[name])?.status === 'ready'),
+        (!catalog.data || asObject(catalog.data[name])?.status !== 'missing'),
     );
   const current = useResource<FullTask>(`/api/tasks/${taskId}`),
     live = useResource<LiveTerminal>(`/api/tasks/${taskId}/terminal`),

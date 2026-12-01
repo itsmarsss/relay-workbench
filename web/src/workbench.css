@@ -5151,7 +5151,8 @@ input[type='radio']:hover:not(:checked):not(:disabled) {
 .agent-state[data-state='ready'] {
   color: var(--success);
 }
-.agent-state[data-state='missing'] {
+.agent-state[data-state='missing'],
+.agent-state[data-state='unknown'] {
   color: var(--status-attention-ink);
 }
 

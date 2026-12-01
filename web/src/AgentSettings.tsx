@@ -41,9 +41,10 @@ export function AgentSettings({
   const routing = asObject(config.routing) || {};
   // Which agents answer on this machine, as on the Agents page.
   const catalog = useResource<Record<string, unknown>>('/api/models');
+  // Only a missing CLI counts; one Relay could not check may still run the stage.
   const unavailable = (id: string) =>
     asObject(asObject(config.harnesses)?.[id])?.enabled === false ||
-    (!!catalog.data && asObject(catalog.data[id])?.status !== 'ready');
+    (!!catalog.data && asObject(catalog.data[id])?.status === 'missing');
   // The agent a stage falls back to: the first one that is on and answering.
   const fallback = ['claude', 'codex', 'pi'].find((id) => !unavailable(id));
   return (

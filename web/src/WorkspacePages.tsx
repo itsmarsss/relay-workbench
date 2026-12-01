@@ -14,6 +14,7 @@ import { AttentionList } from './AttentionList';
 import { inTaskScope } from './board';
 import { asObject } from './task-data';
 import { stageNames } from './presentation';
+import { agentState as catalogState, agentStateLabel } from './agents';
 const providers = ['codex', 'claude', 'pi'];
 export function SettingsPage({
   onSave,
@@ -36,10 +37,7 @@ export function SettingsPage({
     routing = asObject(config.routing) || {};
   // Whether each agent's CLI actually answers, from the model catalog.
   function agentState(id: string, on: boolean) {
-    if (!on) return 'off';
-    const entry = asObject(catalog.data?.[id]);
-    if (!catalog.data) return 'checking';
-    return entry?.status === 'ready' ? 'ready' : 'missing';
+    return catalogState(catalog.data?.[id], on, !!catalog.data);
   }
   // The agent a stage routed to a missing one falls back to.
   const fallbackAgent = ['claude', 'codex', 'pi'].find(
@@ -110,15 +108,9 @@ export function SettingsPage({
                       <p
                         className="agent-state"
                         data-state={agentState(id, agent.enabled !== false)}
+                        title={String(asObject(catalog.data?.[id])?.error || '') || undefined}
                       >
-                        {
-                          {
-                            ready: 'Ready',
-                            missing: 'Not installed',
-                            off: 'Turned off',
-                            checking: 'Checking…',
-                          }[agentState(id, agent.enabled !== false)]
-                        }
+                        {agentStateLabel[agentState(id, agent.enabled !== false)]}
                       </p>
                     </div>
                     <label className="field">
