@@ -1006,56 +1006,92 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   await audit('empty-task-board');
   await page.unroute('**/api/tasks');
 
-  // Real wheel input over cards scrolls the page at every responsive board width.
+  // The board is one row of stages at every width. It scrolls sideways inside its own frame and
+  // never moves the page; each stage scrolls its own cards under a header that stays put.
+  const spread = ['attention', 'parked', 'discovery', 'approach', 'progress', 'review', 'final'];
+  await page.route('**/api/tasks', (route) =>
+    route.fulfill({
+      json: realTasks.map((task, i) =>
+        i < 8 ? task : { ...task, statusOverride: { value: 'blocked', lane: spread[i % 7] } },
+      ),
+    }),
+  );
   await page.reload();
   for (const width of [1512, 768, 390, 320]) {
     await page.setViewportSize({ width, height: width > 800 ? 982 : 844 });
     await page.locator('.task-board .task-card').first().waitFor();
-    await page.locator('main').evaluate((el) => {
-      el.scrollTop = 0;
+    const board = page.locator('.task-board');
+    await board.evaluate((el) => {
+      el.scrollLeft = 0;
+      for (const lane of el.querySelectorAll('.task-lane')) lane.scrollTop = 0;
     });
-    const firstCard = await page.locator('.task-board .task-card').first().boundingBox();
+    const row = await board.evaluate((el) => {
+      const tops = [...el.querySelectorAll('.task-lane')].map((lane) =>
+        Math.round(lane.getBoundingClientRect().top),
+      );
+      return { tops: new Set(tops).size, wide: el.scrollWidth > el.clientWidth + 1 };
+    });
+    assert.equal(row.tops, 1, 'Stages share one row at ' + width);
+    assert.ok(row.wide, 'Stages past the frame scroll sideways at ' + width);
+    await until(
+      async () =>
+        (await page.locator('.task-board-workspace').getAttribute('data-more-end')) === 'true',
+      'Frame marks more stages to the right at ' + width,
+    );
+    const backlog = page.getByLabel('Backlog column', { exact: true });
+    await backlog.evaluate((el) => el.scrollIntoView({ inline: 'start', block: 'nearest' }));
+    await page.waitForTimeout(300);
+    const rowLeft = await board.evaluate((el) => el.scrollLeft);
+    const heading = backlog.locator('.board-lane-heading');
+    const headingTop = (await heading.boundingBox()).y;
+    const firstCard = await backlog.locator('.task-card').first().boundingBox();
     await page.mouse.move(firstCard.x + firstCard.width / 2, firstCard.y + firstCard.height / 2);
     await page.mouse.wheel(0, 400);
     await until(
-      async () => (await page.locator('main').evaluate((el) => el.scrollTop)) > 100,
-      'Wheel over cards scrolls the page at ' + width,
+      async () => (await backlog.evaluate((el) => el.scrollTop)) > 100,
+      'Wheel over a tall stage scrolls that stage at ' + width,
     );
-    assert.deepEqual(
-      await page.locator('.task-board').evaluate((board) =>
-        [board, ...board.querySelectorAll('*')]
-          .filter((el) => {
-            const style = getComputedStyle(el);
-            return (
-              (/auto|scroll/.test(style.overflowY) && el.scrollHeight > el.clientHeight + 1) ||
-              (/auto|scroll/.test(style.overflowX) && el.scrollWidth > el.clientWidth + 1)
-            );
-          })
-          .map((el) => el.className),
-      ),
-      [],
-      'Board has no nested scroll containers at ' + width,
+    assert.equal((await heading.boundingBox()).y, headingTop, 'Stage header stays at ' + width);
+    assert.equal(
+      await board.evaluate((el) => el.scrollLeft),
+      rowLeft,
+      'Stage scroll keeps the row at ' + width,
     );
-    await audit('single-scroll-board-' + width);
+    await page.keyboard.down('Shift');
+    await page.mouse.wheel(0, 300);
+    await page.keyboard.up('Shift');
+    await until(
+      async () => (await board.evaluate((el) => el.scrollLeft)) > rowLeft + 100,
+      'Shift and wheel move along the row at ' + width,
+    );
+    await until(
+      async () =>
+        (await page.locator('.task-board-workspace').getAttribute('data-more-start')) === 'true',
+      'Frame marks more stages to the left at ' + width,
+    );
+    // Audited with the stages back at their tops, where no card sits under a stage header.
+    await board.evaluate((el) => {
+      for (const lane of el.querySelectorAll('.task-lane')) lane.scrollTop = 0;
+    });
+    await audit('board-row-' + width);
+    await board.focus();
+    await page.keyboard.press('Home');
+    await until(
+      async () => (await board.evaluate((el) => el.scrollLeft)) === 0,
+      'Home returns to the first stage at ' + width,
+    );
   }
+  await page.unroute('**/api/tasks');
   await page.setViewportSize({ width: 1512, height: 982 });
 
-  // Physical clicks verify menus on wrapped stages preserve the page position.
+  // Physical clicks verify menus on the board preserve its position.
   await page.evaluate(() => localStorage.setItem('relay-low-motion', 'false'));
   await page.goto(origin + '/#tasks?view=board&scope=attention&empty=1');
   await page.reload();
   await page.locator('.task-board .task-card').waitFor();
   assert.equal(await page.locator('html').getAttribute('data-low-motion'), 'false');
   const boardLeft = await page.locator('.task-board').evaluate((el) => el.scrollLeft);
-  assert.equal(boardLeft, 0, 'Board never scrolls sideways');
-  assert.ok(
-    await page
-      .locator('.task-board')
-      .evaluate(
-        (el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1,
-      ),
-    'Board has no nested scroll surface',
-  );
+  assert.equal(boardLeft, 0, 'Board opens at its first stage');
   await page.locator('.task-board .card-menu').scrollIntoViewIfNeeded();
   await pointerClick(page.locator('.task-board .card-menu'));
   const columnTrigger = page.getByRole('button', { name: /^Move to column:/ });
