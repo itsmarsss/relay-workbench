@@ -127,6 +127,20 @@ func TestWorkflowActionsRequireAuthenticationAndRejectExtraFields(t *testing.T) 
 	if result := requestAction("/api/tasks/"+id+"/resume", token, "", `{}`); result.Code != 202 || coordinator.resumes != 1 {
 		t.Fatalf("valid resume: %d %s", result.Code, result.Body.String())
 	}
+	// No body at all, and no Content-Type, means {}.
+	bare := httptest.NewRequest("POST", "http://127.0.0.1:4311/api/tasks/"+id+"/pause", nil)
+	bare.Host = "127.0.0.1:4311"
+	bare.Header.Set("X-Relay-Token", token)
+	out := httptest.NewRecorder()
+	app.ServeHTTP(out, bare)
+	if out.Code != 200 || coordinator.pauses != 2 {
+		t.Fatalf("bodiless pause: %d %s", out.Code, out.Body.String())
+	}
+	for body, want := range map[string]string{`[1]`: "must be a JSON object", `not json`: "must be a JSON object"} {
+		if result := requestAction("/api/tasks/"+id+"/pause", token, "", body); result.Code != 400 || !strings.Contains(result.Body.String(), want) {
+			t.Fatalf("body %q: %d %s", body, result.Code, result.Body.String())
+		}
+	}
 	approval := "/api/tasks/" + id + "/approve-plan"
 	if result := requestAction(approval, "", "", `{"optionId":"a"}`); result.Code != 403 || coordinator.approvals != 0 {
 		t.Fatal("unauthenticated approval accepted")
