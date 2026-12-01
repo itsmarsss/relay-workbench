@@ -4,6 +4,7 @@ import {
   availablePercent,
   fetchStorage,
   formatBytes,
+  thresholdText,
   parsePolicyDraft,
   policyDraft,
   saveStoragePolicy,
@@ -36,6 +37,18 @@ test('storage thresholds round trip and reject invalid edits', () => {
     () => parsePolicyDraft({ ...policyDraft(policy), warningGiB: 'Infinity' }),
     /nonnegative/,
   );
+});
+test('a zero percentage or size means unset, but a level needs one', () => {
+  const sizeOnly = { ...policy, warningPercent: 0, criticalPercent: 0 };
+  assert.deepEqual(parsePolicyDraft(policyDraft(sizeOnly)), sizeOnly);
+  const mixed = { ...policy, warningPercent: 0, criticalPercent: 3 };
+  assert.deepEqual(parsePolicyDraft(policyDraft(mixed)), mixed);
+  assert.throws(
+    () => parsePolicyDraft({ ...policyDraft(policy), warningPercent: '0', warningGiB: '0' }),
+    /warning threshold.*both are 0/,
+  );
+  assert.equal(thresholdText(0, 4 * 1024 ** 3), '4.0 GiB free');
+  assert.equal(thresholdText(10, 0), '10% free');
 });
 test('large filesystem capacities retain precision', () => {
   assert.equal(formatBytes('18446744073709551615'), '16.0 EiB');

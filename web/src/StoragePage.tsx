@@ -4,6 +4,7 @@ import { statusLabel, type Task } from './types';
 import {
   availablePercent,
   formatBytes,
+  thresholdText,
   parsePolicyDraft,
   policyDraft,
   saveStoragePolicy,
@@ -253,6 +254,10 @@ export function StoragePage({
                   {field('Minimum warning space', 'warningGiB', 'GiB')}
                   {field('Minimum critical space', 'criticalGiB', 'GiB')}
                 </div>
+                <p className="form-note">
+                  Relay warns when free space falls below both a level's percentage and its size.
+                  Enter 0 to leave one of them unset; each level needs at least one.
+                </p>
                 <label className="field">
                   Additional paths to monitor
                   <textarea
@@ -287,16 +292,12 @@ export function StoragePage({
               <dl>
                 <div>
                   <dt>Warning</dt>
-                  <dd>
-                    {report.policy.warningPercent}% or {formatBytes(report.policy.warningBytes)}{' '}
-                    free
-                  </dd>
+                  <dd>{thresholdText(report.policy.warningPercent, report.policy.warningBytes)}</dd>
                 </div>
                 <div>
                   <dt>Critical</dt>
                   <dd>
-                    {report.policy.criticalPercent}% or {formatBytes(report.policy.criticalBytes)}{' '}
-                    free
+                    {thresholdText(report.policy.criticalPercent, report.policy.criticalBytes)}
                   </dd>
                 </div>
                 {report.policy.monitoredPaths.length > 0 && (
