@@ -52,6 +52,8 @@ export type Task = {
   pullRequests?: PullRequest[];
   // Position the user dragged the card to; absent until a card is placed.
   boardRank?: number;
+  // Set while a task waits after a Relay restart stopped it.
+  interruption?: { reason?: string; at?: string; stage?: string } | null;
 };
 export type TaskView = 'overview' | 'thread' | 'terminals' | 'diff' | 'handoffs' | 'transcript';
 export const taskViews: { id: TaskView; label: string }[] = [

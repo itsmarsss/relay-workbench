@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Markdown } from './Markdown';
 import { Select, ProviderName } from './UI';
 import { Notice, useResource } from './Session';
-import { asObject, asText, externalURL } from './task-data';
+import { asObject, asText, currentWaiver, externalURL } from './task-data';
 import type { FullTask } from './TaskExtras';
 import { ago, stageNames } from './presentation';
 import type { RelayConfig, TaskView } from './types';
@@ -86,6 +86,7 @@ export function TaskResult({ task, onTab }: { task: FullTask; onTab?: (tab: Task
   const delivered = ['awaiting_final', 'completed', 'finished'].includes(task.status);
   const risks = Array.isArray(handoff?.risks) ? handoff.risks : [];
   // A gate is only met when the fingerprint of the current files was recorded for it.
+  const waiver = currentWaiver(task);
   const gates: [string, boolean, string][] = [
     ['Verified', !!task.verifiedFingerprint, asText(verify?.status)],
     ['Reviewed', !!task.reviewedFingerprint, asText(review?.status)],
@@ -106,15 +107,24 @@ export function TaskResult({ task, onTab }: { task: FullTask; onTab?: (tab: Task
           <Markdown text={asText(handoff.summary)} />
           {(!!verify || !!review || delivered) && (
             <div className="result-evidence">
-              {gates.map(([label, met, status]) => (
-                <span key={label} className={met ? 'gate is-met' : 'gate'}>
-                  {met
-                    ? `${label} · current files`
-                    : status === 'complete'
-                      ? `${label} earlier · re-run needed`
-                      : `${label} · ${status ? status.replaceAll('_', ' ') : 'not yet'}`}
-                </span>
-              ))}
+              {gates.map(([label, met, status]) =>
+                // A waived check did not pass: say what a person decided instead of "Verified".
+                label === 'Verified' && met && waiver ? (
+                  <span key={label} className="gate is-waived" title={waiver.note || undefined}>
+                    {waiver.type === 'verification_waiver'
+                      ? `Waived as environmental${waiver.note ? `: ${waiver.note.slice(0, 160)}` : ''}`
+                      : 'Verified with an accepted equivalent check'}
+                  </span>
+                ) : (
+                  <span key={label} className={met ? 'gate is-met' : 'gate'}>
+                    {met
+                      ? `${label} · current files`
+                      : status === 'complete'
+                        ? `${label} earlier · re-run needed`
+                        : `${label} · ${status ? status.replaceAll('_', ' ') : 'not yet'}`}
+                  </span>
+                ),
+              )}
               {!!checks.length && (
                 <span className={failing ? 'gate is-failing' : 'gate is-met'}>
                   {failing

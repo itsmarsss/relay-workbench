@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  commandLine,
   currentBlocker,
+  currentWaiver,
+  restartInterrupted,
   diffPreviewLines,
   eventPage,
   externalURL,
@@ -221,4 +224,74 @@ test('tradeoffs are read as points only when every line is a pro or a con', () =
   assert.equal(tradeoffPoints('- Pro: small\n- Needs a release'), null);
   assert.equal(tradeoffPoints('Small diff. Con: two mechanisms remain.'), null);
   assert.equal(tradeoffPoints(''), null);
+});
+test('recovery decisions carry what the card needs to offer each choice', () => {
+  const blocker = currentBlocker({
+    status: 'blocked',
+    stage: 'verify',
+    blockerDecision: {
+      id: 'verify-1',
+      kind: 'base_failure',
+      summary: 'The configured check also fails on the base commit.',
+      waiver: true,
+      suggestedNote: '`node --test` fails on the base commit abc too (exit 1).',
+      options: [],
+    },
+  });
+  assert.equal(blocker?.kind, 'base_failure');
+  assert.equal(blocker?.waiver, true);
+  assert.match(blocker?.suggestedNote || '', /base commit/);
+  const configured = currentBlocker({
+    status: 'blocked',
+    stage: 'verify',
+    blockerDecision: {
+      id: 'verify-2',
+      kind: 'configured_check',
+      waiver: false,
+      missing: { command: 'python3', args: ['test_calc.py'] },
+      closest: { command: 'python3', args: ['-B', 'test_calc.py'] },
+      reported: 'The integration check fails.',
+      diagnosisAttemptId: 'debug-1',
+    },
+  });
+  assert.equal(configured?.waiver, false);
+  assert.equal(configured?.missing, 'python3 test_calc.py');
+  assert.equal(configured?.closest, 'python3 -B test_calc.py');
+  assert.equal(configured?.diagnosed, true);
+  // An agent-reported verification blocker keeps today's waiver.
+  assert.equal(
+    currentBlocker({ status: 'blocked', stage: 'verify', blockerDecision: { id: 'x' } })?.waiver,
+    true,
+  );
+  assert.equal(
+    currentBlocker({ status: 'blocked', stage: 'plan', blockerDecision: { id: 'x' } })?.waiver,
+    false,
+  );
+  assert.equal(commandLine({ command: 'sh', args: ['-c', 'echo hi'] }), "sh -c 'echo hi'");
+});
+test('a waived check is shown as waived, not verified', () => {
+  const task = {
+    verifiedFingerprint: 'f1',
+    approvals: [
+      { type: 'approach' },
+      { type: 'verification_waiver', fingerprint: 'f0', note: 'old' },
+      { type: 'verification_waiver', fingerprint: 'f1', note: 'Fails on main too' },
+    ],
+  };
+  assert.deepEqual(currentWaiver(task), { note: 'Fails on main too', type: 'verification_waiver' });
+  assert.equal(currentWaiver({ ...task, verifiedFingerprint: 'f2' }), null);
+  assert.equal(currentWaiver({ approvals: task.approvals }), null);
+});
+test('the restart banner lists only work a restart interrupted, oldest first', () => {
+  const at = (minute: number) => `2026-12-01T15:0${minute}:00.000Z`;
+  const tasks = [
+    { id: 'a', status: 'interrupted', interruption: { reason: 'restart', at: at(5) } },
+    { id: 'b', status: 'paused', interruption: { reason: 'restart', at: at(4) } },
+    { id: 'c', status: 'interrupted', interruption: { reason: 'restart', at: at(4) } },
+    { id: 'd', status: 'interrupted' },
+  ];
+  assert.deepEqual(
+    restartInterrupted(tasks).map((task) => task.id),
+    ['c', 'a'],
+  );
 });

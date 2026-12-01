@@ -122,6 +122,16 @@ if (decision && !fs.existsSync(process.env.RELAY_E2E_DECISION_RELEASE)) {
   handoff.verdict = 'blocked'; handoff.summary = 'A decision is required';
 }
 if (debugging && diagnosis) handoff.summary = 'Debugger identified a workable path';
+const blip = process.env.RELAY_E2E_MARKER + '.blip';
+if (prompt.includes('"title":"Provider blip"') && !fs.existsSync(blip)) {
+  fs.writeFileSync(blip, 'failed');
+  process.stderr.write('Error: stream disconnected before completion: 529 Overloaded\\n');
+  process.exit(3);
+}
+if (prompt.includes('"title":"Malformed reply"') && prompt.includes('Investigate the issue')) {
+  console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'I looked into it and everything is fine.' } }));
+  process.exit(0);
+}
 if (prompt.includes('Implement the approved approach')) fs.writeFileSync('source.txt', 'implemented\\n');
 if (prompt.includes('SUPERVISED VERIFICATION:')) {
   const helper = JSON.parse(prompt.slice(prompt.lastIndexOf('\\n') + 1));
@@ -144,34 +154,37 @@ console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_messag
   await writeFile(agent, agentProgram, { mode: 0o700 });
   const listenPort = await port(),
     base = `http://127.0.0.1:${listenPort}`;
-  server = spawn(
-    binary,
-    [
-      '--data-dir',
-      join(temporary, 'state'),
-      '--web-dir',
-      join(webRoot, 'dist'),
-      '--port',
-      String(listenPort),
-    ],
-    {
-      cwd: goRoot,
-      env: {
-        ...gitEnv,
-        RELAY_E2E_MARKER: marker,
-        RELAY_E2E_FAILED_ONCE: failedOnce,
-        RELAY_E2E_DEBUG_MARKER: debugMarker,
-        RELAY_E2E_DECISION_RELEASE: decisionRelease,
+  function startServer() {
+    server = spawn(
+      binary,
+      [
+        '--data-dir',
+        join(temporary, 'state'),
+        '--web-dir',
+        join(webRoot, 'dist'),
+        '--port',
+        String(listenPort),
+      ],
+      {
+        cwd: goRoot,
+        env: {
+          ...gitEnv,
+          RELAY_E2E_MARKER: marker,
+          RELAY_E2E_FAILED_ONCE: failedOnce,
+          RELAY_E2E_DEBUG_MARKER: debugMarker,
+          RELAY_E2E_DECISION_RELEASE: decisionRelease,
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
       },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    },
-  );
-  server.stdout.on('data', (value) => {
-    serverOutput += value;
-  });
-  server.stderr.on('data', (value) => {
-    serverOutput += value;
-  });
+    );
+    server.stdout.on('data', (value) => {
+      serverOutput += value;
+    });
+    server.stderr.on('data', (value) => {
+      serverOutput += value;
+    });
+  }
+  startServer();
   await until(async () => (await fetch(`${base}/api/health`)).ok, 'preview server');
   const bootstrap = await (await fetch(`${base}/api/bootstrap`)).json();
   assert.equal(bootstrap.workflowPreview, true);
@@ -636,6 +649,67 @@ console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_messag
     blocked.attempts.some((attempt) => attempt.role === 'debug'),
     false,
   );
+  // The repair limit is a decision, not a dead end: the failed check can be waived with a reason.
+  assert.equal(blocked.blockerDecision?.kind, 'repair_limit');
+  await page.goto(`${base}/#task/${failingID}/overview`);
+  const limitCard = page.getByRole('region', { name: 'Blocker decision', exact: true });
+  await limitCard.getByRole('heading', { name: 'Repair rounds used up' }).waitFor();
+  const waive = limitCard.getByRole('button', { name: 'Waive as environmental', exact: true });
+  assert.equal(await waive.isDisabled(), true, 'a waiver needs a reason');
+  await limitCard
+    .getByLabel('Direction (to mark a failed check environmental, say why)')
+    .fill('It fails on main too; the fixture check always exits 7.');
+  await waive.click();
+  await page.getByRole('heading', { name: 'Ready for your review' }).waitFor({ timeout: 45000 });
+  await page
+    .getByText('Waived as environmental: It fails on main too; the fixture check always exits 7.')
+    .waitFor();
+  assert.equal(
+    await page.locator('.result-evidence .gate', { hasText: 'Verified · current files' }).count(),
+    0,
+    'a waived check is not shown as verified',
+  );
+  const waived = await (await fetch(`${base}/api/tasks/${failingID}`)).json();
+  assert.ok(waived.approvals.some((approval) => approval.type === 'verification_waiver'));
+  // Once the review job has wound down, deciding again says there is nothing to decide.
+  await until(async () => {
+    const again = await fetch(`${base}/api/tasks/${failingID}/resolve-blocker`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        taskRevision: waived.taskRevision,
+        decisionId: blocked.blockerDecision.id,
+        resolution: 'environmental',
+        note: 'It fails on main too, again.',
+      }),
+    });
+    assert.equal(again.status, 409);
+    return /no open decision/.test((await again.json()).error);
+  }, 'no open decision');
+
+  // A provider failure is retried with backoff and recorded; the work goes on by itself.
+  const flaky = await draft('Provider blip');
+  await page.goto(`${base}/#task/${flaky.id}/overview`);
+  await page.getByRole('button', { name: 'Start investigation' }).click();
+  await page.getByRole('heading', { name: 'Proposed approaches' }).waitFor({ timeout: 60000 });
+  const retried = await (await fetch(`${base}/api/tasks/${flaky.id}`)).json();
+  assert.equal(retried.attempts[0].status, 'failed');
+  assert.match(retried.attempts[0].error, /529 Overloaded/);
+  assert.equal(retried.attempts[1].stage, 'investigate');
+  const flakyEvents = await (await fetch(`${base}/api/tasks/${flaky.id}/events?limit=200`)).json();
+  assert.ok(
+    flakyEvents.some((event) => event.type === 'recovery' && /retrying in/.test(event.summary)),
+    'the retry is recorded',
+  );
+
+  // A reply that is not the structured handoff is asked for once more before anything blocks.
+  const malformed = await draft('Malformed reply');
+  await page.goto(`${base}/#task/${malformed.id}/overview`);
+  await page.getByRole('button', { name: 'Start investigation' }).click();
+  await page.getByRole('heading', { name: 'Proposed approaches' }).waitFor({ timeout: 45000 });
+  const restated = await (await fetch(`${base}/api/tasks/${malformed.id}`)).json();
+  assert.equal(restated.attempts[0].status, 'complete');
+  assert.equal(restated.attempts[0].finalMessage, undefined);
 
   const diagnosis = await draft('Needs diagnosis');
   await page.goto(`${base}/#task/${diagnosis.id}/overview`);
@@ -714,6 +788,58 @@ console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_messag
   );
   assert.equal(automated.approvals.length, 2);
   assert.ok(automated.approvals.every((a) => a.automation?.authorizationId));
+
+  // A Relay restart stops running work and says so; nothing resumes until a person asks.
+  const restartMarker = join(temporary, 'restart-started');
+  await writeFile(agent, `#!/bin/sh\ntouch "${restartMarker}"\nsleep 30\n`, { mode: 0o700 });
+  const restarting = await draft('Interrupted by restart');
+  response = await fetch(`${base}/api/tasks/${restarting.id}/start`, {
+    method: 'POST',
+    headers,
+    body: '{}',
+  });
+  assert.equal(response.status, 202, await response.text());
+  await until(async () => {
+    try {
+      await readFile(restartMarker);
+      return true;
+    } catch {
+      return false;
+    }
+  }, 'agent start before restart');
+  const stopping = server;
+  await new Promise((resolve) => {
+    stopping.once('exit', resolve);
+    stopping.kill('SIGTERM');
+  });
+  assert.match(serverOutput, /Received SIGTERM, shutting down/);
+  await writeFile(agent, agentProgram, { mode: 0o700 });
+  startServer();
+  await until(async () => (await fetch(`${base}/api/health`)).ok, 'restarted server');
+  const interrupted = await (await fetch(`${base}/api/tasks/${restarting.id}`)).json();
+  assert.equal(interrupted.status, 'interrupted');
+  assert.equal(interrupted.interruption?.reason, 'restart');
+  const freshToken = (await (await fetch(`${base}/api/bootstrap`)).json()).token;
+  headers['X-Relay-Token'] = freshToken;
+  await page.goto(`${base}/#tasks`);
+  const restartBanner = page.getByRole('region', { name: 'Relay restarted', exact: true });
+  await restartBanner
+    .getByRole('heading', { name: 'Relay restarted — 1 task interrupted' })
+    .waitFor({ timeout: 20000 });
+  await restartBanner.getByText('Interrupted by restart', { exact: true }).waitFor();
+  assert.equal(
+    (await (await fetch(`${base}/api/tasks/${restarting.id}`)).json()).status,
+    'interrupted',
+    'nothing resumed on its own',
+  );
+  await restartBanner.getByRole('button', { name: 'Resume all', exact: true }).click();
+  await until(
+    async () =>
+      (await (await fetch(`${base}/api/tasks/${restarting.id}`)).json()).status === 'awaiting_plan',
+    'resumed after restart',
+    45000,
+  );
+  await restartBanner.waitFor({ state: 'detached', timeout: 20000 });
   assert.deepEqual(errors, []);
   console.log(
     'React/Go workflow: issue import, approval, verification, repair, debugger recovery, blocker decisions, review, diff, acceptance, pause and resume passed.',

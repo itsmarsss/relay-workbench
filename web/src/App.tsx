@@ -18,6 +18,7 @@ import { DraftComposer } from './DraftComposer';
 import { RepositoryEditor } from './RepositoryEditor';
 import { RepositoriesPage } from './RepositoriesPage';
 import { TasksPage } from './TasksPage';
+import { RestartBanner } from './RestartBanner';
 import { TaskPage } from './TaskPage';
 import { StoragePage } from './StoragePage';
 import { useStorage } from './useStorage';
@@ -444,6 +445,13 @@ export default function App() {
                   <button className="mobile-storage-alert" onClick={() => navigate('#storage')}>
                     Low disk space · Review storage
                   </button>
+                )}
+                {(route.kind === 'overview' || route.kind === 'tasks') && (
+                  <RestartBanner
+                    tasks={tasks}
+                    onResume={(id) => act(id, 'resume')}
+                    onOpen={(id) => navigate(`#task/${id}/overview`)}
+                  />
                 )}
                 {route.kind === 'overview' ? (
                   <OverviewPage

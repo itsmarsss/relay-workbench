@@ -5481,3 +5481,119 @@ p.error::first-letter,
 .stop-response svg rect {
   fill: currentColor;
 }
+/* Failure details: the command and the end of its output, under the one-line summary. */
+.failure-details {
+  margin: 8px 0 0;
+}
+.failure-details > p {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.failure-note {
+  margin: 6px 0 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+.failure-output {
+  max-height: 260px;
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--soft);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.blocker-source {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.blocker-reported {
+  max-width: 76ch;
+  margin: -6px 0 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.blocker-reported > span {
+  font-weight: 600;
+}
+.blocker-commands {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0 0 14px;
+  font-size: 13px;
+}
+.blocker-commands dt {
+  color: var(--muted);
+}
+.blocker-commands dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.gate.is-waived {
+  border-color: transparent;
+  background: var(--status-attention);
+  color: var(--status-attention-ink);
+}
+/* After a restart, the stopped work waits in one list. */
+.restart-banner {
+  margin: 0 0 20px;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--status-attention-ink);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.restart-banner-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.restart-banner h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+.restart-banner p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+.restart-banner ul {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.restart-banner li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
+  font-size: 14px;
+}
+.restart-banner li > button:first-child {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.restart-banner li > button:last-child {
+  margin-left: auto;
+}

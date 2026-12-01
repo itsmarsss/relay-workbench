@@ -134,6 +134,52 @@ function Description({ task }: { task: Details }) {
     </section>
   );
 }
+// What a stopped task's banner shows under its one-line summary: the setup command's output,
+// the agent's last words when its result could not be read, or when a restart stopped it.
+function FailureDetails({ task }: { task: Details }) {
+  const setup = asObject(task.setupFailure);
+  const interruption = asObject(task.interruption);
+  const attempts = Array.isArray(task.attempts) ? task.attempts.map(asObject) : [];
+  const last = attempts.at(-1);
+  const message = last?.status === 'failed' ? asText(last.finalMessage, 4000) : '';
+  if (task.status === 'interrupted' && interruption?.reason === 'restart') {
+    const at = Date.parse(asText(interruption.at));
+    return (
+      <p className="failure-note">
+        Interrupted by a Relay restart
+        {Number.isFinite(at) &&
+          ` at ${new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
+        . Nothing resumes on its own.
+      </p>
+    );
+  }
+  if (setup && task.status === 'blocked')
+    return (
+      <div className="failure-details">
+        <p>
+          <strong>{asText(setup.repository, 200) || 'Repository'}</strong> setup ran{' '}
+          <code>{asText(setup.command, 2000)}</code>
+          {typeof setup.code === 'number' && ` and exited ${setup.code}`}.
+        </p>
+        {asText(setup.output) && (
+          <pre className="failure-output" aria-label="End of the setup output">
+            {asText(setup.output, 4000)}
+          </pre>
+        )}
+      </div>
+    );
+  if (message && task.status === 'blocked')
+    return (
+      <div className="failure-details">
+        <p>The agent’s final message ended:</p>
+        <pre className="failure-output" aria-label="End of the agent’s final message">
+          {message}
+        </pre>
+      </div>
+    );
+  return null;
+}
+
 function bannerTone(task: Task): { tone: string; kicker: string } {
   const lane = taskLane(task);
   if (['approach', 'final'].includes(lane)) return { tone: 'decision', kicker: 'Needs you' };
@@ -225,6 +271,12 @@ export function TaskPage({
     );
     setBlockerOption('');
   }, [planRevision]);
+  // A check that fails on the base commit too comes with a suggested reason to waive it; the
+  // person still reads, edits and submits it.
+  const blockerID = task ? currentBlocker(task)?.id : undefined;
+  useEffect(() => {
+    setBlockerNote(task ? currentBlocker(task)?.suggestedNote || '' : '');
+  }, [blockerID]);
   useEffect(() => {
     let active = true,
       running = false,
@@ -586,6 +638,7 @@ export function TaskPage({
                         : 'No update yet.')}
                   </p>
                 )}
+                {['blocked', 'interrupted'].includes(task.status) && <FailureDetails task={task} />}
               </div>
               {awaitingReview && changes === null && (
                 <div className="task-page-actions">
@@ -688,8 +741,47 @@ export function TaskPage({
           {blocker && (
             <section className="blocker-panel" aria-label="Blocker decision">
               {kicker}
-              <h2>Needs your decision</h2>
+              <h2>
+                {blocker.kind === 'repair_limit'
+                  ? 'Repair rounds used up'
+                  : blocker.kind === 'base_failure'
+                    ? 'Fails without this change too'
+                    : blocker.kind === 'configured_check'
+                      ? 'Configured check not run'
+                      : 'Needs your decision'}
+              </h2>
+              {blocker.diagnosed && <p className="blocker-source">Debugger diagnosis</p>}
               <ClampedText text={blocker.summary || 'The debugger needs direction.'} />
+              {blocker.reported && (
+                <p className="blocker-reported">
+                  <span>
+                    {stageNames[task.stage || '']
+                      ? `${stageNames[task.stage || '']} agent`
+                      : 'Agent'}{' '}
+                    reported:
+                  </span>{' '}
+                  {plainSummary(blocker.reported)}
+                </p>
+              )}
+              {blocker.kind === 'configured_check' && blocker.missing && (
+                <dl className="blocker-commands">
+                  <dt>Configured</dt>
+                  <dd>
+                    <code>{blocker.missing}</code>
+                  </dd>
+                  {blocker.closest && (
+                    <>
+                      <dt>Ran instead</dt>
+                      <dd>
+                        <code>{blocker.closest}</code> · passed
+                      </dd>
+                    </>
+                  )}
+                </dl>
+              )}
+              {blocker.kind === 'base_failure' && blocker.evidence.length > 0 && (
+                <pre className="failure-output">{blocker.evidence[0]}</pre>
+              )}
               {blocker.required.length > 0 && (
                 <div className="blocker-required">
                   <h3>What needs your input</h3>
@@ -712,7 +804,7 @@ export function TaskPage({
               {debugRecoveryPreview ? (
                 <div className="blocker-actions">
                   <label>
-                    {task.stage === 'verify'
+                    {blocker.waiver
                       ? 'Direction (to mark a failed check environmental, say why)'
                       : 'Direction (optional)'}
                     <textarea
@@ -721,7 +813,7 @@ export function TaskPage({
                       maxLength={10000}
                       rows={2}
                     />
-                    {task.stage === 'verify' && blockerNote.trim().length < 10 && (
+                    {blocker.waiver && blockerNote.trim().length < 10 && (
                       <small className="form-note">
                         To waive a failed check as environmental, say why here (for example, it
                         fails on main too).
@@ -729,8 +821,42 @@ export function TaskPage({
                     )}
                   </label>
                   <div className="task-page-actions">
+                    {blocker.kind === 'base_failure' && (
+                      <button
+                        className="primary"
+                        disabled={busy || !task.taskRevision || blockerNote.trim().length < 10}
+                        title="Waive the failed check and send the work to independent review"
+                        onClick={() => void resolveDecision('environmental')}
+                      >
+                        Waive as environmental
+                      </button>
+                    )}
+                    {blocker.kind === 'configured_check' && blocker.closest && (
+                      <>
+                        <button
+                          className="primary"
+                          disabled={busy || !task.taskRevision}
+                          title={`Accept ${blocker.closest} in place of ${blocker.missing} for this result and send the work to review`}
+                          onClick={() => void resolveDecision('equivalent')}
+                        >
+                          Accept this equivalent command
+                        </button>
+                        <button
+                          disabled={busy || !task.taskRevision}
+                          title={`Make ${blocker.closest} the repository's configured check and send the work to review`}
+                          onClick={() => void resolveDecision('update_check')}
+                        >
+                          Update the configured check
+                        </button>
+                      </>
+                    )}
                     <button
-                      className="primary"
+                      className={
+                        blocker.kind === 'base_failure' ||
+                        (blocker.kind === 'configured_check' && blocker.closest)
+                          ? undefined
+                          : 'primary'
+                      }
                       disabled={busy || !task.taskRevision}
                       onClick={() => void resolveDecision('retry')}
                     >
@@ -744,7 +870,7 @@ export function TaskPage({
                         Revise approach
                       </button>
                     )}
-                    {task.stage === 'verify' && (
+                    {blocker.waiver && blocker.kind !== 'base_failure' && (
                       <button
                         disabled={busy || !task.taskRevision || blockerNote.trim().length < 10}
                         title={
