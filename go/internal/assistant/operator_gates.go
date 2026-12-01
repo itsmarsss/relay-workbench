@@ -20,10 +20,10 @@ import (
 var gatedOperations = map[string]string{"approve_plan": "approve", "accept": "accept", "publish": "publish", "resolve_blocker": "resolve", "delete": "delete"}
 
 var gatedReasons = map[string]string{
-	"approve": "Approves this plan option; implementation starts.",
-	"accept":  "Records final acceptance of this result.",
+	"approve": "Approves the option shown; implementation starts.",
+	"accept":  "Records final acceptance of the result shown. Nothing is published.",
 	"publish": "Pushes the branch and opens a draft pull request.",
-	"resolve": "Decides this blocker.",
+	"resolve": "Records the blocker decision shown.",
 	"delete":  "Deletes the task and its record.",
 }
 
@@ -187,6 +187,45 @@ func (s *Service) forgetGated(chatID string) {
 	s.pmu.Unlock()
 }
 
+// publicationWait bounds how long a publish call waits for the pull request; the tool bridge
+// gives a call 40 seconds.
+var publicationWait = 25 * time.Second
+
+// awaitPublication reports what publishing produced: the pull request, a failure, or that it is
+// still running.
+func (s *Service) awaitPublication(ctx context.Context, taskID, repositoryID string, limit time.Duration) map[string]any {
+	deadline := time.Now().Add(limit)
+	for {
+		if raw, err := s.Store.Get(taskID); err == nil {
+			var value map[string]any
+			if json.Unmarshal(raw, &value) == nil {
+				entry := entryFor(value, repositoryID)
+				delivery := obj(entry["delivery"])
+				publication := obj(entry["publication"])
+				switch status := text(delivery["status"]); {
+				case text(publication["url"]) != "":
+					return map[string]any{"pullRequest": pick(publication, "url", "number", "state", "draft")}
+				case status != "" && status != "queued" && status != "running":
+					return map[string]any{"publication": status, "summary": clip(stringOr(delivery["error"], delivery["summary"]), 600)}
+				}
+			}
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return map[string]any{"publication": "running", "note": "Publishing continues in the background; read the task later for the pull request."}
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+func stringOr(values ...any) string {
+	for _, value := range values {
+		if s := text(value); s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
 // runGated carries out an allowed gated call, task by task.
 func (s *Service) runGated(ctx context.Context, chat Chat, input map[string]any) (any, error) {
 	step := s.takeGated(chat.ID, input)
@@ -211,6 +250,11 @@ func (s *Service) runGated(ctx context.Context, chat Chat, input map[string]any)
 			row["done"] = true
 			if task := obj(result); task != nil {
 				row["status"], row["stage"] = task["status"], task["stage"]
+			}
+			if item.Operation == "publish" {
+				for key, value := range s.awaitPublication(ctx, item.TaskID, text(item.Body["repositoryId"]), publicationWait) {
+					row[key] = value
+				}
 			}
 		}
 		results = append(results, row)

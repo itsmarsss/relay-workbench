@@ -30,6 +30,17 @@ export function DiffLines({ diff }: { diff?: DiffSummary | null }) {
   );
 }
 
+// Tradeoffs are Markdown, often a list of pros and cons.
+export function Tradeoffs({ text }: { text?: string }) {
+  if (!text) return null;
+  return (
+    <div className="decision-tradeoffs">
+      <span>Tradeoffs</span>
+      <Markdown text={text} />
+    </div>
+  );
+}
+
 export function Gates({ effect }: { effect: Pick<Effect, 'verification' | 'review'> }) {
   const verified = evidenceLine('Verified', effect.verification),
     reviewed = evidenceLine('Reviewed', effect.review);
@@ -61,11 +72,7 @@ export function EffectView({
           <strong>{e.option?.title || e.option?.id}</strong>
           {e.recommended && <span className="gate is-met">Recommended</span>}
           {e.option?.description && <Markdown text={e.option.description} />}
-          {e.option?.tradeoffs && (
-            <p className="decision-tradeoffs">
-              <span>Tradeoffs</span> {e.option.tradeoffs}
-            </p>
-          )}
+          <Tradeoffs text={e.option?.tradeoffs} />
           {!!e.optionCount && e.optionCount > 1 && (
             <small className="muted">
               {e.recommended && e.recommendationReason ? `${e.recommendationReason} · ` : ''}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Markdown } from './Markdown';
-import { DiffLines, EffectView, Gates, GatedPreview } from './Decisions';
+import { DiffLines, EffectView, Gates, GatedPreview, Tradeoffs } from './Decisions';
 import { request, useSession, Notice } from './Session';
 import { Icon } from './UI';
 import { approvalText } from './chat-transcript';
@@ -149,11 +149,7 @@ function CardBody({ item }: { item: InboxItem }) {
       return option ? (
         <div className="decision-effect">
           <strong>{option.title}</strong> <span className="gate is-met">Recommended</span>
-          {option.tradeoffs && (
-            <p className="decision-tradeoffs">
-              <span>Tradeoffs</span> {option.tradeoffs}
-            </p>
-          )}
+          <Tradeoffs text={option.tradeoffs} />
           {!!item.plan?.optionCount && item.plan.optionCount > 1 && (
             <small className="muted">
               {item.plan.optionCount - 1} other {item.plan.optionCount === 2 ? 'option' : 'options'}{' '}
@@ -176,7 +172,12 @@ function CardBody({ item }: { item: InboxItem }) {
       return (
         <EffectView
           operation="publish"
-          effect={{ repository: item.repository, branch: item.branch, title: item.title }}
+          effect={{
+            repository: item.repository,
+            branch: item.branch,
+            title: item.title,
+            diff: item.diff,
+          }}
         />
       );
     case 'proposal': {

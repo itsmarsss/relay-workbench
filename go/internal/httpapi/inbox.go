@@ -163,7 +163,7 @@ func (s *Server) inboxItems(ctx context.Context) ([]map[string]any, error) {
 				if update := object(entry["branchUpdate"]); text(update["status"]) == "review" {
 					row := base("branch-update")
 					row["id"] = "branch-update:" + id + ":" + repositoryID
-					row["repositoryId"], row["summary"], row["at"] = repositoryID, update["summary"], stamp(update["finishedAt"], task["updatedAt"])
+					row["repositoryId"], row["summary"], row["at"], row["stage"] = repositoryID, update["summary"], stamp(update["finishedAt"], task["updatedAt"]), nil
 					items = append(items, row)
 				}
 				publication := object(entry["publication"])
@@ -175,6 +175,8 @@ func (s *Server) inboxItems(ctx context.Context) ([]map[string]any, error) {
 				row["id"] = "publish:" + id + ":" + repositoryID
 				row["repositoryId"], row["repository"], row["branch"] = repositoryID, object(entry["repository"])["name"], entry["branch"]
 				row["summary"] = stamp(object(entry["delivery"])["error"], task["latestSummary"])
+				row["stage"] = nil
+				row["diff"] = s.finalDiff(ctx, id, text(entry["acceptedFingerprint"]))
 				for _, approval := range list(task["approvals"]) {
 					if a := object(approval); text(a["type"]) == "final" {
 						row["at"] = stamp(a["at"], task["updatedAt"])

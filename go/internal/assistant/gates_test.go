@@ -333,6 +333,38 @@ func TestOperatorDecisionsNeedTheExactConfirmation(t *testing.T) {
 	_ = message
 }
 
+func TestOperatorPublishShowsThePullRequestItOpens(t *testing.T) {
+	s, db, a, _ := gateFixture(t)
+	chat, _ := runningTurn(t, s)
+	accepted := map[string]any{"id": doneID, "title": "Accepted", "status": "completed", "repository": map[string]any{"id": "repo", "name": "repo"}, "branch": "relay/fix", "chosenApproach": map[string]any{"id": "a"}, "reviewedFingerprint": "fp", "verifiedFingerprint": "fp", "acceptedFingerprint": "fp", "messages": []any{},
+		"approvals": []any{map[string]any{"type": "approach", "option": map[string]any{"id": "a"}}, map[string]any{"type": "final", "fingerprint": "fp"}}}
+	save(t, db, accepted)
+	input := map[string]any{"action": "publish", "taskId": doneID}
+	done := ask(s, context.Background(), chat, map[string]any{"tool_name": "mcp__relay__run_task_action", "tool_input": input, "tool_use_id": "toolu_p"})
+	waiting := pending(t, s, chat.ID)
+	effect := obj(obj(array(obj(toJSON(waiting.Preview))["items"])[0])["effect"])
+	if effect["branch"] != "relay/fix" || effect["repository"] != "repo" || obj(effect["diff"])["summary"] == nil {
+		t.Fatalf("publish preview: %#v", effect)
+	}
+	if _, err := s.DecidePermission(chat.ID, map[string]any{"approvalId": waiting.ID, "decision": "allow"}); err != nil {
+		t.Fatal(err)
+	}
+	answered(t, done)
+	// The publication finishes while the call waits for it.
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		accepted["publication"] = map[string]any{"url": "https://example.test/pull/7", "number": "7", "state": "open", "draft": true}
+		save(t, db, accepted)
+	}()
+	result, err := s.call(context.Background(), chat, "run_task_action", input)
+	if err != nil || obj(obj(result)["pullRequest"])["url"] != "https://example.test/pull/7" {
+		t.Fatalf("publish result: %#v %v", result, err)
+	}
+	if calls := a.calls(); len(calls) != 1 || calls[0] != "publish:"+doneID+":repo" {
+		t.Fatalf("calls: %v", calls)
+	}
+}
+
 func toJSON(value any) any {
 	raw, _ := json.Marshal(value)
 	var out any
