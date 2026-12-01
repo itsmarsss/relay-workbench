@@ -48,6 +48,9 @@ func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
 	if s.boardRoute(w, r) {
 		return true
 	}
+	if s.agentRoute(w, r) {
+		return true
+	}
 	path := r.URL.Path
 	if path == "/api/outcomes" && r.Method == "GET" {
 		rows, err := s.store.All()

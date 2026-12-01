@@ -1,6 +1,7 @@
 import { AppearanceSettings } from './Appearance';
 import { NotificationSettings } from './Notifications';
 import { UpdateSettings } from './UpdateSettings';
+import { ConnectAgent } from './ConnectAgent';
 import { SetupList } from './SetupList';
 import { RoutingEvidence } from './WorkflowInsights';
 import { useEffect, useRef, useState } from 'react';
@@ -79,6 +80,7 @@ export function SettingsPage({
           <AppearanceSettings />
           <NotificationSettings />
           <UpdateSettings />
+          <ConnectAgent />
           <section className="surface setup-settings">
             <div className="section-heading">
               <div>
