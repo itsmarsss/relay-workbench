@@ -198,11 +198,25 @@ func definitions() []Tool {
 		{Name: "accept_task", Run: runAccept,
 			Description: "Accept a task's result at final approval (status awaiting_final). Read task_changes first. This is the owner's decision: only accept when the person asked for it. Accepting does not publish.",
 			Schema:      schema(with(map[string]any{}, true), "taskId")},
+		{Name: "publish_preview", Run: runPublishPreview,
+			Description: "Show exactly what publishing would push and open: branch, commit message, pull request title, description, base, draft state and changed files. Changes nothing. Show it to the person before publish_pull_request.",
+			Schema:      schema(with(map[string]any{"repositoryId": str("Repository; defaults to the task's only repository.")}, false), "taskId")},
 		{Name: "publish_pull_request", Run: runPublish,
-			Description: "Publish an accepted task's changes: push its branch and open a draft pull request. Never merges or force-pushes.",
-			Schema:      schema(with(map[string]any{"repositoryId": str("Repository to publish; defaults to the task's only repository.")}, true), "taskId")},
+			Description: "Publish an accepted task's changes exactly as previewed (publish_preview), with any fields given here replacing the drafted ones: push the branch and open the pull request. Never merges or force-pushes. Only when the person confirmed what will be published.",
+			Schema: schema(with(map[string]any{
+				"repositoryId":  str("Repository to publish; defaults to the task's only repository."),
+				"branch":        str("Remote branch to push to; defaults to the drafted name."),
+				"title":         str("Pull request title; defaults to the task title."),
+				"body":          str("Pull request description; defaults to the drafted one."),
+				"commitMessage": str("Commit message for uncommitted accepted changes."),
+				"base":          str("Base branch; defaults to the repository's main branch."),
+				"draft":         boolean("Open as a draft (default true)."),
+			}, true), "taskId")},
+		{Name: "mark_pull_request_ready", Run: runReady,
+			Description: "Take a task's draft pull request out of draft with the repository's pull request tool, then read it again. Only when the person asked for it.",
+			Schema:      schema(with(map[string]any{"repositoryId": str("Repository; defaults to the task's only repository.")}, true), "taskId")},
 		{Name: "update_branch", Run: runUpdateBranch,
-			Description: "Bring a published task's branch up to date with its base. start merges the base and pushes a clean merge; when it conflicts, an agent resolves it and the result waits for push (push it, never forced) or discard (drop it).",
+			Description: "Bring a published task's branch up to date with its base. start merges the base locally and shows what would be pushed (a conflict is resolved by an agent first); push then pushes it (never forced) or discard drops it. Push only when the person confirmed.",
 			Schema:      schema(with(map[string]any{"action": choice("start (default), push or discard.", "start", "push", "discard"), "repositoryId": str("Repository; defaults to the task's only repository.")}, true), "taskId")},
 		{Name: "check_pull_request", Run: runMonitor,
 			Description: "Check a task's pull request now: state, checks and review feedback.",
@@ -919,7 +933,7 @@ func runAccept(ctx context.Context, s *Server, args map[string]any) (any, string
 	if err != nil {
 		return nil, "", err
 	}
-	return brief(result), said("Accepted", result) + " Publish it with publish_pull_request.", nil
+	return brief(result), said("Accepted", result) + " Show the person publish_preview, then publish it with publish_pull_request.", nil
 }
 
 // repositoryAction runs a per-repository action, filling repositoryId from the task.
@@ -937,12 +951,75 @@ func (s *Server) repositoryAction(ctx context.Context, args map[string]any, suff
 	})
 }
 
-func runPublish(ctx context.Context, s *Server, args map[string]any) (any, string, error) {
-	result, err := s.repositoryAction(ctx, args, "/publish", nil)
+func (s *Server) publishPreview(ctx context.Context, id, repository string) (map[string]any, error) {
+	value, err := s.Client.Call(ctx, "GET", "/api/tasks/"+id+"/publish-preview?repositoryId="+url.QueryEscape(repository), nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	preview := object(value)
+	if object(preview["plan"]) == nil {
+		return nil, errors.New("Relay returned no publish preview")
+	}
+	return preview, nil
+}
+
+func runPublishPreview(ctx context.Context, s *Server, args map[string]any) (any, string, error) {
+	id, err := s.resolve(ctx, text(args["taskId"]))
 	if err != nil {
 		return nil, "", err
 	}
-	return brief(result), said("Publishing a draft pull request for", result), nil
+	current, err := s.task(ctx, id)
+	if err != nil {
+		return nil, "", err
+	}
+	repository, err := repositoryFor(current, text(args["repositoryId"]))
+	if err != nil {
+		return nil, "", err
+	}
+	preview, err := s.publishPreview(ctx, id, repository)
+	if err != nil {
+		return nil, "", err
+	}
+	plan := object(preview["plan"])
+	return preview, fmt.Sprintf("Publishing would push to %s/%s and open “%s” into %s.", text(preview["remote"]), text(plan["branch"]), text(plan["title"]), text(plan["base"])), nil
+}
+
+func runPublish(ctx context.Context, s *Server, args map[string]any) (any, string, error) {
+	result, err := s.act(ctx, args, "POST", "/publish", func(task map[string]any) (map[string]any, error) {
+		repository, err := repositoryFor(task, text(args["repositoryId"]))
+		if err != nil {
+			return nil, err
+		}
+		preview, err := s.publishPreview(ctx, text(task["id"]), repository)
+		if err != nil {
+			return nil, err
+		}
+		plan := map[string]any{}
+		for key, value := range object(preview["plan"]) {
+			plan[key] = value
+		}
+		for _, key := range []string{"branch", "title", "body", "commitMessage", "base"} {
+			if value, ok := args[key].(string); ok && value != "" {
+				plan[key] = value
+			}
+		}
+		if draft, ok := args["draft"].(bool); ok {
+			plan["draft"] = draft
+		}
+		return map[string]any{"repositoryId": repository, "confirmed": plan}, nil
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	return brief(result), said("Publishing a pull request for", result), nil
+}
+
+func runReady(ctx context.Context, s *Server, args map[string]any) (any, string, error) {
+	result, err := s.repositoryAction(ctx, args, "/ready", nil)
+	if err != nil {
+		return nil, "", err
+	}
+	return brief(result), said("Marked the pull request ready for review for", result), nil
 }
 
 func runUpdateBranch(ctx context.Context, s *Server, args map[string]any) (any, string, error) {

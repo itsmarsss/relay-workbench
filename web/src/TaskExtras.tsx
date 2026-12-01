@@ -8,6 +8,7 @@ import { Icon, Select, ProviderName } from './UI';
 import { ModelSelect, EffortSelect } from './WorkspacePages';
 import { AgentSettings, agentOptions } from './AgentSettings';
 import { Notice, useMutation, useSession, request } from './Session';
+import { PublishSheet } from './PublishSheet';
 import { asObject, asText, externalURL } from './task-data';
 import type { Task } from './types';
 import { ago } from './presentation';
@@ -383,6 +384,8 @@ export function ContinueWork({ task }: { task: FullTask }) {
         <p>Continue from a saved checkpoint to reopen this work in a new workspace.</p>
       </section>
     );
+  // Merged work has landed: nothing more goes to this pull request. The PR card offers cleanup.
+  if (allMerged(task)) return null;
   return (
     <section className="surface continuation">
       <div className="section-heading">
@@ -491,8 +494,40 @@ function entries(task: FullTask): Record<string, unknown>[] {
     ? task.repositories.map(asObject).filter((x): x is Record<string, unknown> => !!x)
     : [task];
 }
+// Every repository of the task has a pull request that was last seen merged.
+export function allMerged(task: FullTask): boolean {
+  const rows = entries(task);
+  return (
+    rows.length > 0 &&
+    rows.every((row) => {
+      const pr = asObject(row.publication)?.url
+        ? asObject(row.publication)
+        : asObject(row.pullRequestLink);
+      return !!asText(pr?.url) && pr?.state === 'merged';
+    })
+  );
+}
+export function canCleanUp(task: FullTask): boolean {
+  return (
+    !!task.workspaceRoot &&
+    asObject(task.workspaceCleanup)?.status !== 'removed' &&
+    asObject(task.migration)?.readOnly !== true &&
+    !task.demo &&
+    !['running', 'queued', 'manual'].includes(task.status) &&
+    (task.status === 'completed' || allMerged(task))
+  );
+}
+function nextCheck(monitor: Record<string, unknown> | null): string {
+  const at = Date.parse(asText(monitor?.nextCheckAt));
+  if (monitor?.enabled !== true || !Number.isFinite(at)) return '';
+  const minutes = Math.round((at - Date.now()) / 60000);
+  return minutes <= 0 ? 'Next check shortly' : `Next check in ${minutes}m`;
+}
 export function PublicationPanel({ task }: { task: FullTask }) {
   const mutation = useMutation();
+  const [publishing, setPublishing] = useState(''),
+    [cleaning, setCleaning] = useState(false),
+    [notice, setNotice] = useState('');
   const rows = entries(task);
   if (task.demo === true) return null;
   if (
@@ -500,6 +535,11 @@ export function PublicationPanel({ task }: { task: FullTask }) {
     !rows.some((row) => row.publication || row.delivery || asObject(row.pullRequestLink)?.url)
   )
     return null;
+  const merged = allMerged(task);
+  const followups = (Array.isArray(task.deliveryRuns) ? task.deliveryRuns : [])
+    .map(asObject)
+    .filter((run) => run?.stage === 'followup');
+  const lastFollowup = followups[followups.length - 1];
   return (
     <section className="surface publication-panel">
       <div className="section-heading">
@@ -521,7 +561,13 @@ export function PublicationPanel({ task }: { task: FullTask }) {
           update = asObject(row.branchUpdate),
           updating = update?.status === 'running',
           taskActive = ['running', 'queued', 'manual'].includes(task.status),
-          feedback = Array.isArray(row.feedback) ? row.feedback : [];
+          feedback = Array.isArray(row.feedback) ? row.feedback : [],
+          state = asText(publication?.state),
+          closed = state === 'merged' || state === 'closed',
+          direct = monitor?.tool === 'gh',
+          mismatches = Array.isArray(delivery?.mismatches)
+            ? delivery.mismatches.map((v) => asText(v))
+            : [];
         const url = externalURL(publication?.url);
         const busy =
           asObject(task.migration)?.readOnly === true ||
@@ -529,13 +575,15 @@ export function PublicationPanel({ task }: { task: FullTask }) {
           delivery?.status === 'queued' ||
           monitor?.status === 'running' ||
           updating;
-        function act(operation: string, extra: Record<string, unknown> = {}) {
+        function act(operation: string, extra: Record<string, unknown> = {}, done = '') {
+          setNotice('');
           void mutation
             .run(`/api/tasks/${task.id}/${operation}`, {
               taskRevision: task.taskRevision,
               repositoryId: repo?.id,
               ...extra,
             })
+            .then(() => done && setNotice(done))
             .catch(() => {});
         }
         return (
@@ -555,20 +603,41 @@ export function PublicationPanel({ task }: { task: FullTask }) {
               </div>
               <div className="inline pr-row-actions">
                 {publication && (
-                  <span className={`task-status pr-state pr-state-${asText(publication.state)}`}>
-                    {asText(publication.state) || 'unknown'}
+                  <span className={`task-status pr-state pr-state-${state}`}>
+                    {state || 'unknown'}
                   </span>
                 )}
                 {task.status === 'completed' && !publication && (
                   <button
                     className="primary"
                     disabled={mutation.busy || busy}
-                    onClick={() => act('publish')}
+                    onClick={() => setPublishing(asText(repo?.id))}
                   >
-                    {busy ? 'Publishing…' : 'Publish draft PR'}
+                    {busy ? 'Publishing…' : 'Review and publish…'}
                   </button>
                 )}
-                {publication && !!row.workspaceRoot && (
+                {publication &&
+                  !closed &&
+                  publication.draft === true &&
+                  direct &&
+                  !linked &&
+                  !taskActive && (
+                    <button
+                      className="primary"
+                      disabled={mutation.busy || (busy && monitor?.status !== 'running')}
+                      title="Take the pull request out of draft with the repository's pull request tool"
+                      onClick={() =>
+                        act(
+                          'ready',
+                          {},
+                          'Marked ready for review; the pull request was read again.',
+                        )
+                      }
+                    >
+                      Mark ready for review
+                    </button>
+                  )}
+                {publication && !closed && !!row.workspaceRoot && (
                   <button
                     // A pull request check in progress does not block this: Relay stops it.
                     disabled={
@@ -580,7 +649,7 @@ export function PublicationPanel({ task }: { task: FullTask }) {
                     title={
                       taskActive
                         ? 'Pause the task to update its branch'
-                        : 'Merge the latest main into this branch and push it'
+                        : 'Merge the latest main into this branch; you check what will be pushed before it is'
                     }
                     onClick={() => act('update-branch', { action: 'start' })}
                   >
@@ -594,8 +663,10 @@ export function PublicationPanel({ task }: { task: FullTask }) {
                 )}
               </div>
             </div>
-            {update && update.status !== 'discarded' && (
+            {update && update.status !== 'discarded' && !closed && (
               <BranchUpdate
+                taskId={task.id}
+                repositoryId={asText(repo?.id)}
                 update={update}
                 busy={mutation.busy || busy}
                 act={(action) => act('update-branch', { action })}
@@ -613,7 +684,9 @@ export function PublicationPanel({ task }: { task: FullTask }) {
                     Review <strong>{asText(publication.review)}</strong>
                   </span>
                 )}
-                <span>{publication.draft === true ? 'Draft' : 'Ready for review'}</span>
+                {!closed && (
+                  <span>{publication.draft === true ? 'Draft' : 'Ready for review'}</span>
+                )}
                 {linked && <span className="muted">Opened outside Relay</span>}
                 {linked && (
                   <span className="muted">
@@ -627,7 +700,36 @@ export function PublicationPanel({ task }: { task: FullTask }) {
                     Checked {ago(asText(monitor.finishedAt)).toLowerCase()}
                   </span>
                 )}
+                {!closed && nextCheck(monitor) && (
+                  <span className="muted">{nextCheck(monitor)}</span>
+                )}
               </div>
+            )}
+            {notice && (
+              <p className="pr-result" role="status">
+                {notice}
+              </p>
+            )}
+            {publication && closed && (
+              <div className="pr-merged" role="status">
+                <p>
+                  <strong>{state === 'merged' ? 'Merged.' : 'Closed.'}</strong>{' '}
+                  {state === 'merged'
+                    ? 'The work has landed; Relay stopped watching this pull request.'
+                    : 'Relay stopped watching this pull request.'}
+                </p>
+                {merged && canCleanUp(task) && (
+                  <button className="primary" onClick={() => setCleaning(true)}>
+                    Clean up worktree
+                  </button>
+                )}
+              </div>
+            )}
+            {mismatches.length > 0 && (
+              <Notice>
+                The pull request differs from what you confirmed: {mismatches.join('; ')}. Fix it on
+                the provider or with Give direction.
+              </Notice>
             )}
             {publication && monitor?.status === 'blocked' && (
               <Notice>
@@ -636,7 +738,19 @@ export function PublicationPanel({ task }: { task: FullTask }) {
               </Notice>
             )}
             {delivery?.status === 'blocked' && <Notice>{asText(delivery.summary)}</Notice>}
-            {publication && (
+            {publication && lastFollowup && !linked && (
+              <p className="pr-result muted">
+                Last follow-up{' '}
+                {lastFollowup.status === 'complete'
+                  ? ago(asText(lastFollowup.finishedAt)).toLowerCase()
+                  : asText(lastFollowup.status)}
+                :{' '}
+                {asText(asObject(lastFollowup.handoff)?.summary, 300) ||
+                  asText(lastFollowup.error, 300) ||
+                  'running'}
+              </p>
+            )}
+            {publication && !closed && (
               <details>
                 <summary>
                   Feedback &amp; automation {feedback.length > 0 && `(${feedback.length})`}
@@ -648,7 +762,9 @@ export function PublicationPanel({ task }: { task: FullTask }) {
                     disabled={mutation.busy || busy}
                     onChange={(e) => act('publication', { enabled: e.target.checked })}
                   />
-                  Monitor PR status
+                  {direct
+                    ? 'Watch PR status (reads it every few minutes, no agent)'
+                    : 'Monitor PR status (an agent reads it)'}
                 </label>
                 {/* Acting on feedback needs the monitoring that finds it. */}
                 <label className="check-row is-dependent">
@@ -658,7 +774,7 @@ export function PublicationPanel({ task }: { task: FullTask }) {
                     disabled={mutation.busy || busy || !!linked || monitor?.enabled !== true}
                     onChange={(e) => act('feedback', { enabled: e.target.checked })}
                   />
-                  Let agents address actionable feedback
+                  Let agents address requested changes and failing checks
                 </label>
                 {linked && (
                   <p className="form-note">
@@ -682,25 +798,43 @@ export function PublicationPanel({ task }: { task: FullTask }) {
         );
       })}
       {mutation.error && <Notice>{mutation.error}</Notice>}
+      {publishing && (
+        <PublishSheet
+          taskId={task.id}
+          repositoryId={publishing}
+          onClose={() => setPublishing('')}
+        />
+      )}
+      {cleaning && <CleanupDialog task={task} onClose={() => setCleaning(false)} />}
     </section>
   );
 }
 export { ExecutionGraph } from './ExecutionGraph';
 
-// What the last Update branch did, and what it needs: a conflict resolution waits for a person
-// to push it; a half-finished merge can be dropped.
+// What the last Update branch did, and what it needs: a merge waits for a person to see what
+// will be pushed and push it; a half-finished merge can be dropped.
 function BranchUpdate({
+  taskId,
+  repositoryId,
   update,
   busy,
   act,
 }: {
+  taskId: string;
+  repositoryId: string;
   update: Record<string, unknown>;
   busy: boolean;
   act: (action: 'push' | 'discard') => void;
 }) {
+  const [viewing, setViewing] = useState(false);
   const status = asText(update.status),
-    conflicts = Array.isArray(update.conflicts) ? update.conflicts.map(asText) : [],
+    conflicts = Array.isArray(update.conflicts) ? update.conflicts.map((v) => asText(v)) : [],
     handoff = asObject(update.handoff),
+    push = asObject(update.push),
+    commits = (Array.isArray(push?.commits) ? push.commits : []).map(asObject),
+    ahead = Number(push?.ahead) || 0,
+    behind = Number(push?.behind) || 0,
+    merge = !!asText(update.commit) && !!asText(update.mainline),
     stale = status === 'complete' && Date.now() - Date.parse(asText(update.finishedAt)) > 86400000;
   if (stale) return null;
   const tone =
@@ -716,7 +850,9 @@ function BranchUpdate({
           {status === 'running'
             ? 'Updating branch'
             : status === 'review'
-              ? 'Resolution ready to push'
+              ? update.clean === true
+                ? 'Merged locally · ready to push'
+                : 'Resolution ready to push'
               : status === 'complete'
                 ? 'Branch updated'
                 : 'Branch update stopped'}
@@ -729,6 +865,31 @@ function BranchUpdate({
           {conflicts.length > 6 && ` and ${conflicts.length - 6} more`}
         </p>
       )}
+      {status === 'review' && push && (
+        <div className="push-preview">
+          <p>
+            Pushes {ahead} {ahead === 1 ? 'commit' : 'commits'} to{' '}
+            <code>
+              {asText(push.remote)}/{asText(push.branch)}
+            </code>
+            : {ahead} ahead, {behind} behind
+            {behind > 0 && ' (the remote has commits this branch lacks; start the update again)'}.
+          </p>
+          {commits.length > 0 && (
+            <ul>
+              {commits.map((commit) => (
+                <li key={asText(commit?.commit)}>
+                  <code>{asText(commit?.commit).slice(0, 12)}</code> {asText(commit?.subject)}
+                  {commit?.merge === true && <span className="muted"> · merge</span>}
+                </li>
+              ))}
+              {ahead > commits.length && (
+                <li className="muted">and {ahead - commits.length} more</li>
+              )}
+            </ul>
+          )}
+        </div>
+      )}
       {handoff && status !== 'running' && asText(handoff.details) && (
         <details>
           <summary>How the conflicts were resolved</summary>
@@ -739,8 +900,13 @@ function BranchUpdate({
         ((status === 'failed' || status === 'interrupted') && !!update.from)) && (
         <div className="inline">
           {status === 'review' && (
-            <button className="primary" disabled={busy} onClick={() => act('push')}>
-              Push update
+            <button className="primary" disabled={busy || behind > 0} onClick={() => act('push')}>
+              Push
+            </button>
+          )}
+          {status === 'review' && merge && (
+            <button onClick={() => setViewing(true)}>
+              {conflicts.length > 0 ? 'View resolution diff' : 'View merge diff'}
             </button>
           )}
           <button disabled={busy} onClick={() => act('discard')}>
@@ -748,71 +914,171 @@ function BranchUpdate({
           </button>
         </div>
       )}
+      {viewing && (
+        <MergeDiff
+          taskId={taskId}
+          repositoryId={repositoryId}
+          conflicted={conflicts.length > 0}
+          onClose={() => setViewing(false)}
+        />
+      )}
     </div>
   );
 }
 
-function WorkspaceCleanup({ task }: { task: FullTask }) {
+// The merge commit against both parents. The combined diff shows only where the result differs
+// from both sides: what the conflict resolution wrote.
+function MergeDiff({
+  taskId,
+  repositoryId,
+  conflicted,
+  onClose,
+}: {
+  taskId: string;
+  repositoryId: string;
+  conflicted: boolean;
+  onClose: () => void;
+}) {
+  const { bootstrap } = useSession();
+  const [data, setData] = useState<Record<string, unknown> | null>(null),
+    [error, setError] = useState(''),
+    [view, setView] = useState<'combined' | 'againstBranch' | 'againstMainline'>(
+      conflicted ? 'combined' : 'againstBranch',
+    );
+  useEffect(() => {
+    if (!bootstrap?.token) return;
+    request(
+      `/api/tasks/${taskId}/branch-update-diff?repositoryId=${encodeURIComponent(repositoryId)}`,
+      bootstrap.token,
+    )
+      .then(setData)
+      .catch((failure) => setError(failure instanceof Error ? failure.message : 'Could not load'));
+  }, [taskId, repositoryId, bootstrap?.token]);
+  const mainline = asText(data?.mainline) || 'main';
+  const views = [
+    ['combined', 'Resolution only'],
+    ['againstBranch', 'Against your branch'],
+    ['againstMainline', `Against ${mainline}`],
+  ] as const;
+  const text = asText(data?.[view], 4 * 1024 * 1024);
+  return (
+    <Modal title={conflicted ? 'Resolution diff' : 'Merge diff'} variant="drawer" onClose={onClose}>
+      {error && <Notice>{error}</Notice>}
+      {!data && !error && <p className="muted">Reading the merge commit…</p>}
+      {data && (
+        <>
+          <p className="form-note">
+            Merge commit <code>{asText(data.commit).slice(0, 12)}</code>.{' '}
+            {view === 'combined'
+              ? 'Only the lines where the merge differs from both parents: what the resolution wrote.'
+              : view === 'againstBranch'
+                ? `What the merge brings into your branch: ${mainline}'s changes plus the resolution.`
+                : `How the merged branch differs from ${mainline}: your work as it will be reviewed.`}
+          </p>
+          <div className="segmented" role="group" aria-label="Diff against">
+            {views.map(([id, label]) => (
+              <button type="button" key={id} aria-pressed={view === id} onClick={() => setView(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {text.trim() ? (
+            <pre className="merge-diff">
+              {text.split('\n').map((line, index) => (
+                <span
+                  key={index}
+                  className={
+                    /^(\+\+\+|---|diff |index )/.test(line)
+                      ? 'is-meta'
+                      : /^@@/.test(line)
+                        ? 'is-hunk'
+                        : /^( ?\+|\+ ?)/.test(line) && !/^ {2}/.test(line)
+                          ? 'is-added'
+                          : /^( ?-|- ?)/.test(line) && !/^ {2}/.test(line)
+                            ? 'is-removed'
+                            : ''
+                  }
+                >
+                  {line + '\n'}
+                </span>
+              ))}
+            </pre>
+          ) : (
+            <p className="muted">
+              {view === 'combined'
+                ? 'No lines differ from both parents: the merge took one side everywhere.'
+                : 'No differences.'}
+            </p>
+          )}
+          {data[`${view}Truncated`] === true && (
+            <p className="form-note">The diff is longer than shown; inspect it locally.</p>
+          )}
+        </>
+      )}
+    </Modal>
+  );
+}
+
+export function CleanupDialog({ task, onClose }: { task: FullTask; onClose: () => void }) {
   const mutation = useMutation();
-  const [open, setOpen] = useState(false),
-    [includeIgnored, setIncludeIgnored] = useState(false);
-  if (
-    task.status !== 'completed' ||
-    !task.workspaceRoot ||
-    asObject(task.migration)?.readOnly === true
-  )
-    return null;
+  const [includeIgnored, setIncludeIgnored] = useState(false);
+  return (
+    <Modal
+      title="Remove published worktrees?"
+      onClose={() => {
+        if (!mutation.busy) onClose();
+      }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void mutation
+          .run(`/api/tasks/${task.id}/cleanup`, {
+            taskRevision: task.taskRevision,
+            includeIgnored,
+          })
+          .then(onClose)
+          .catch(() => {});
+      }}
+      footer={
+        <>
+          <button type="button" disabled={mutation.busy} onClick={onClose}>
+            Cancel
+          </button>
+          <button className="danger" disabled={mutation.busy}>
+            Remove clean worktrees
+          </button>
+        </>
+      }
+    >
+      <p>
+        Removes this instance’s clean worktrees after every repository is published. Branches, pull
+        requests and checkpoints stay available. Continue from a checkpoint to work again.
+      </p>
+      <label className="check-row">
+        <input
+          type="checkbox"
+          checked={includeIgnored}
+          onChange={(event) => setIncludeIgnored(event.target.checked)}
+        />
+        Also remove ignored files, including generated builds and dependencies
+      </label>
+      <p className="muted">
+        Local changes block cleanup. Attached and externally managed checkouts are excluded.
+      </p>
+      {mutation.error && <Notice>{mutation.error}</Notice>}
+    </Modal>
+  );
+}
+
+function WorkspaceCleanup({ task }: { task: FullTask }) {
+  const [open, setOpen] = useState(false);
+  if (!canCleanUp(task)) return null;
   return (
     <>
       <button onClick={() => setOpen(true)}>
         <Icon name="storage" size={15} />
         Clean up workspace
       </button>
-      {open && (
-        <Modal
-          title="Remove published worktrees?"
-          onClose={() => {
-            if (!mutation.busy) setOpen(false);
-          }}
-          onSubmit={(event) => {
-            event.preventDefault();
-            void mutation
-              .run(`/api/tasks/${task.id}/cleanup`, {
-                taskRevision: task.taskRevision,
-                includeIgnored,
-              })
-              .then(() => setOpen(false))
-              .catch(() => {});
-          }}
-          footer={
-            <>
-              <button type="button" disabled={mutation.busy} onClick={() => setOpen(false)}>
-                Cancel
-              </button>
-              <button className="danger" disabled={mutation.busy}>
-                Remove clean worktrees
-              </button>
-            </>
-          }
-        >
-          <p>
-            Removes this instance’s clean worktrees after every repository is published. Branches,
-            pull requests and checkpoints stay available. Continue from a checkpoint to work again.
-          </p>
-          <label className="check-row">
-            <input
-              type="checkbox"
-              checked={includeIgnored}
-              onChange={(event) => setIncludeIgnored(event.target.checked)}
-            />
-            Also remove ignored files, including generated builds and dependencies
-          </label>
-          <p className="muted">
-            Local changes block cleanup. Attached and externally managed checkouts are excluded.
-          </p>
-          {mutation.error && <Notice>{mutation.error}</Notice>}
-        </Modal>
-      )}
+      {open && <CleanupDialog task={task} onClose={() => setOpen(false)} />}
     </>
   );
 }

@@ -576,7 +576,7 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
     'demo acceptance',
   );
   assert.equal(
-    await page.getByRole('button', { name: 'Publish draft PR', exact: true }).count(),
+    await page.getByRole('button', { name: 'Review and publish…', exact: true }).count(),
     0,
     'Demos cannot publish real changes',
   );

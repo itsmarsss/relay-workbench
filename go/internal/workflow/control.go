@@ -83,6 +83,9 @@ func (c *Coordinator) control(ctx context.Context, id, operation string, body ma
 	if operation == "update-branch" {
 		return c.UpdateBranch(ctx, id, body)
 	}
+	if operation == "ready" {
+		return c.MarkReady(ctx, id, body)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {

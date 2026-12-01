@@ -26,6 +26,7 @@ import (
 	"relay.local/relay/internal/store"
 	"relay.local/relay/internal/task"
 	"relay.local/relay/internal/tasksummary"
+	"relay.local/relay/internal/workflow"
 )
 
 var taskID = regexp.MustCompile(`^[a-f0-9-]{36}$`)
@@ -404,11 +405,32 @@ func (s *Server) runWorkflowAction(w http.ResponseWriter, r *http.Request, id, a
 	if action == "publish" {
 		revision, valid := body["taskRevision"].(string)
 		repositoryID, repoValid := body["repositoryId"].(string)
-		if !valid || !taskRevision.MatchString(revision) || !repoValid || repositoryID == "" || len(repositoryID) > 200 || len(body) != 2 {
+		_, hasPlan := body["confirmed"]
+		if !valid || !taskRevision.MatchString(revision) || !repoValid || repositoryID == "" || len(repositoryID) > 200 || len(body) != 2+map[bool]int{true: 1}[hasPlan] {
 			respond(w, 400, map[string]string{"error": "Refresh and select a task repository before publishing"})
 			return
 		}
-		result, err := s.workflow.Publish(context.WithoutCancel(r.Context()), id, revision, repositoryID)
+		var result map[string]any
+		if confirming, ok := s.workflow.(interface {
+			PublishConfirmed(context.Context, string, string, string, *workflow.PublishPlan) (map[string]any, error)
+		}); ok {
+			// What is published is what the person saw in the preview and confirmed.
+			if !hasPlan {
+				respond(w, 400, map[string]string{"error": "Review the publish preview and confirm what will be pushed"})
+				return
+			}
+			plan, planErr := workflow.ParsePublishPlan(body["confirmed"])
+			if planErr != nil {
+				respond(w, 400, map[string]string{"error": planErr.Error()})
+				return
+			}
+			result, err = confirming.PublishConfirmed(context.WithoutCancel(r.Context()), id, revision, repositoryID, &plan)
+		} else if hasPlan {
+			respond(w, 400, map[string]string{"error": "Publishing a confirmed plan is unavailable"})
+			return
+		} else {
+			result, err = s.workflow.Publish(context.WithoutCancel(r.Context()), id, revision, repositoryID)
+		}
 		if errors.Is(err, os.ErrNotExist) {
 			respond(w, 404, map[string]string{"error": "Task not found"})
 		} else if err != nil {

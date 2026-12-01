@@ -5481,3 +5481,121 @@ p.error::first-letter,
 .stop-response svg rect {
   fill: currentColor;
 }
+
+/* The publish sheet: what will be pushed and opened, before it is. */
+.publish-summary {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--soft);
+  min-width: 0;
+}
+.publish-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px;
+  margin: 0;
+  font-size: 13px;
+}
+.publish-facts dt {
+  color: var(--muted);
+}
+.publish-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.publish-files summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+.publish-files ul {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  max-height: 220px;
+  overflow: auto;
+}
+.publish-files li {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.publish-body-preview {
+  margin-top: 6px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.publish-warning {
+  color: var(--status-attention-ink);
+}
+.publish-sheet .editor-modal-body {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+/* What an action on a pull request did, right under it. */
+.pr-result {
+  margin: 8px 0 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.pr-merged {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--status-done);
+  color: var(--status-done-ink);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+}
+.pr-merged p {
+  margin: 0;
+}
+.push-preview ul {
+  display: grid;
+  gap: 2px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.merge-diff {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--soft);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow: auto;
+  max-height: 70vh;
+  white-space: pre;
+}
+.merge-diff .is-added {
+  color: var(--success);
+}
+.merge-diff .is-removed {
+  color: var(--danger);
+}
+.merge-diff .is-hunk,
+.merge-diff .is-meta {
+  color: var(--muted);
+}
+.gate.is-stale {
+  border-color: transparent;
+  background: var(--status-attention);
+  color: var(--status-attention-ink);
+}

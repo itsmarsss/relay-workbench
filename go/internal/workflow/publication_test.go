@@ -78,14 +78,19 @@ func TestPublicationAgentCommitsAcceptedContentWithoutChangingSource(t *testing.
 	if _, err := c.Publish(context.Background(), id, strings.Repeat("0", 64), "repo"); err == nil {
 		t.Fatal("stale publication request accepted")
 	}
-	if _, err := c.Publish(context.Background(), id, store.TaskRevision(raw), "repo"); err != nil {
+	// The repository has no direct pull request tool, so the agent opens it as confirmed.
+	plan := PublishPlan{Branch: "team/change", CommitMessage: "test: publish", Title: "Change", Body: "Body", Base: "main", Draft: true}
+	if _, err := c.PublishConfirmed(context.Background(), id, store.TaskRevision(raw), "repo", &plan); err != nil {
 		t.Fatal(err)
 	}
 	waitCoordinator(t, c, id)
 	value := coordinatorTask(t, db, id)
 	delivery, observed := object(value["delivery"]), object(value["publication"])
-	if value["status"] != "completed" || delivery["status"] != "complete" || observed["url"] != "https://code.example/team/repo/pull/7" || len(array(value["deliveryRuns"])) == 0 {
+	if value["status"] != "completed" || delivery["status"] != "complete" || observed["url"] != "https://code.example/team/repo/pull/7" || len(array(value["deliveryRuns"])) == 0 || delivery["mismatches"] != nil || value["remoteBranch"] != "team/change" {
 		t.Fatalf("publication result missing: %#v", value)
+	}
+	if object(value["publicationMonitor"])["enabled"] != true {
+		t.Fatal("monitoring did not start with publication")
 	}
 	if data, err := os.ReadFile(filepath.Join(source, "file.txt")); err != nil || string(data) != "local changes\n" {
 		t.Fatal("source checkout changed")

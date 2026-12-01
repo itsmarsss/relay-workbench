@@ -78,16 +78,31 @@ func TestUpdateBranchMergesCleanlyAndPushesWithoutAnAgent(t *testing.T) {
 	if err := os.WriteFile(program, []byte("#!/bin/sh\ntouch "+marker+"\nexit 1\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
+	branch := text(coordinatorTask(t, db, id)["branch"])
+	before := gitOutput(t, remote, "rev-parse", "refs/heads/"+branch)
 	startUpdate(t, c, db, id, "start")
 	value := coordinatorTask(t, db, id)
 	record := object(value[branchUpdateKey])
-	if record["status"] != "complete" || !strings.Contains(text(record["summary"]), "pushed") {
-		t.Fatalf("update did not finish: %#v", record)
+	// A clean merge is not pushed until the person has seen what will go out.
+	if record["status"] != "review" || record["clean"] != true || gitOutput(t, remote, "rev-parse", "refs/heads/"+branch) != before {
+		t.Fatalf("clean merge pushed without confirmation: %#v", record)
+	}
+	preview := object(record["push"])
+	if preview["ahead"] != float64(2) || preview["behind"] != float64(0) || len(array(preview["commits"])) != 2 || preview["branch"] != branch || preview["remoteHead"] != before {
+		t.Fatalf("push preview: %#v", preview)
+	}
+	if object(value["updatedSinceVerification"])["head"] != text(record["commit"]) {
+		t.Fatalf("task does not say verification predates the update: %#v", value["updatedSinceVerification"])
 	}
 	if _, err := os.Stat(marker); err == nil {
 		t.Fatal("a clean merge started an agent")
 	}
-	branch := text(value["branch"])
+	startUpdate(t, c, db, id, "push")
+	value = coordinatorTask(t, db, id)
+	record = object(value[branchUpdateKey])
+	if record["status"] != "complete" || !strings.Contains(text(record["summary"]), "Pushed") {
+		t.Fatalf("update did not finish: %#v", record)
+	}
 	pushed := gitOutput(t, remote, "rev-parse", "refs/heads/"+branch)
 	if pushed != gitOutput(t, root, "rev-parse", "HEAD") || pushed != text(record["commit"]) {
 		t.Fatal("merged head was not pushed")
