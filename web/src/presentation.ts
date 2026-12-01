@@ -36,6 +36,8 @@ function pullRequestStates(task: Task): string[] {
   });
 }
 export function nextStep(task: Task): string {
+  // A queued task says what it is waiting for: an agent slot, its checkout, the repository lock.
+  if (task.status === 'queued' && task.waitingFor?.reason) return task.waitingFor.reason;
   if (task.status === 'completed') {
     const states = pullRequestStates(task);
     if (!states.length)
@@ -48,7 +50,7 @@ export function nextStep(task: Task): string {
     (
       {
         draft: 'Start investigation',
-        queued: 'Waiting for an agent',
+        queued: 'Preparing to run',
         running: stageNames[task.stage || ''] || 'Agent working',
         awaiting_plan: 'Choose an approach',
         awaiting_final: 'Review and accept',

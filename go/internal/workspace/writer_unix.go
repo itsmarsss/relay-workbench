@@ -10,8 +10,17 @@ import (
 	"syscall"
 )
 
-func lockWriter(root, owner string) (*os.File, error) {
-	path := filepath.Join(root, "relay-writer.lock")
+// lockWriter takes an exclusive, non-blocking OS lock on the file at path, creating it (and a
+// missing parent directory) owner-only. The holder's process and owner are written into the file so
+// a process that finds it held can say who has it.
+func lockWriter(path, owner string) (*os.File, error) {
+	parent := filepath.Dir(path)
+	if err := os.Mkdir(parent, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+		return nil, err
+	}
+	if info, err := os.Lstat(parent); err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return nil, errors.New("invalid lock directory")
+	}
 	fd, err := syscall.Open(path, syscall.O_RDWR|syscall.O_CREAT|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0600)
 	if err != nil {
 		return nil, err
@@ -23,7 +32,7 @@ func lockWriter(root, owner string) (*os.File, error) {
 	}
 	if err = syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			err = ErrWorkspaceBusy
+			err = heldBy(file)
 		}
 		return fail(err)
 	}
@@ -39,6 +48,19 @@ func lockWriter(root, owner string) (*os.File, error) {
 	}
 	return file, nil
 }
+
+// heldBy reads who holds a lock another process has.
+func heldBy(file *os.File) error {
+	buffer := make([]byte, 512)
+	n, _ := file.ReadAt(buffer, 0)
+	var holder struct {
+		PID    int    `json:"pid"`
+		TaskID string `json:"taskId"`
+	}
+	_ = json.Unmarshal(buffer[:n], &holder)
+	return &HeldError{Owner: holder.TaskID, PID: holder.PID}
+}
+
 func verifyWriter(file *os.File) error {
 	info, err := file.Stat()
 	if err != nil {

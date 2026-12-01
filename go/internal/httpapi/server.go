@@ -57,6 +57,15 @@ type Coordinator interface {
 	Running() int
 }
 
+// waitingFor says what a queued task is waiting for (an agent slot, its checkout, the repository
+// lock), when the coordinator knows.
+func (s *Server) waitingFor(id string) map[string]any {
+	if waits, ok := s.workflow.(interface{ WaitingFor(string) map[string]any }); ok {
+		return waits.WaitingFor(id)
+	}
+	return nil
+}
+
 func New(db *store.Store, port int, webDir string) (*Server, error) {
 	return NewWithCoordinator(db, port, webDir, nil)
 }
@@ -191,14 +200,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if path == "/api/health" {
-		running, monitoring := 0, 0
+		running, queued, monitoring := 0, 0, 0
 		if s.workflow != nil {
 			running = s.workflow.Running()
 			if stats, ok := s.workflow.(interface{ Workload() (int, int) }); ok {
 				running, monitoring = stats.Workload()
 			}
+			// running counts agents actually holding a work slot; queued the jobs waiting for a
+			// slot, a checkout or the repository lock.
+			if stats, ok := s.workflow.(interface{ Load() (int, int, int) }); ok {
+				running, queued, monitoring = stats.Load()
+			}
 		}
-		respond(w, http.StatusOK, map[string]any{"ok": true, "running": running, "monitoring": monitoring, "version": "experimental-go"})
+		respond(w, http.StatusOK, map[string]any{"ok": true, "running": running, "queued": queued, "monitoring": monitoring, "version": "experimental-go"})
 		return
 	}
 	if path == "/api/events" {
@@ -230,6 +244,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 						summary[key] = item
 					}
 				}
+			}
+			if waiting := s.waitingFor(summary["id"].(string)); waiting != nil {
+				summary["waitingFor"] = waiting
 			}
 			result = append(result, summary)
 			return nil
@@ -281,6 +298,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				body["health"], _ = json.Marshal(insights.Health(value, evidence, time.Now()))
+			}
+			if waiting := s.waitingFor(parts[0]); waiting != nil {
+				body["waitingFor"], _ = json.Marshal(waiting)
 			}
 			respond(w, 200, body)
 			return

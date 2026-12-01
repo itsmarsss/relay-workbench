@@ -26,6 +26,8 @@ func busyLocked(job *coordinatorJob) error {
 		return busyError{"Relay is publishing this task; wait for it to finish"}
 	case "followup":
 		return busyError{"a follow-up is running on this task; wait for it or pause it first"}
+	case "accept":
+		return busyError{"Relay is recording the acceptance of this task; try again in a moment"}
 	case "cleanup":
 		return busyError{"Relay is cleaning up this task's workspace; wait for it to finish"}
 	}

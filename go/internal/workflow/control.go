@@ -386,11 +386,8 @@ func (c *Coordinator) control(ctx context.Context, id, operation string, body ma
 		}
 		inspectCtx, cancelInspection := context.WithTimeout(ctx, 30*time.Second)
 		defer cancelInspection()
-		commonRoots, inspectionErr := c.repositoryRoots(inspectCtx, id)
-		if inspectionErr != nil {
-			return nil, inspectionErr
-		}
-		repoLease, inspectionErr := c.repos.Acquire(id, commonRoots)
+		// Only this task's checkout is read; another task in the repository does not matter.
+		repoLease, commonRoots, inspectionErr := c.tryCheckoutsLocked(inspectCtx, id, "review comments")
 		if inspectionErr != nil {
 			return nil, inspectionErr
 		}

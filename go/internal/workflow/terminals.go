@@ -492,10 +492,11 @@ func (c *Coordinator) runTerminal(ctx context.Context, id, repoID, command strin
 	var lease *workspace.Lease
 	var roots []string
 	var err error
+	// A terminal holds only the task's own checkout, never the repository it shares.
 	if agent {
-		lease, roots, err = c.reserveTask(id)
+		lease, roots, err = c.reserveCheckouts(ctx, id, "an agent terminal", false)
 	} else {
-		lease, roots, err = c.reserveRepositories(ctx, id)
+		lease, roots, err = c.reserveCheckouts(ctx, id, "your terminal", false)
 	}
 	if err == nil {
 		defer lease.Release()
@@ -567,29 +568,6 @@ func (c *Coordinator) runTerminal(ctx context.Context, id, repoID, command strin
 		c.store.NotifyChange()
 	}
 	_, _ = c.store.Event(id, mustJSON(map[string]any{"type": "terminal", "source": "relay", "summary": summary}))
-}
-
-// reserveTask holds only the task's own checkouts, not the repository they share, for a session
-// a person drives in the task's worktree.
-func (c *Coordinator) reserveTask(id string) (*workspace.Lease, []string, error) {
-	raw, err := c.store.Get(id)
-	if err != nil {
-		return nil, nil, err
-	}
-	var value map[string]any
-	if json.Unmarshal(raw, &value) != nil {
-		return nil, nil, errors.New("invalid task")
-	}
-	entries, err := stageWorkspaces(value)
-	if err != nil {
-		return nil, nil, err
-	}
-	roots := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		roots = append(roots, entry.root)
-	}
-	lease, err := c.registry.Acquire(id, roots)
-	return lease, roots, err
 }
 
 func (c *Coordinator) endTerminal(ctx context.Context, id string) (any, error) {

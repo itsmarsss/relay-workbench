@@ -407,7 +407,7 @@ func TestCoordinatorDoesNotRepeatInterruptedSetup(t *testing.T) {
 	}
 }
 
-func TestCoordinatorQueuesTasksSharingRepository(t *testing.T) {
+func TestCoordinatorRunsTasksSharingRepositoryTogether(t *testing.T) {
 	dir := t.TempDir()
 	marker, release := filepath.Join(dir, "started"), filepath.Join(dir, "release")
 	line := stageFinal()
@@ -436,18 +436,21 @@ func TestCoordinatorQueuesTasksSharingRepository(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lease, err := c.repos.Acquire(second, []string{common}); !errors.Is(err, workspace.ErrWorkspaceBusy) {
-		if lease != nil {
-			lease.Release()
-		}
-		t.Fatalf("repository was not reserved: %v", err)
+	// A stage holds its own checkout, not the repository: the repository lock is free meanwhile,
+	// and a second task in the same repository gets its own worktree and runs beside it.
+	lease, err := c.repos.Acquire(second, []string{common})
+	if err != nil {
+		t.Fatalf("a running stage held the whole repository: %v", err)
 	}
+	lease.Release()
+	setConcurrency(t, db, 2)
 	if _, err = c.Start(second); err != nil {
 		t.Fatal(err)
 	}
-	if value := coordinatorTask(t, db, second); value["status"] != "queued" || text(value["workspaceRoot"]) != "" {
-		t.Fatalf("second task did not queue: %#v", value)
-	}
+	waitFor(t, func() bool {
+		value := coordinatorTask(t, db, second)
+		return value["status"] == "running" && text(value["workspaceRoot"]) != ""
+	})
 	if err = os.WriteFile(release, []byte("go"), 0600); err != nil {
 		t.Fatal(err)
 	}

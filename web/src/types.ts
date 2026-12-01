@@ -30,6 +30,8 @@ export type Task = {
   stage?: string;
   // The workflow preset; 'investigate' stops after findings.
   preset?: string | null;
+  // What a queued task is waiting for right now (an agent slot, its checkout, the repository lock).
+  waitingFor?: { reason: string; since?: string } | null;
   repository?: { id: string; name: string };
   currentRun?: {
     auxiliary?: boolean;

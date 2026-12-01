@@ -175,7 +175,7 @@ func (c *Coordinator) runBranchUpdate(ctx context.Context, id, repositoryID, att
 		close(job.done)
 		c.mu.Unlock()
 	}()
-	repoLease, repoRoots, err := c.reserveRepositories(ctx, id)
+	repoLease, repoRoots, err := c.reserveCheckouts(ctx, id, "a branch update", true)
 	if err == nil {
 		defer func() { repoLease.Release(); c.mu.Lock(); c.notifyLocked(); c.mu.Unlock() }()
 		err = repoLease.Protect(id, repoRoots, func(revalidate func() error) error {
@@ -300,7 +300,7 @@ func (c *Coordinator) branchUpdateSteps(ctx context.Context, id, repositoryID, a
 	}
 	head := state.Head
 	note("Fetching " + remote + "/" + branch + " and " + remote + "/" + mainline + ".")
-	remoteHead, remoteFound, err := git.FetchBranch(ctx, root, remote, branch)
+	remoteHead, remoteFound, err := c.fetchLocked(ctx, git, id, root, remote, branch)
 	if err != nil {
 		return branchUpdateOutcome{}, err
 	}
@@ -320,7 +320,7 @@ func (c *Coordinator) branchUpdateSteps(ctx context.Context, id, repositoryID, a
 			return branchUpdateOutcome{}, errors.New("this workspace has commits the pull request does not, or the two have diverged; publish or reconcile them before updating")
 		}
 	}
-	mainCommit, found, err := git.FetchBranch(ctx, root, remote, mainline)
+	mainCommit, found, err := c.fetchLocked(ctx, git, id, root, remote, mainline)
 	if err != nil {
 		return branchUpdateOutcome{}, err
 	}
@@ -465,7 +465,7 @@ func (c *Coordinator) pushBranchUpdate(ctx context.Context, git workspace.Runner
 	if remote == "" || mainline == "" {
 		return branchUpdateOutcome{}, errors.New("the update lost track of its remote; start it again")
 	}
-	remoteHead, found, err := git.FetchBranch(ctx, active.root, remote, branch)
+	remoteHead, found, err := c.fetchLocked(ctx, git, id, active.root, remote, branch)
 	if err != nil {
 		return branchUpdateOutcome{}, err
 	}
@@ -479,7 +479,9 @@ func (c *Coordinator) pushBranchUpdate(ctx context.Context, git workspace.Runner
 	if err = revalidate(); err != nil {
 		return branchUpdateOutcome{}, err
 	}
-	if err = git.PushBranch(ctx, active.root, remote, branch); err != nil {
+	if err = c.withGitLock(ctx, id, "pushing "+branch, func(ctx context.Context, _ func() error) error {
+		return git.PushBranch(ctx, active.root, remote, branch)
+	}); err != nil {
 		return branchUpdateOutcome{}, err
 	}
 	base := text(record["mainlineCommit"])
@@ -596,16 +598,18 @@ func member(value string, choices ...string) bool {
 	return false
 }
 
-// ReserveWorkspace holds a task's checkout for one operator turn, as an agent terminal does: Relay
-// starts no job of this task until the returned release runs (its jobs wait), while other tasks in
-// the same repository keep their writer lease and run. It refuses while Relay itself is working
-// on the task; a pull request check, which only reads, is waited out.
+// ReserveWorkspace holds a task's checkout for the rest of an operator turn, from the turn's first
+// step that could change files (reading needs no reservation and works while a stage runs). Relay
+// starts no job of this task until the returned release runs (its jobs wait for the checkout),
+// while other tasks in the same repository run as usual. It refuses while Relay itself is working
+// on the task; a pull request check, which only reads, gives way.
 func (c *Coordinator) ReserveWorkspace(ctx context.Context, id string) (func(), error) {
+	c.yieldMonitor(id)
 	c.mu.Lock()
 	job := c.jobs[id]
 	c.mu.Unlock()
 	if job != nil && job.kind != "monitor" {
-		return nil, errors.New("Relay is running work on this task; pause it before the operator edits its workspace")
+		return nil, operatorRefusal(job)
 	}
 	raw, err := c.store.Get(id)
 	if err != nil {
@@ -623,15 +627,34 @@ func (c *Coordinator) ReserveWorkspace(ctx context.Context, id string) (func(), 
 	if value["demo"] == true {
 		return func() {}, nil
 	}
-	entries, err := stageWorkspaces(value)
-	if err != nil {
+	if _, err := stageWorkspaces(value); err != nil {
 		return func() {}, nil
 	}
-	roots := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		roots = append(roots, entry.root)
-	}
 	for {
+		// Another operator chat on the same task may be editing it; wait for its turn to end.
+		lease, _, err := c.reserveCheckouts(ctx, id, "the operator chat", false)
+		if err == nil {
+			c.mu.Lock()
+			job := c.jobs[id]
+			c.mu.Unlock()
+			if job != nil && job.kind != "monitor" {
+				// A job started while the checkout was being reserved, and is waiting for it.
+				lease.Release()
+				return nil, operatorRefusal(job)
+			}
+			var once sync.Once
+			return func() {
+				once.Do(func() {
+					c.mu.Lock()
+					lease.Release()
+					c.notifyLocked()
+					c.mu.Unlock()
+				})
+			}, nil
+		}
+		if !errors.Is(err, workspace.ErrWorkspaceBusy) {
+			return nil, err
+		}
 		c.mu.Lock()
 		if c.closed {
 			c.mu.Unlock()
@@ -639,33 +662,10 @@ func (c *Coordinator) ReserveWorkspace(ctx context.Context, id string) (func(), 
 		}
 		if job := c.jobs[id]; job != nil && job.kind != "monitor" {
 			c.mu.Unlock()
-			return nil, errors.New("Relay is running work on this task; pause it before the operator edits its workspace")
-		}
-		lease, err := c.registry.Acquire(id, roots)
-		if err == nil {
-			if c.operators == nil {
-				c.operators = map[string]int{}
-			}
-			c.operators[id]++
-			c.mu.Unlock()
-			var once sync.Once
-			return func() {
-				once.Do(func() {
-					lease.Release()
-					c.mu.Lock()
-					if c.operators[id]--; c.operators[id] <= 0 {
-						delete(c.operators, id)
-					}
-					c.notifyLocked()
-					c.mu.Unlock()
-				})
-			}, nil
+			return nil, operatorRefusal(job)
 		}
 		changed := c.changed
 		c.mu.Unlock()
-		if !errors.Is(err, workspace.ErrWorkspaceBusy) {
-			return nil, err
-		}
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
@@ -673,4 +673,13 @@ func (c *Coordinator) ReserveWorkspace(ctx context.Context, id string) (func(), 
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
+}
+
+// operatorRefusal says why an operator may not change a task's checkout now.
+func operatorRefusal(job *coordinatorJob) error {
+	switch job.kind {
+	case "", "accept":
+		return busyError{"Relay is running a stage on this task; pause it first to change its checkout"}
+	}
+	return busyLocked(job)
 }

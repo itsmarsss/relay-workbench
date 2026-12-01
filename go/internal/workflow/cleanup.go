@@ -124,11 +124,22 @@ func (c *Coordinator) Cleanup(ctx context.Context, id string, body map[string]an
 		c.notifyLocked()
 		c.mu.Unlock()
 	}()
-	repoLease, roots, err := c.reserveRepositories(jobCtx, id)
-	if err != nil {
-		return nil, err
+	// The task's checkouts are held for the whole cleanup (it is the person's action, so one held by
+	// someone else is refused, not waited for); each removal also takes the repository lock.
+	verify := func() error { return nil }
+	remaining := false
+	for _, entry := range entries {
+		remaining = remaining || object(entry["workspaceCleanup"])["status"] != "removed"
 	}
-	defer repoLease.Release()
+	if remaining {
+		checkoutLease, _, err := c.reserveCheckouts(jobCtx, id, "cleanup", false)
+		if err != nil {
+			return nil, err
+		}
+		defer checkoutLease.Release()
+		// Checks the checkout lease without resolving the checkouts again: earlier ones are gone.
+		verify = checkoutLease.Check
+	}
 	runner := workspace.Runner{WorkerExecutable: c.worker, WorkerArgs: c.args, Environment: c.env}
 	drafts := []workspace.WorktreeDraft{}
 	for _, entry := range entries {
@@ -149,7 +160,7 @@ func (c *Coordinator) Cleanup(ctx context.Context, id string, body map[string]an
 		}
 		drafts = append(drafts, draft)
 	}
-	err = repoLease.Protect(id, roots, func(verify func() error) error {
+	err = func() error {
 		for _, entry := range entries {
 			profile := object(entry["repository"])
 			if text(profile["strategy"]) != "managed" || object(entry["workspaceCleanup"])["status"] == "removed" {
@@ -158,7 +169,9 @@ func (c *Coordinator) Cleanup(ctx context.Context, id string, body map[string]an
 			if err := verify(); err != nil {
 				return err
 			}
-			if err := c.removeManaged(jobCtx, id, entry, object(current[text(profile["id"])]["cleanupCommand"]), includeIgnored); err != nil {
+			if err := c.withGitLock(jobCtx, id, "removing a workspace", func(ctx context.Context, _ func() error) error {
+				return c.removeManaged(ctx, id, entry, object(current[text(profile["id"])]["cleanupCommand"]), includeIgnored)
+			}); err != nil {
 				return err
 			}
 		}
@@ -166,7 +179,9 @@ func (c *Coordinator) Cleanup(ctx context.Context, id string, body map[string]an
 			if err := verify(); err != nil {
 				return err
 			}
-			if err := runner.RemoveOwnedWorktree(jobCtx, c.area, draft, includeIgnored); err != nil {
+			if err := c.withGitLock(jobCtx, id, "removing a worktree", func(ctx context.Context, _ func() error) error {
+				return runner.RemoveOwnedWorktree(ctx, c.area, draft, includeIgnored)
+			}); err != nil {
 				return err
 			}
 			_, err := c.update(id, func(current map[string]any) error {
@@ -186,7 +201,7 @@ func (c *Coordinator) Cleanup(ctx context.Context, id string, body map[string]an
 			}
 		}
 		return nil
-	})
+	}()
 	if err != nil {
 		return nil, err
 	}

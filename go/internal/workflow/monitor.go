@@ -115,7 +115,8 @@ func (c *Coordinator) runMonitor(ctx context.Context, id, repositoryID, attemptI
 			c.applyRemoteFeedback(id, repositoryID, feedback, &receipt)
 		}
 	}()
-	repoLease, repoRoots, err := c.reserveRepositories(ctx, id)
+	// A pull request check only reads its own checkout: no repository lock.
+	repoLease, repoRoots, err := c.reserveCheckouts(ctx, id, "a pull request check", true)
 	if err == nil {
 		defer func() { repoLease.Release(); c.mu.Lock(); c.notifyLocked(); c.mu.Unlock() }()
 		err = c.acquireWatch(ctx)
