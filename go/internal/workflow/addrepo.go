@@ -171,14 +171,15 @@ func (c *Coordinator) issueCommand(ctx context.Context, runner workspace.Runner,
 	if err != nil || gh == "" {
 		return nil
 	}
-	remotes, err := runner.Remotes(ctx, root)
-	if err != nil {
-		return nil
-	}
+	remotes, _ := runner.Remotes(ctx, root)
 	for _, name := range []string{"origin", "upstream"} {
-		match := githubRemote.FindStringSubmatch(remotes[name])
-		if match != nil {
-			return map[string]any{"command": "gh", "args": []any{"issue", "view", "{ticket}", "--repo", match[1] + "/" + match[2]}}
+		// The URL as configured and as resolved: an insteadOf rule can rewrite a github.com
+		// URL to a mirror (only the configured one names GitHub) or expand a short alias to
+		// github.com (only the resolved one does).
+		for _, url := range []string{runner.ConfiguredRemoteURL(ctx, root, name), remotes[name]} {
+			if match := githubRemote.FindStringSubmatch(url); match != nil {
+				return map[string]any{"command": "gh", "args": []any{"issue", "view", "{ticket}", "--repo", match[1] + "/" + match[2]}}
+			}
 		}
 	}
 	return nil

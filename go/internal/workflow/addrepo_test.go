@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"relay.local/relay/internal/task"
+	"relay.local/relay/internal/workspace"
 )
 
 func TestAddRepositoryInOneStepUsesWhatItDetects(t *testing.T) {
@@ -60,6 +61,25 @@ func TestAddRepositoryInOneStepUsesWhatItDetects(t *testing.T) {
 	}
 	if _, err = c.Discover(context.Background(), "add", map[string]any{"path": "relative/path"}); err == nil {
 		t.Fatal("accepted a relative path")
+	}
+}
+
+func TestIssueCommandReadsTheConfiguredOriginBeforeInsteadOf(t *testing.T) {
+	if _, err := exec.LookPath("gh"); err != nil {
+		t.Skip("gh is not installed")
+	}
+	c, _, _, _ := coordinatorFixture(t, "exit 0")
+	repo := repositoryFixture(t)
+	gitFixture(t, repo, "remote", "add", "origin", "git@github.com:octo/mirrored.git")
+	// A local rewrite to a mirror: "git remote -v" no longer names GitHub.
+	gitFixture(t, repo, "config", "url.https://mirror.example.invalid/.insteadOf", "git@github.com:")
+	runner := workspace.Runner{WorkerExecutable: c.worker, WorkerArgs: c.args, Environment: c.env}
+	if remotes, _ := runner.Remotes(context.Background(), repo); strings.Contains(remotes["origin"], "github.com") {
+		t.Fatalf("fixture did not rewrite origin: %q", remotes["origin"])
+	}
+	issue := c.issueCommand(context.Background(), runner, repo)
+	if issue["command"] != "gh" || fmt.Sprint(issue["args"]) != "[issue view {ticket} --repo octo/mirrored]" {
+		t.Fatalf("issue command: %#v", issue)
 	}
 }
 

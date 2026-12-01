@@ -276,6 +276,16 @@ func (r Runner) ResetTo(ctx context.Context, root, commit string) error {
 }
 
 // Remotes maps each configured remote to its fetch URL.
+// ConfiguredRemoteURL is a remote's URL as written in Git config, before any
+// url.<base>.insteadOf rewrite that "git remote -v" applies. Empty when unset.
+func (r Runner) ConfiguredRemoteURL(ctx context.Context, root, name string) string {
+	output, err := r.git(ctx, root, "config", "--get", "remote."+name+".url")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(output)
+}
+
 func (r Runner) Remotes(ctx context.Context, root string) (map[string]string, error) {
 	output, err := r.git(ctx, root, "remote", "-v")
 	if err != nil {
