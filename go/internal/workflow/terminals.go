@@ -69,6 +69,12 @@ func (c *Coordinator) writableTerminal(id string, value map[string]any) bool {
 	return value["status"] == "manual" || c.agentTerminal(id)
 }
 
+// returnsToPlanGate is whether handing control back should restore the plan approval the
+// person took control from: they took it at that gate and still have not approved an approach.
+func returnsToPlanGate(value map[string]any) bool {
+	return object(value["manualReturn"])["status"] == "awaiting_plan" && !harness.HasApprovedApproach(value)
+}
+
 func (c *Coordinator) Terminal(ctx context.Context, id, operation string, body map[string]any) (any, error) {
 	if operation == "takeover" || operation == "agent" {
 		c.yieldMonitor(id)
@@ -107,13 +113,26 @@ func (c *Coordinator) Terminal(ctx context.Context, id, operation string, body m
 				return nil, err
 			}
 		}
+		toGate := returnsToPlanGate(value)
+		summary := "Returned control. Resume to collect fresh verification."
+		if toGate {
+			summary = "Returned control. The plan is waiting for your approval again."
+		}
 		return c.update(id, func(value map[string]any) error {
 			if value["status"] != "manual" {
 				return errors.New("this task is no longer under manual control; refresh the page")
 			}
-			value["status"] = "paused"
+			if returnsToPlanGate(value) {
+				value["status"] = "awaiting_plan"
+				if stage := text(object(value["manualReturn"])["stage"]); stage != "" {
+					value["stage"] = stage
+				}
+			} else {
+				value["status"] = "paused"
+			}
+			delete(value, "manualReturn")
 			return nil
-		}, map[string]any{"type": "manual", "source": "user", "summary": "Returned control. Resume to collect fresh verification."})
+		}, map[string]any{"type": "manual", "source": "user", "summary": summary})
 	}
 	info, active, err := c.terminalInfo(id)
 	if err != nil {
@@ -403,10 +422,17 @@ func (c *Coordinator) takeover(ctx context.Context, id string, body map[string]a
 			}
 			return busyLocked(&coordinatorJob{kind: "manual"})
 		}
+		atPlanGate := value["status"] == "awaiting_plan" && !harness.HasApprovedApproach(value)
 		value["status"], value["verifiedFingerprint"], value["reviewedFingerprint"] = "manual", nil, nil
-		if harness.HasApprovedApproach(value) {
+		delete(value, "manualReturn")
+		switch {
+		case atPlanGate:
+			// The plan waiting for approval stays: the person may look around or try something
+			// before choosing. Returning control goes back to this same decision.
+			value["manualReturn"] = map[string]any{"status": "awaiting_plan", "stage": value["stage"]}
+		case harness.HasApprovedApproach(value):
 			value["stage"] = "verify"
-		} else {
+		default:
 			value["stage"] = "investigate"
 		}
 		value["repositoryCursor"], value["error"] = float64(0), nil

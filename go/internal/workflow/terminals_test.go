@@ -36,6 +36,38 @@ func TestManualBriefCarriesTaskContextAsBoundedText(t *testing.T) {
 	}
 }
 
+func TestTakingControlAtThePlanGateKeepsThePlan(t *testing.T) {
+	c, db, id, _ := coordinatorFixture(t, "cat >/dev/null\nprintf '%s\\n' '"+stageFinal()+"'")
+	if _, err := c.Start(id); err != nil {
+		t.Fatal(err)
+	}
+	waitCoordinator(t, c, id)
+	c.terminals = true
+	before := coordinatorTask(t, db, id)
+	if before["status"] != "awaiting_plan" {
+		t.Fatalf("fixture did not reach the plan gate: %v %v", before["status"], before["error"])
+	}
+	attempts := len(array(before["attempts"]))
+	raw, _ := db.Get(id)
+	if _, err := c.Terminal(context.Background(), id, "takeover", map[string]any{"taskRevision": store.TaskRevision(raw)}); err != nil {
+		t.Fatal(err)
+	}
+	during := coordinatorTask(t, db, id)
+	if during["status"] != "manual" || during["stage"] != before["stage"] {
+		t.Fatalf("taking control moved the task: %v %v", during["status"], during["stage"])
+	}
+	// The session itself needs Relay's terminal worker; here it ends at once.
+	waitCoordinator(t, c, id)
+	raw, _ = db.Get(id)
+	if _, err := c.Terminal(context.Background(), id, "release", map[string]any{"taskRevision": store.TaskRevision(raw)}); err != nil {
+		t.Fatal(err)
+	}
+	after := coordinatorTask(t, db, id)
+	if after["status"] != "awaiting_plan" || after["stage"] != before["stage"] || len(array(after["attempts"])) != attempts || after["manualReturn"] != nil {
+		t.Fatalf("returning control did not restore the plan gate: %v %v %v", after["status"], after["stage"], after["manualReturn"])
+	}
+}
+
 func TestAgentTerminalKeepsTheTaskAndHoldsOffStages(t *testing.T) {
 	c, db, id, _ := coordinatorFixture(t, "cat >/dev/null\nprintf '%s\\n' '"+stageFinal()+"'")
 	c.terminals = true
