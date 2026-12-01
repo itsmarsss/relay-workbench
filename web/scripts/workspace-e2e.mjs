@@ -312,12 +312,13 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
     'No duplicate stage scroll strip',
   );
   assert.ok(
-    await page
-      .locator('.task-board')
-      .evaluate(
-        (el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1,
-      ),
-    'Board has no internal scrollbars',
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth <= innerWidth &&
+        document.querySelector('main').scrollWidth <=
+          document.querySelector('main').clientWidth + 1,
+    ),
+    'Board never moves the page sideways',
   );
   await page.locator('main').evaluate((el) => {
     el.scrollTop = 100;

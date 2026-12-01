@@ -48,6 +48,75 @@ function savedFolds() {
     return [];
   }
 }
+// The board is one row of stages that scrolls sideways inside its own area. Its frame shows a
+// fading edge on each side with more stages past it. Shift+wheel, and a plain wheel over anything
+// that does not scroll itself (a short stage, a strip, the gaps), move along the row.
+function useBoardScroll(board: HTMLDivElement | null) {
+  useEffect(() => {
+    const frame = board?.parentElement;
+    if (!board || !frame) return;
+    const edges = () => {
+      const end = board.scrollWidth - board.clientWidth;
+      frame.dataset.moreStart = String(board.scrollLeft > 1);
+      frame.dataset.moreEnd = String(board.scrollLeft < end - 1);
+    };
+    const wheel = (event: WheelEvent) => {
+      if (event.ctrlKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+      // Shift turns any wheel sideways; otherwise a stage or page that can still scroll keeps it.
+      if (!event.shiftKey) {
+        const lane = (event.target as Element).closest('.task-lane');
+        if (lane && lane.scrollHeight > lane.clientHeight + 1) return;
+        const main = board.closest('main');
+        if (
+          main &&
+          (event.deltaY > 0
+            ? main.scrollTop < main.scrollHeight - main.clientHeight - 1
+            : main.scrollTop > 0)
+        )
+          return;
+      }
+      const end = board.scrollWidth - board.clientWidth;
+      if (event.deltaY > 0 ? board.scrollLeft >= end - 1 : board.scrollLeft <= 0) return;
+      event.preventDefault();
+      board.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 16 : 1);
+    };
+    // A card held near either side of the board pulls the row along.
+    const drag = (event: DragEvent) => {
+      const bounds = board.getBoundingClientRect(),
+        reach = Math.min(64, bounds.width / 6);
+      if (event.clientX < bounds.left + reach) board.scrollLeft -= 18;
+      else if (event.clientX > bounds.right - reach) board.scrollLeft += 18;
+    };
+    // With the board itself focused, Home and End go to either end of the row; the arrow keys
+    // already step along it.
+    const key = (event: KeyboardEvent) => {
+      if (event.target !== board || !['Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      board.scrollTo({ left: event.key === 'Home' ? 0 : board.scrollWidth });
+    };
+    const resize = new ResizeObserver(edges);
+    resize.observe(board);
+    for (const lane of board.children) resize.observe(lane);
+    const lanes = new MutationObserver(() => {
+      for (const lane of board.children) resize.observe(lane);
+      edges();
+    });
+    lanes.observe(board, { childList: true });
+    board.addEventListener('scroll', edges, { passive: true });
+    board.addEventListener('wheel', wheel, { passive: false });
+    board.addEventListener('dragover', drag);
+    board.addEventListener('keydown', key);
+    edges();
+    return () => {
+      resize.disconnect();
+      lanes.disconnect();
+      board.removeEventListener('scroll', edges);
+      board.removeEventListener('wheel', wheel);
+      board.removeEventListener('dragover', drag);
+      board.removeEventListener('keydown', key);
+    };
+  }, [board]);
+}
 type LinkDraft = { task: Task; repositoryId: string; url: string; status: string };
 const linkStatuses = [
   { value: 'draft', label: 'Draft' },
@@ -111,7 +180,9 @@ export function TasksPage({
     if (placed && boardOrder(loaded).join() === placed.join()) setPlaced(null);
   }, [loaded, placed]);
   const menuPanel = useRef<HTMLDivElement>(null),
-    menuTrigger = useRef<HTMLElement | null>(null);
+    menuTrigger = useRef<HTMLElement | null>(null),
+    [board, setBoard] = useState<HTMLDivElement | null>(null);
+  useBoardScroll(board);
   function closeMenu(restoreFocus = true) {
     setMenu(null);
     if (restoreFocus) menuTrigger.current?.focus({ preventScroll: true });
@@ -579,24 +650,38 @@ export function TasksPage({
       ) : (
         <div className="task-board-workspace">
           <motion.div
+            ref={setBoard}
+            layoutScroll
             className={`task-board ${dragging ? 'is-sorting' : ''}`}
             role="region"
             aria-label="Task board"
+            // The row scrolls with the arrow keys once the board itself has focus.
+            tabIndex={0}
           >
             {lanes.map(([lane, label]) => {
               const rows = visible.filter((task) => taskLane(task) === lane);
-              // An empty workspace keeps every stage open so the create action stays in view.
-              const isFolded = tasks.length > 0 && folded.includes(lane);
+              // A stage with nothing in it is a narrow rail with its count, so the stages that
+              // hold work get the width. An empty workspace keeps the backlog open to create in.
+              const isEmpty = !rows.length && (tasks.length > 0 || lane !== 'backlog');
+              const isFolded = !isEmpty && tasks.length > 0 && folded.includes(lane);
+              const isRail = isEmpty || isFolded;
               return (
-                <section
+                <motion.section
+                  layoutScroll
                   key={lane}
                   data-lane={lane}
                   data-populated={rows.length > 0}
                   aria-label={`${label} column`}
-                  className={`task-lane ${isFolded ? 'is-folded' : ''} ${target === lane && (isFolded || (dragged && taskLane(dragged) !== lane)) ? 'drop-target' : ''}`}
-                  {...dropZone(lane, lane, !isFolded)}
+                  className={`task-lane ${isFolded ? 'is-folded' : ''} ${isEmpty ? 'is-empty' : ''} ${target === lane && (isRail || (dragged && taskLane(dragged) !== lane)) ? 'drop-target' : ''}`}
+                  {...dropZone(lane, lane, !isRail)}
                 >
-                  {isFolded ? (
+                  {isEmpty ? (
+                    <div className="board-lane-strip" title={`${label}: no tasks`}>
+                      <span className={`lane-dot lane-dot-${lane}`} aria-hidden="true" />
+                      <span className="lane-count">0</span>
+                      <span className="board-lane-strip-label">{label}</span>
+                    </div>
+                  ) : isFolded ? (
                     <button
                       className="board-lane-strip"
                       aria-expanded={false}
@@ -637,18 +722,11 @@ export function TasksPage({
                           <Icon name="plus" size={16} /> Create task
                         </button>
                       )}
-                      {!rows.length && tasks.length > 0 && (
-                        <p className="board-lane-empty">No tasks</p>
-                      )}
                     </>
                   )}
-                </section>
+                </motion.section>
               );
             })}
-            {/* Zero-height spacers keep a wrapped last row at the same stage width as a full row. */}
-            {Array.from({ length: 8 }, (_, index) => (
-              <span key={index} className="task-lane-spacer" aria-hidden="true" />
-            ))}
           </motion.div>
         </div>
       )}

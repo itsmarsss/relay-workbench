@@ -2423,7 +2423,7 @@ body:has(dialog[open]) .main-shell > main {
 .task-lane.drop-target {
   background: var(--accent-soft);
   outline: 2px solid var(--focus);
-  outline-offset: 4px;
+  outline-offset: -2px;
 }
 .task-card.is-dragging {
   opacity: 0.45;
@@ -2487,10 +2487,6 @@ body:has(dialog[open]) .main-shell > main {
   border-color: var(--line);
   background: transparent;
   color: var(--muted);
-}
-/* Room to scroll the lowest cards clear of the dock while a card is held. */
-.task-board.is-sorting {
-  padding-bottom: 120px;
 }
 @media (max-width: 700px) {
   .stage-dock > p {
