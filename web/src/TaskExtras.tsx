@@ -8,9 +8,9 @@ import { Icon, Select, ProviderName } from './UI';
 import { ModelSelect, EffortSelect } from './WorkspacePages';
 import { AgentSettings, agentOptions } from './AgentSettings';
 import { Notice, useMutation, useSession, request } from './Session';
-import { asObject, asText, externalURL } from './task-data';
+import { asObject, asText, externalURL, pendingDirections } from './task-data';
 import type { Task } from './types';
-import { ago } from './presentation';
+import { ago, stageNames } from './presentation';
 export type FullTask = Task & Record<string, unknown>;
 export function TaskMenu({
   task,
@@ -376,6 +376,23 @@ export function ContinueWork({ task }: { task: FullTask }) {
       return run?.stage === 'followup' && ['queued', 'running'].includes(String(run.status));
     });
   const uploads = useImageUpload((text) => setMessage((value) => value + text));
+  // Direction already sent and still waiting, with when it reaches an agent.
+  const pending = active ? pendingDirections(task) : [];
+  const run = task.currentRun?.status === 'running' ? task.currentRun : null;
+  const runStage = run ? stageNames[run.stage || ''] || 'this stage' : '';
+  // Restarting the running stage hands it the queued direction now. Verification takes no
+  // direction, so there is nothing to gain by restarting it.
+  const canRestart =
+    task.status === 'running' &&
+    !!run &&
+    run.stage !== 'verify' &&
+    pending.some((item) => item.state === 'queued');
+  const [confirmRestart, setConfirmRestart] = useState(false);
+  async function restartWithDirection() {
+    setConfirmRestart(false);
+    await mutation.run(`/api/tasks/${task.id}/pause`, {});
+    await mutation.run(`/api/tasks/${task.id}/resume`, {});
+  }
   if (asObject(task.workspaceCleanup)?.status === 'removed')
     return (
       <section className="surface">
@@ -395,6 +412,52 @@ export function ContinueWork({ task }: { task: FullTask }) {
           <Icon name="chevron" size={14} />
         </button>
       </div>
+      {pending.length > 0 && (
+        <div className="direction-queue" aria-label="Direction waiting for an agent">
+          <ul>
+            {pending.map((item) => (
+              <li key={item.id} data-state={item.state}>
+                <p>{item.text}</p>
+                <small>
+                  {item.state === 'delivering'
+                    ? `With the running ${runStage} agent`
+                    : run
+                      ? `Queued · will be delivered when ${runStage} hands off`
+                      : 'Queued · will be delivered at the next agent turn'}
+                </small>
+              </li>
+            ))}
+          </ul>
+          {canRestart &&
+            (confirmRestart ? (
+              <div className="inline">
+                <span className="muted">
+                  Stops the running {runStage} agent; its unfinished turn is discarded.
+                </span>
+                <button type="button" onClick={() => setConfirmRestart(false)}>
+                  Keep it running
+                </button>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={mutation.busy}
+                  onClick={() => void restartWithDirection().catch(() => {})}
+                >
+                  {mutation.busy ? 'Restarting…' : 'Interrupt and restart'}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={mutation.busy}
+                onClick={() => setConfirmRestart(true)}
+              >
+                Interrupt and restart {runStage} with this direction
+              </button>
+            ))}
+          {!open && mutation.error && <Notice>{mutation.error}</Notice>}
+        </div>
+      )}
       {open && (
         <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }}>
           <form
@@ -462,7 +525,9 @@ export function ContinueWork({ task }: { task: FullTask }) {
             <div className="composer-footer">
               <small>
                 {active
-                  ? 'Delivered at the next agent turn.'
+                  ? run
+                    ? `The running ${runStage} agent won't see it; it is delivered when that stage hands off.`
+                    : 'Delivered at the next agent turn.'
                   : task.status === 'completed'
                     ? 'A working agent uses the retained workspace. Source changes return through checks and review.'
                     : 'Uses the approved approach, then verifies and reviews the changes.'}
