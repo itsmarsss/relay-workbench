@@ -52,11 +52,31 @@ func (r Runner) GitState(ctx context.Context, root string) (GitState, error) {
 	if !commitPattern.MatchString(head) {
 		return GitState{}, errors.New("invalid workspace HEAD")
 	}
-	status, err := r.git(ctx, info.Root, "status", "--porcelain", "--untracked-files=normal")
+	status, err := r.git(ctx, info.Root, "status", "--porcelain", "-z", "--untracked-files=all")
 	if err != nil {
 		return GitState{}, err
 	}
-	return GitState{Root: info.Root, Branch: strings.TrimSpace(branch), Head: head, Clean: strings.TrimSpace(status) == ""}, nil
+	return GitState{Root: info.Root, Branch: strings.TrimSpace(branch), Head: head, Clean: cleanStatus(status, ArtifactPatterns(info.Root))}, nil
+}
+
+// cleanStatus reads `git status --porcelain -z`: a checkout is clean when nothing but untracked
+// build and cache artefacts is listed. They are not part of any change, so nothing commits them.
+func cleanStatus(status string, artifacts []string) bool {
+	records := strings.Split(status, "\x00")
+	for i := 0; i < len(records); i++ {
+		record := records[i]
+		if record == "" {
+			continue
+		}
+		if len(record) < 4 {
+			return false
+		}
+		if record[:3] == "?? " && IsArtifact(artifacts, record[3:]) {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 // IsAncestor distinguishes a normal negative result from a Git failure.

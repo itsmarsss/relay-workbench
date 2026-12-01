@@ -620,12 +620,12 @@ func (c *Coordinator) publishOnce(ctx context.Context, id, repositoryID, attempt
 		if tool != nil {
 			toolName = "gh"
 		}
-		contextData, err := json.Marshal(map[string]any{"title": value["title"], "description": value["description"], "ticket": value["ticket"], "repository": current["repository"], "workspace": active.cwd, "branch": state.Branch, "remote": remote, "confirmed": plan.toMap(), "pullRequestTool": toolName, "baseCommit": active.baseCommit, "originalHead": state.Head, "acceptedContent": content, "approvals": value["approvals"], "attempts": value["attempts"], "previous": object(current["delivery"])["previous"]})
+		contextData, err := json.Marshal(map[string]any{"title": value["title"], "description": value["description"], "ticket": value["ticket"], "repository": current["repository"], "workspace": active.cwd, "branch": state.Branch, "remote": remote, "confirmed": plan.toMap(), "pullRequestTool": toolName, "baseCommit": active.baseCommit, "originalHead": state.Head, "acceptedContent": content, "approvals": value["approvals"], "attempts": value["attempts"], "previous": object(current["delivery"])["previous"], "artifactPatterns": workspace.ArtifactPatterns(active.root)})
 		if err != nil || len(contextData) > 7*1024*1024 {
 			return errors.New("publication context is too large")
 		}
 		prompt := "You are the publication agent. Read repository instructions and applicable skills. The person confirmed exactly what to publish; TASK CONTEXT.confirmed holds it. " +
-			"If the accepted changes are not committed yet, commit all of them as one commit whose message is exactly confirmed.commitMessage, byte for byte: add no trailers, sign-offs or attribution, and do not reword it. "
+			"If the accepted changes are not committed yet, commit all of them as one commit whose message is exactly confirmed.commitMessage, byte for byte: add no trailers, sign-offs or attribution, and do not reword it. " + artifactInstruction
 		if tool != nil {
 			prompt += "Do not push and do not create or edit a pull request: once you finish, Relay pushes HEAD to the confirmed branch and opens the pull request with the confirmed title, description, base and draft state itself. Return publication with state not_created, draft null and empty url, number and title. "
 		} else {
@@ -774,6 +774,9 @@ func (c *Coordinator) publishOnce(ctx context.Context, id, repositoryID, attempt
 			if err = confirmedCommit(ctx, inspector, active.root, state.Head, final.Head, plan, true); err != nil {
 				return err
 			}
+			if err = noCommittedArtifacts(ctx, inspector, active.root, state.Head, final.Head); err != nil {
+				return err
+			}
 		}
 		if err = revalidate(); err != nil {
 			return err
@@ -804,6 +807,8 @@ func (c *Coordinator) publishOnce(ctx context.Context, id, repositoryID, attempt
 			entry["workspaceHead"] = final.Head
 			entry["publication"] = observed
 			entry["remoteBranch"] = plan.Branch
+			// The pull request now has the accepted result; a later acceptance is a pushable update.
+			entry["pushedFingerprint"] = entry["acceptedFingerprint"]
 			// Watching starts with publication: cheap reads on a schedule, agents only for feedback.
 			monitor := object(entry["publicationMonitor"])
 			if monitor == nil {
@@ -822,6 +827,21 @@ func (c *Coordinator) publishOnce(ctx context.Context, id, repositoryID, attempt
 		}
 		return err
 	})
+}
+
+// artifactInstruction keeps build and cache files out of what an agent commits.
+const artifactInstruction = "Stage the accepted files explicitly (git add -u, then the new files by name), never git add -A or git add .: untracked files matching TASK CONTEXT.artifactPatterns are build and cache artefacts, not part of the change; leave them untracked and uncommitted. Files git already tracks are always part of the change. "
+
+// noCommittedArtifacts refuses commits that added untracked build and cache artefacts.
+func noCommittedArtifacts(ctx context.Context, git workspace.Runner, root, from, to string) error {
+	added, err := git.AddedArtifacts(ctx, root, from, to)
+	if err != nil {
+		return err
+	}
+	if len(added) > 0 {
+		return errors.New("the commit includes build or cache artefacts (" + strings.Join(limitList(added, 6), ", ") + "); nothing was pushed by Relay. Remove them from the commit, then try again")
+	}
+	return nil
 }
 
 func sameMessage(a, b string) bool {

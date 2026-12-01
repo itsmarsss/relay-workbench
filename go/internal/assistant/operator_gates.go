@@ -17,14 +17,15 @@ import (
 // for the tasks they left selected, and only while each task's gate is still what they saw.
 
 // gatedOperations maps run_task_action actions to the task operation they decide.
-var gatedOperations = map[string]string{"approve_plan": "approve", "accept": "accept", "publish": "publish", "resolve_blocker": "resolve", "delete": "delete"}
+var gatedOperations = map[string]string{"approve_plan": "approve", "accept": "accept", "publish": "publish", "push_update": "push-update", "resolve_blocker": "resolve", "delete": "delete"}
 
 var gatedReasons = map[string]string{
-	"approve": "Approves the option shown; implementation starts.",
-	"accept":  "Records final acceptance of the result shown. Nothing is published.",
-	"publish": "Pushes the branch and opens a draft pull request.",
-	"resolve": "Records the blocker decision shown.",
-	"delete":  "Deletes the task and its record.",
+	"approve":     "Approves the option shown; implementation starts.",
+	"accept":      "Records final acceptance of the result shown. Nothing is published.",
+	"publish":     "Pushes the branch and opens a draft pull request.",
+	"push-update": "Commits the accepted changes and pushes them to the open pull request's branch.",
+	"resolve":     "Records the blocker decision shown.",
+	"delete":      "Deletes the task and its record.",
 }
 
 type gatedItem struct {
@@ -81,7 +82,7 @@ func gatedBody(operation string, input map[string]any, batch bool) map[string]an
 		if note := text(input["note"]); note != "" {
 			body["note"] = note
 		}
-	case "publish":
+	case "publish", "push-update":
 		if id := text(input["repositoryId"]); id != "" && !batch {
 			body["repositoryId"] = id
 		}
@@ -229,6 +230,26 @@ func (s *Service) awaitPublication(ctx context.Context, taskID, repositoryID str
 	}
 }
 
+// awaitPushUpdate reports how pushing an accepted update ended, or that it is still running.
+func (s *Service) awaitPushUpdate(ctx context.Context, taskID, repositoryID string, limit time.Duration) map[string]any {
+	deadline := time.Now().Add(limit)
+	for {
+		if raw, err := s.Store.Get(taskID); err == nil {
+			var value map[string]any
+			if json.Unmarshal(raw, &value) == nil {
+				record := obj(entryFor(value, repositoryID)["pushUpdate"])
+				if status := text(record["status"]); status != "" && status != "queued" && status != "running" {
+					return map[string]any{"push": status, "summary": clip(record["summary"], 600), "commit": record["commit"]}
+				}
+			}
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return map[string]any{"push": "running", "note": "The push continues in the background; read the task later."}
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
 func stringOr(values ...any) string {
 	for _, value := range values {
 		if s := text(value); s != "" {
@@ -262,6 +283,11 @@ func (s *Service) runGated(ctx context.Context, chat Chat, input map[string]any)
 			row["done"] = true
 			if task := obj(result); task != nil {
 				row["status"], row["stage"] = task["status"], task["stage"]
+			}
+			if item.Operation == "push-update" {
+				for key, value := range s.awaitPushUpdate(ctx, item.TaskID, text(item.Body["repositoryId"]), publicationWait) {
+					row[key] = value
+				}
 			}
 			if item.Operation == "publish" {
 				for key, value := range s.awaitPublication(ctx, item.TaskID, text(item.Body["repositoryId"]), publicationWait) {

@@ -22,7 +22,7 @@ const instructions = "Relay is a local development orchestrator: each task moves
 	"These tools act as Relay's owner would in its web app, through the same API and checks. " +
 	"Start with board to see every task by column and what needs attention, then get_task for one task's state and pending decision. " +
 	"Task ids may be given as their first 8 characters. " +
-	"Approving a plan, resolving a blocker, accepting a result and publishing are the owner's decisions: only take them when the person you work for asked for that outcome. " +
+	"Approving a plan, resolving a blocker, accepting a result, publishing and pushing an accepted update are the owner's decisions: only take them when the person you work for asked for that outcome. " +
 	"Relay never merges or force-pushes, and neither can these tools."
 
 type rpcMessage struct {

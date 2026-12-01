@@ -86,6 +86,9 @@ func (c *Coordinator) control(ctx context.Context, id, operation string, body ma
 	if operation == "ready" {
 		return c.MarkReady(ctx, id, body)
 	}
+	if operation == "push-update" {
+		return c.PushUpdate(ctx, id, body)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
@@ -542,7 +545,8 @@ func pullRequestLink(body map[string]any) (map[string]any, error) {
 	if err != nil || snapshot.URL == "" {
 		return nil, errors.New("enter the pull request's http or https address")
 	}
-	return map[string]any{"url": snapshot.URL, "number": snapshot.Number, "state": snapshot.State, "draft": draft, "checkedAt": timestamp(time.Now())}, nil
+	now := timestamp(time.Now())
+	return map[string]any{"url": snapshot.URL, "number": snapshot.Number, "state": snapshot.State, "draft": draft, "checkedAt": now, "linkedAt": now}, nil
 }
 func (c *Coordinator) configureContinuation(value, body map[string]any) error {
 	provider := text(body["provider"])

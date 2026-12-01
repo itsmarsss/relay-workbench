@@ -73,6 +73,32 @@ func TestInboxListsEveryDecisionOnceInOrder(t *testing.T) {
 	}
 }
 
+func TestInboxOffersAnAcceptedUpdateForAnOpenPullRequest(t *testing.T) {
+	app, db := setup(t)
+	app.SetCoordinator(&fakeCoordinator{})
+	repo := map[string]any{"id": "repo", "name": "repo"}
+	approvals := []any{map[string]any{"type": "approach", "option": map[string]any{"id": "a"}}, map[string]any{"type": "final", "fingerprint": "fp2", "at": "2026-01-02T00:00:00Z"}}
+	reworked := map[string]any{"id": "77777777-7777-4777-8777-777777777777", "title": "Reworked", "status": "completed", "repository": repo, "chosenApproach": map[string]any{"id": "a"}, "approvals": approvals, "reviewedFingerprint": "fp2", "verifiedFingerprint": "fp2",
+		"acceptedFingerprint": "a2", "pushedFingerprint": "a1", "remoteBranch": "team/rework", "publication": map[string]any{"url": "https://example.test/pull/9", "state": "open"}}
+	pushed := map[string]any{"id": "88888888-8888-4888-8888-888888888888", "title": "Pushed", "status": "completed", "repository": repo, "chosenApproach": map[string]any{"id": "a"}, "approvals": approvals, "reviewedFingerprint": "fp2", "verifiedFingerprint": "fp2",
+		"acceptedFingerprint": "a2", "pushedFingerprint": "a2", "publication": map[string]any{"url": "https://example.test/pull/10", "state": "open"}}
+	for _, task := range []map[string]any{reworked, pushed} {
+		raw, _ := json.Marshal(task)
+		if err := db.Save(raw, json.RawMessage(`{"type":"test"}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := request(app, "GET", "/api/inbox", "127.0.0.1:4311", "", "")
+	var body struct{ Items []map[string]any }
+	if json.Unmarshal(w.Body.Bytes(), &body) != nil || len(body.Items) != 1 {
+		t.Fatalf("inbox: %s", w.Body.String())
+	}
+	item := body.Items[0]
+	if item["kind"] != "push-update" || item["taskId"] != reworked["id"] || item["branch"] != "team/rework" || item["pullRequest"] != "https://example.test/pull/9" || item["repositoryId"] != "repo" || item["at"] != "2026-01-02T00:00:00Z" {
+		t.Fatalf("push update card: %#v", item)
+	}
+}
+
 func TestInboxGroupedConfirmationIsTheCardForItsTasks(t *testing.T) {
 	app, db := setup(t)
 	app.SetCoordinator(&fakeCoordinator{})

@@ -103,6 +103,7 @@ func TestClassifierAsksBeforeOutwardSteps(t *testing.T) {
 		{"mcp__relay__get_task", map[string]any{}, verdictAllow},
 		{"mcp__relay__run_task_action", map[string]any{"action": "start"}, verdictAllow},
 		{"mcp__relay__run_task_action", map[string]any{"action": "update_branch"}, verdictConfirm},
+		{"mcp__relay__run_task_action", map[string]any{"action": "push_branch_update"}, verdictConfirm},
 		{"mcp__relay__run_task_action", map[string]any{"action": "push_update"}, verdictConfirm},
 		{"mcp__relay__run_task_action", map[string]any{"action": "discard_update"}, verdictConfirm},
 		{"mcp__github__get_pull_request", map[string]any{}, verdictAllow},

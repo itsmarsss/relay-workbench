@@ -102,8 +102,8 @@ func classifyRelay(name string, input map[string]any) verdict {
 	switch action {
 	case "update_branch":
 		return verdict{verdictConfirm, "relay update_branch", "Updates the task's branch with main and pushes a clean merge."}
-	case "push_update":
-		return verdict{verdictConfirm, "relay push_update", "Pushes the resolved branch update."}
+	case "push_branch_update":
+		return verdict{verdictConfirm, "relay push_branch_update", "Pushes the resolved branch update."}
 	case "discard_update":
 		return verdict{verdictConfirm, "relay discard_update", "Throws away the branch update in progress."}
 	}
