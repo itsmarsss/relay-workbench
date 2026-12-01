@@ -12,7 +12,8 @@ import { asObject } from './task-data';
 import type { Task } from './types';
 import { ago } from './presentation';
 import { useAnchoredPopover, revealOption } from './useAnchoredPopover';
-type Call = { id: string; name: string; status: string; input: unknown };
+import { AssistantTurn, type Decide } from './ChatTranscript';
+import { fileHref, type Approval, type Call, type Part } from './chat-transcript';
 type Message = {
   id: string;
   question: string;
@@ -25,6 +26,8 @@ type Message = {
   revisionOf?: string;
   mentions: string[];
   toolCalls: Call[];
+  parts?: Part[];
+  approvals?: Approval[];
 };
 type Proposal = {
   id: string;
@@ -43,15 +46,25 @@ type Chat = {
   taskId?: string;
   // operator: the working agent with shell, files, git and Relay task actions; otherwise Ask Relay.
   mode?: string;
+  // Confirmation rules the person allowed for the rest of this chat.
+  allowed?: string[];
   revision: number;
   updatedAt?: string;
   messages: Message[];
   proposals?: Proposal[];
 };
 type ChatMode = 'ask' | 'operator';
-// New conversations are Ask Relay. Working in a task's worktree happens in its terminal (Claude);
-// conversations created as operator chats earlier keep answering that way.
-const newMode: ChatMode = 'ask';
+// New conversations are operator chats (Relay as a working agent that asks before outward steps)
+// whenever Claude is enabled; Ask (read-only answers) stays one setting away.
+const modeKey = 'relay-chat-mode';
+function storedMode(): ChatMode | '' {
+  try {
+    const value = localStorage.getItem(modeKey);
+    return value === 'ask' || value === 'operator' ? value : '';
+  } catch {
+    return '';
+  }
+}
 function requestedChat() {
   try {
     return new URLSearchParams(location.hash.split('?')[1]).get('chat') || '';
@@ -95,11 +108,15 @@ export function ChatPanel({
     [deleting, setDeleting] = useState<Chat | null>(null),
     [provider, setProvider] = useState(''),
     [model, setModel] = useState(''),
-    [effort, setEffort] = useState('');
+    [effort, setEffort] = useState(''),
+    [preferredMode, setPreferredMode] = useState<ChatMode | ''>(storedMode),
+    [behind, setBehind] = useState(false);
   const chat = useResource<Chat>(selected ? `/api/chats/${selected}` : null),
     scroll = useRef<HTMLDivElement>(null),
     textarea = useRef<HTMLTextAreaElement>(null),
     mentionLayer = useRef<HTMLDivElement>(null),
+    content = useRef<HTMLDivElement>(null),
+    toggled = useRef(0),
     follow = useRef(true);
   const workspaceAgent = asObject(bootstrap?.config.workspaceAgent),
     selectedProvider = provider || String(workspaceAgent?.provider || 'claude'),
@@ -114,8 +131,12 @@ export function ChatPanel({
           asObject(asObject(bootstrap?.config.harnesses)?.[selectedProvider])?.model ||
           providerName(selectedProvider),
       );
+  const claudeEnabled = asObject(asObject(bootstrap?.config.harnesses)?.claude)?.enabled === true,
+    newMode: ChatMode = claudeEnabled && preferredMode !== 'ask' ? 'operator' : 'ask';
   const current = chat.data?.id === selected ? chat.data : null,
     running = current?.messages?.some((m) => m.status === 'running'),
+    queued = current?.messages?.filter((m) => m.status === 'queued') || [],
+    waiting = current?.messages?.some((m) => m.approvals?.some((a) => a.status === 'pending')),
     // The open conversation's mode; before one exists, the mode a new one will get.
     operator = current ? current.mode === 'operator' : newMode === 'operator',
     // The operator runs on Claude, whatever the chat agent setting says.
@@ -196,14 +217,69 @@ export function ChatPanel({
         document.getElementById(`${mentionID}-${activeMention}`),
       );
   }, [mentionID, activeMention, suggestions.length]);
+  // The view follows a streaming answer only while it is at the bottom; scrolling up stops
+  // following (a button jumps back), and opening a tool line never moves the view.
   useEffect(() => {
     if (follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
   }, [current]);
   useEffect(() => {
+    const el = content.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      // A tool line the person just opened grows in place; the view stays where they are.
+      if (follow.current && scroll.current && Date.now() - toggled.current > 400)
+        scroll.current.scrollTop = scroll.current.scrollHeight;
+    });
+    observer.observe(el);
+    // toggle does not bubble; a capturing listener still hears every tool line opening.
+    const opened = () => (toggled.current = Date.now());
+    const area = scroll.current;
+    area?.addEventListener('toggle', opened, true);
+    return () => {
+      observer.disconnect();
+      area?.removeEventListener('toggle', opened, true);
+    };
+  }, [selected]);
+  useEffect(() => {
     setDraft('');
     setEditing('');
     follow.current = true;
+    setBehind(false);
   }, [selected]);
+  function toLatest() {
+    follow.current = true;
+    setBehind(false);
+    scroll.current?.scrollTo({ top: scroll.current.scrollHeight, behavior: 'smooth' });
+  }
+  const taskData = useResource<Task & { repositories?: unknown[]; workspace?: string }>(
+    taskId ? `/api/tasks/${taskId}` : null,
+  );
+  const roots = (() => {
+    const value = asObject(taskData.data),
+      entries =
+        Array.isArray(value?.repositories) && value.repositories.length > 1
+          ? value.repositories
+          : [value];
+    return entries
+      .map((entry) => asObject(entry))
+      .flatMap((entry) => [String(entry?.workspace || ''), String(entry?.workspaceRoot || '')])
+      .filter(Boolean);
+  })();
+  const linkFile = taskId ? (path: string) => fileHref(taskId, path, roots) : undefined;
+  const decide: Decide = async (approval, decision, reason) => {
+    if (!current) return;
+    try {
+      await mutation.run(`/api/chats/${current.id}/permission`, {
+        approvalId: approval.id,
+        decision,
+        ...(reason ? { reason } : {}),
+      });
+      follow.current = true;
+      await chat.refresh();
+    } catch {
+      await chat.refresh();
+    }
+  };
   function choose(id: string) {
     setSelected(id);
     if (persistSelection) setChatURL(id);
@@ -225,7 +301,8 @@ export function ChatPanel({
   }
   async function send() {
     if (uploads.busy) return;
-    if (!draft.trim() || running || mutation.busy) return;
+    // While an answer runs, a new message queues and is sent when it ends.
+    if (!draft.trim() || mutation.busy || (running && editing)) return;
     let value = current;
     if (!value) value = await create();
     if (!value) return;
@@ -234,7 +311,7 @@ export function ChatPanel({
     ];
     try {
       await mutation.run(`/api/chats/${value.id}/send`, {
-        revision: value.revision,
+        revision: running ? 0 : value.revision,
         question: draft,
         mentions,
         ...(editing ? { revisionOf: editing } : {}),
@@ -248,6 +325,24 @@ export function ChatPanel({
       await chat.refresh();
       await list.refresh();
     } catch {}
+  }
+  // Stop ends the answer; messages queued behind it come back to the composer, unsent.
+  async function stop() {
+    if (!current) return;
+    const held = queued.map((m) => m.question);
+    try {
+      await mutation.run(`/api/chats/${current.id}/stop`, {});
+      if (held.length)
+        setDraft((value) => [...held, value].filter((text) => text.trim()).join('\n\n'));
+      await chat.refresh();
+    } catch {}
+  }
+  function unqueue(id: string) {
+    if (!current) return;
+    void mutation
+      .run(`/api/chats/${current.id}/unqueue`, { messageId: id })
+      .then(chat.refresh)
+      .catch(() => {});
   }
   function mention(task: Task) {
     const before = draft.slice(0, cursor);
@@ -381,7 +476,16 @@ export function ChatPanel({
             )}
           </div>
           <div className="inline">
-            {current?.mode === 'operator' && <span className="task-status">Operator</span>}
+            <span
+              className={`chat-mode ${operator ? 'operator' : 'ask'}`}
+              title={
+                operator
+                  ? 'Operator: works in your tools and asks before pushing, posting or deleting'
+                  : 'Ask: reads and answers; changes go through proposals'
+              }
+            >
+              {operator ? 'Operator' : 'Ask'}
+            </span>
             {compact && (
               <button
                 className="icon-button"
@@ -407,188 +511,188 @@ export function ChatPanel({
           ref={scroll}
           onScroll={() => {
             const el = scroll.current;
-            if (el) follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 90;
+            if (!el) return;
+            follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 90;
+            setBehind(!follow.current);
           }}
         >
-          {(!current || current.messages.length === 0) && (
-            <div className="chat-welcome">
-              <h2>
-                {operator
-                  ? taskId
-                    ? 'What should I do on this task?'
-                    : 'What should I get done?'
-                  : taskId
-                    ? 'Ask about this task'
-                    : 'What are we working on?'}
-              </h2>
-              {taskId && (
-                <p>
+          <div ref={content} className="chat-content">
+            {(!current || current.messages.length === 0) && (
+              <div className="chat-welcome">
+                <h2>
                   {operator
-                    ? 'The operator works directly in this task’s workspace while Relay holds its stages. It can update the branch, run checks and start work; you still approve plans and accept results.'
-                    : 'Inspect the task and its worktree without interrupting the pipeline.'}
-                </p>
-              )}
-              {!taskId && operator && (
-                <p>
-                  Your agent with its usual tools, plus Relay: it can fix things directly or start,
-                  retry and update tasks. It asks before posting to pull requests.
-                </p>
-              )}
-              {(!taskId || operator) && (
-                <div className="chat-starters">
-                  {(operator
                     ? taskId
-                      ? [
-                          'Update this branch with main',
-                          'Why is this task stuck?',
-                          'Fix the failing check',
-                        ]
+                      ? 'What should I do on this task?'
+                      : 'What should I get done?'
+                    : taskId
+                      ? 'Ask about this task'
+                      : 'What are we working on?'}
+                </h2>
+                {taskId && (
+                  <p>
+                    {operator
+                      ? 'Relay works directly in this task’s checkout with your tools: it can read the changes, run checks, fix things and get the branch ready. It shows you each push, pull request or post and waits for your OK; you still approve plans and accept results.'
+                      : 'Inspect the task and its worktree without interrupting the pipeline.'}
+                  </p>
+                )}
+                {!taskId && operator && (
+                  <p>
+                    Your agent with its usual tools, plus Relay: it can fix things directly or
+                    start, retry and update tasks. It stops and asks before anything leaves this
+                    machine.
+                  </p>
+                )}
+                {(!taskId || operator) && (
+                  <div className="chat-starters">
+                    {(operator
+                      ? taskId
+                        ? [
+                            'Is this ready to push?',
+                            'Why is this task stuck?',
+                            'Fix the failing check',
+                          ]
+                        : [
+                            'What needs my attention?',
+                            'Update branches that are behind main',
+                            'Retry tasks blocked by flaky checks',
+                          ]
                       : [
                           'What needs my attention?',
-                          'Update branches that are behind main',
-                          'Retry tasks blocked by flaky checks',
+                          'Check the active workflows',
+                          'Help me plan my next task',
                         ]
-                    : [
-                        'What needs my attention?',
-                        'Check the active workflows',
-                        'Help me plan my next task',
-                      ]
-                  ).map((text) => (
-                    <button
-                      key={text}
-                      onClick={() => {
-                        setDraft(text);
-                        textarea.current?.focus();
-                      }}
-                    >
-                      {text}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-          {current?.messages.map((message) => (
-            <article key={message.id} className="chat-exchange">
-              <div className="chat-user-message">
-                <div className="message-meta">
-                  <strong>You</strong>
-                  <span className="message-actions">
-                    <CopyButton text={message.question} />
-                    <button
-                      className="text-button"
-                      disabled={running}
-                      onClick={() => {
-                        setDraft(message.question);
-                        setEditing(message.id);
-                        textarea.current?.focus();
-                      }}
-                    >
-                      Edit
-                    </button>
-                  </span>
-                </div>
-                <Markdown text={message.question} breaks />
-                {message.revisionOf && <small className="muted">Revised question</small>}
-              </div>
-              <div className="chat-assistant-message">
-                <div className="message-meta">
-                  <span className="inline message-agent">
-                    <Icon name="relay" size={16} />
-                    <strong>Relay</strong>
-                    <small title={message.model || message.provider}>
-                      {message.model || message.provider}
-                    </small>
-                  </span>
-                  <CopyButton text={message.answer} />
-                </div>
-                {message.toolCalls.length > 0 && (
-                  <details className="chat-tool-calls">
-                    <summary>
-                      {message.toolCalls.filter((c) => c.status === 'complete').length}/
-                      {message.toolCalls.length} tools completed
-                    </summary>
-                    {message.toolCalls.map((call) => (
-                      <details key={call.id}>
-                        <summary>
-                          <span className={`tool-dot ${call.status}`} />
-                          {call.name.replace(/^mcp__relay__/, '').replaceAll('_', ' ')}
-                          <small>{call.status}</small>
-                        </summary>
-                        <pre>{JSON.stringify(call.input, null, 2)}</pre>
-                      </details>
+                    ).map((text) => (
+                      <button
+                        key={text}
+                        onClick={() => {
+                          setDraft(text);
+                          textarea.current?.focus();
+                        }}
+                      >
+                        {text}
+                      </button>
                     ))}
-                  </details>
-                )}
-                {message.answer ? (
-                  <Markdown text={message.answer} />
-                ) : message.status === 'running' ? (
-                  <div className="agent-working" role="status">
-                    <span />
-                    Working…
                   </div>
-                ) : null}
-                {message.error && <Notice>{message.error}</Notice>}
-                {message.status === 'interrupted' && (
-                  <p className="muted">Response stopped. Your question is saved.</p>
                 )}
               </div>
-            </article>
-          ))}
-          {current?.proposals?.map((p) => (
-            <article className="chat-proposal surface" key={p.id}>
-              <div className="section-heading">
-                <h3>
-                  {p.kind === 'configuration'
-                    ? 'Settings change'
-                    : p.kind === 'storage'
-                      ? 'Storage policy'
-                      : p.taskTitle || 'Task change'}
-                </h3>
-                <span className="task-status">{p.status}</span>
-              </div>
-              <Markdown text={p.reason} />
-              <details>
-                <summary>Review exact changes{p.operation ? ' · ' + p.operation : ''}</summary>
-                <ReviewChanges before={p.before} after={p.body} />
-              </details>
-              {p.error && <Notice>{p.error}</Notice>}
-              {p.status === 'pending' && (
-                <div className="record-actions">
-                  <button
-                    disabled={mutation.busy}
-                    onClick={() =>
-                      void mutation
-                        .run(`/api/chats/${selected}/proposal`, {
-                          proposalId: p.id,
-                          decision: 'reject',
-                        })
-                        .then(chat.refresh)
-                        .catch(() => {})
-                    }
-                  >
-                    Decline
-                  </button>
-                  <button
-                    className="primary"
-                    disabled={mutation.busy}
-                    onClick={() =>
-                      void mutation
-                        .run(`/api/chats/${selected}/proposal`, {
-                          proposalId: p.id,
-                          decision: 'approve',
-                        })
-                        .then(chat.refresh)
-                        .catch(() => {})
-                    }
-                  >
-                    Approve change
-                  </button>
+            )}
+            {current?.messages.map((message) => (
+              <article key={message.id} className="chat-exchange">
+                <div className="chat-user-message">
+                  <div className="message-meta">
+                    <strong>You</strong>
+                    <span className="message-actions">
+                      <CopyButton text={message.question} />
+                      {message.status === 'queued' && (
+                        <button
+                          className="text-button"
+                          aria-label="Remove queued message"
+                          onClick={() => unqueue(message.id)}
+                        >
+                          Remove
+                        </button>
+                      )}
+                      <button
+                        className="text-button"
+                        disabled={running}
+                        onClick={() => {
+                          setDraft(message.question);
+                          setEditing(message.id);
+                          textarea.current?.focus();
+                        }}
+                      >
+                        Edit
+                      </button>
+                    </span>
+                  </div>
+                  <Markdown text={message.question} breaks />
+                  {message.revisionOf && <small className="muted">Revised question</small>}
+                  {message.status === 'queued' && (
+                    <small className="queued-note">Queued · sends when Relay finishes</small>
+                  )}
                 </div>
-              )}
-            </article>
-          ))}
+                <div className="chat-assistant-message" hidden={message.status === 'queued'}>
+                  <div className="message-meta">
+                    <span className="inline message-agent">
+                      <Icon name="relay" size={16} />
+                      <strong>Relay</strong>
+                      <small title={message.model || message.provider}>
+                        {message.model || message.provider}
+                      </small>
+                    </span>
+                    <CopyButton text={message.answer} />
+                  </div>
+                  {message.status !== 'queued' && (
+                    <AssistantTurn message={message} onDecide={decide} fileHref={linkFile} />
+                  )}
+                  {message.error && <Notice>{message.error}</Notice>}
+                  {message.status === 'interrupted' && !message.error && (
+                    <p className="muted">Response stopped. Your question is saved.</p>
+                  )}
+                </div>
+              </article>
+            ))}
+            {current?.proposals?.map((p) => (
+              <article className="chat-proposal surface" key={p.id}>
+                <div className="section-heading">
+                  <h3>
+                    {p.kind === 'configuration'
+                      ? 'Settings change'
+                      : p.kind === 'storage'
+                        ? 'Storage policy'
+                        : p.taskTitle || 'Task change'}
+                  </h3>
+                  <span className="task-status">{p.status}</span>
+                </div>
+                <Markdown text={p.reason} />
+                <details>
+                  <summary>Review exact changes{p.operation ? ' · ' + p.operation : ''}</summary>
+                  <ReviewChanges before={p.before} after={p.body} />
+                </details>
+                {p.error && <Notice>{p.error}</Notice>}
+                {p.status === 'pending' && (
+                  <div className="record-actions">
+                    <button
+                      disabled={mutation.busy}
+                      onClick={() =>
+                        void mutation
+                          .run(`/api/chats/${selected}/proposal`, {
+                            proposalId: p.id,
+                            decision: 'reject',
+                          })
+                          .then(chat.refresh)
+                          .catch(() => {})
+                      }
+                    >
+                      Decline
+                    </button>
+                    <button
+                      className="primary"
+                      disabled={mutation.busy}
+                      onClick={() =>
+                        void mutation
+                          .run(`/api/chats/${selected}/proposal`, {
+                            proposalId: p.id,
+                            decision: 'approve',
+                          })
+                          .then(chat.refresh)
+                          .catch(() => {})
+                      }
+                    >
+                      Approve change
+                    </button>
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
         </div>
+        {behind && (
+          <button type="button" className="chat-latest" onClick={toLatest}>
+            <Icon name="arrow" size={14} />
+            {running ? 'Follow the answer' : 'Jump to latest'}
+          </button>
+        )}
         <form
           {...uploads.zone}
           className="chat-composer"
@@ -708,19 +812,26 @@ export function ChatPanel({
                 }
               }}
             />
+            {running && draft.trim() && !editing && (
+              <button
+                className="send-message queue-message"
+                aria-label="Queue message"
+                title="Send when Relay finishes"
+                disabled={mutation.busy || uploads.busy || !bootstrap}
+              >
+                <Icon name="send" size={18} />
+              </button>
+            )}
             {running ? (
               <button
                 type="button"
                 className="primary send-message stop-response"
                 aria-label="Stop response"
-                title="Stop response"
-                disabled={mutation.busy}
-                onClick={() =>
-                  void mutation
-                    .run(`/api/chats/${selected}/stop`, {})
-                    .then(chat.refresh)
-                    .catch(() => {})
+                title={
+                  queued.length ? 'Stop response; queued messages return here' : 'Stop response'
                 }
+                disabled={mutation.busy}
+                onClick={() => void stop()}
               >
                 <Icon name="stop" size={16} />
               </button>
@@ -737,11 +848,15 @@ export function ChatPanel({
           <div className="composer-meta">
             {uploads.control}
             <small className="composer-hint">
-              {operator
-                ? 'Operator · Runs on Claude with your tools · Enter to send'
-                : taskId
-                  ? 'Read only · Your pipeline keeps running'
-                  : 'Enter to send · Shift+Enter for a new line'}
+              {waiting
+                ? 'Relay is waiting for your confirmation above'
+                : running
+                  ? 'Enter queues your message · it sends when Relay finishes'
+                  : operator
+                    ? 'Asks before pushing, posting or deleting · Enter to send'
+                    : taskId
+                      ? 'Read only · Your pipeline keeps running'
+                      : 'Enter to send · Shift+Enter for a new line'}
             </small>
           </div>
         </form>
@@ -757,6 +872,34 @@ export function ChatPanel({
           footer={<button className="primary">Done</button>}
         >
           <p className="muted">Model and effort apply to the next message in this view.</p>
+          <label className="field">
+            New chats
+            <Select
+              label="Mode for new chats"
+              value={newMode}
+              options={[
+                {
+                  value: 'operator',
+                  label: 'Operator',
+                  detail: 'Works with your tools; asks before pushing, posting or deleting',
+                  disabled: !claudeEnabled,
+                },
+                { value: 'ask', label: 'Ask', detail: 'Reads and answers; changes need proposals' },
+              ]}
+              onChange={(value) => {
+                const mode = value === 'ask' ? 'ask' : 'operator';
+                setPreferredMode(mode);
+                try {
+                  localStorage.setItem(modeKey, mode);
+                } catch {}
+              }}
+            />
+          </label>
+          {current?.allowed?.length ? (
+            <p className="muted">
+              Allowed without asking in this chat: {current.allowed.join(', ')}
+            </p>
+          ) : null}
           <label className="field">
             Agent
             <Select
@@ -1023,7 +1166,6 @@ export function SideChat({ taskId }: { taskId: string }) {
                     <span>
                       <Icon name="relay" size={15} />
                       Ask Relay
-                      <small>Read only</small>
                     </span>
                     <button className="icon-button" aria-label="Close Ask Relay" onClick={toggle}>
                       <Icon name="close" size={16} />

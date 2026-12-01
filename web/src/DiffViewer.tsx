@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { splitDiff, type DiffLine } from './diff';
 import { Modal } from './Modal';
 import { Markdown } from './Markdown';
@@ -131,6 +131,29 @@ export function DiffViewer({
   const fold = (file: ViewFile, value: boolean) =>
     setFolded((state) => (isFolded(file) === value ? state : { ...state, [file.key]: value }));
   const anchorId = (file: ViewFile) => `diff-${taskId}-${files.indexOf(file)}`;
+  // A link to one file (#task/ID/diff?file=path, from a chat) opens and shows that file.
+  const fileKeys = files.map((file) => file.key).join('\n');
+  useEffect(() => {
+    function reveal() {
+      let wanted = '';
+      try {
+        wanted = new URLSearchParams(location.hash.split('?')[1]).get('file') || '';
+      } catch {}
+      if (!wanted) return;
+      const file =
+        files.find((item) => item.path === wanted) ||
+        files.find((item) => item.path.endsWith('/' + wanted) || wanted.endsWith('/' + item.path));
+      if (!file) return;
+      setFolded((state) => ({ ...state, [file.key]: false }));
+      requestAnimationFrame(() =>
+        document.getElementById(anchorId(file))?.scrollIntoView({ block: 'start' }),
+      );
+    }
+    reveal();
+    window.addEventListener('hashchange', reveal);
+    return () => window.removeEventListener('hashchange', reveal);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fileKeys]);
   const task = current.data,
     comments = Array.isArray(task?.reviewComments)
       ? task.reviewComments.map(asObject).filter(Boolean)

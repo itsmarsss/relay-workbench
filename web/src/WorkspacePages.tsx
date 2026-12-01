@@ -317,6 +317,32 @@ export function SettingsPage({
                 </label>
               ),
             )}
+            <label className="field">
+              Also ask before
+              <textarea
+                rows={4}
+                spellCheck={false}
+                placeholder={'deploytool ship\nmcp__chat__send_*\n!dangerous-tool wipe'}
+                value={(Array.isArray(asObject(config.workspaceAgent)?.confirmCommands)
+                  ? (asObject(config.workspaceAgent)!.confirmCommands as unknown[])
+                  : []
+                )
+                  .map(String)
+                  .join('\n')}
+                onChange={(e) =>
+                  update('workspaceAgent', {
+                    ...asObject(config.workspaceAgent),
+                    confirmCommands: e.target.value.split('\n').slice(0, 100),
+                  })
+                }
+              />
+              <small className="form-note">
+                Operator chats always ask before git push, opening, editing or commenting on pull
+                requests, gh api writes, other HTTP writes, deleting and discarding work; merges and
+                force pushes never run. Add one command prefix or MCP tool pattern per line; start a
+                line with ! to block it outright.
+              </small>
+            </label>
           </section>
           <section className="surface">
             <div className="section-heading">

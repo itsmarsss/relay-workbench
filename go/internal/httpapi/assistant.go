@@ -37,7 +37,7 @@ func (s *Server) assistantRoute(w http.ResponseWriter, r *http.Request) bool {
 		respond(w, 400, map[string]string{"error": "Invalid conversation route"})
 		return true
 	}
-	if (operation != "" && (r.Method != "POST" || operation != "send" && operation != "stop" && operation != "proposal")) || (operation == "" && r.Method != "GET" && r.Method != "POST" && r.Method != "PATCH" && r.Method != "DELETE") {
+	if (operation != "" && (r.Method != "POST" || operation != "send" && operation != "stop" && operation != "proposal" && operation != "permission" && operation != "unqueue")) || (operation == "" && r.Method != "GET" && r.Method != "POST" && r.Method != "PATCH" && r.Method != "DELETE") {
 		respond(w, 405, map[string]string{"error": "Unsupported conversation method"})
 		return true
 	}

@@ -43,6 +43,20 @@ try {
     `#!/usr/bin/env node
 let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
  if(process.argv.includes('--input-format')){console.log(JSON.stringify({type:'control_response',response:{request_id:'models',subtype:'success',response:{models:[{value:'fixture-model',displayName:'Fixture model'}]}}}));return}
+ if(input.includes('PUSH-TEST')){
+  // An operator turn that pushes: ask Relay's PreToolUse hook (from --settings) first, as Claude does.
+  const settings=JSON.parse(process.argv[process.argv.indexOf('--settings')+1]);
+  const hook=settings.hooks.PreToolUse[0].hooks[0].command;
+  const call={type:'tool_use',id:'push-'+Date.now(),name:'Bash',input:{command:'git push origin feature'}};
+  console.log(JSON.stringify({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'Pushing the branch.'}}}));
+  console.log(JSON.stringify({type:'assistant',message:{content:[call]}}));
+  const {spawnSync}=require('node:child_process');
+  const out=spawnSync('/bin/sh',['-c',hook],{input:JSON.stringify({hook_event_name:'PreToolUse',tool_name:'Bash',tool_input:call.input,tool_use_id:call.id,cwd:process.cwd()}),encoding:'utf8'}).stdout.trim();
+  const denied=out?JSON.parse(out).hookSpecificOutput.permissionDecisionReason:'';
+  console.log(JSON.stringify({type:'user',message:{content:[{type:'tool_result',tool_use_id:call.id,content:denied||'pushed',is_error:!!denied}]}}));
+  console.log(JSON.stringify({type:'result',is_error:false,result:denied?'Push denied: '+denied:'Push allowed.'}));
+  return;
+ }
  console.log(JSON.stringify({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'Streaming answer'}}}));
  setTimeout(()=>console.log(JSON.stringify({type:'assistant',message:{content:[{type:'tool_use',id:'tool',name:'mcp__relay__list_tasks',input:{}}]}})),100);
  setTimeout(()=>console.log(JSON.stringify({type:'result',is_error:false,result:'**Finished answer** with a [task link](#tasks).'})),300);
@@ -622,9 +636,42 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   );
   await capture(page, 'relay-mobile');
   await page.screenshot({ path: join(directory, 'mobile.png') });
+  // Inline confirmation: an operator push waits for the person, in the conversation.
+  await page.setViewportSize({ width: 1440, height: 950 });
+  await page.goto(origin + '/#relay');
+  await page.getByRole('button', { name: 'New chat', exact: true }).click();
+  // New chats are operator chats.
+  await page.getByRole('heading', { name: 'New operator chat', exact: true }).waitFor();
+  await page.locator('.chat-header .chat-mode.operator').waitFor();
+  const operatorInput = page.getByRole('textbox', { name: 'Message Relay', exact: true });
+  await operatorInput.fill('PUSH-TEST once');
+  await operatorInput.press('Enter');
+  const card = page.getByRole('group', { name: 'Confirm: git push', exact: true });
+  await card.waitFor();
+  await card.getByText('git push origin feature', { exact: true }).waitFor();
+  await page.getByText('Relay is waiting for your confirmation above').waitFor();
+  await capture(page, 'operator-confirm');
+  await card.getByRole('button', { name: 'Deny', exact: true }).click();
+  await card.getByRole('textbox').fill('Run the checks first');
+  await card.getByRole('button', { name: 'Deny with reason', exact: true }).click();
+  await page.getByText(/Push denied: .*Run the checks first/).waitFor();
+  await page.getByText('Denied: Run the checks first', { exact: true }).waitFor();
+  await operatorInput.fill('PUSH-TEST again');
+  await operatorInput.press('Enter');
+  await card.waitFor();
+  await card.getByRole('button', { name: 'Allow for this chat', exact: true }).click();
+  await page.getByText('Push allowed.', { exact: true }).waitFor();
+  // The same step now runs without asking for the rest of this chat.
+  await operatorInput.fill('PUSH-TEST third');
+  await operatorInput.press('Enter');
+  await until(
+    async () => (await page.getByText('Push allowed.', { exact: true }).count()) === 2,
+    'remembered rule',
+  );
+  assert.equal(await card.count(), 0, 'An allowed rule does not ask again in the same chat');
   assert.equal(errors.length, 0, errors.join('\n'));
   console.log(
-    'Workspace browser checks passed: persistent streaming chats, mentions, edit, task filters, sidebar resizing, board overrides, context deletion, modal controls, side chat, resizing, saved URL state and repeat settings saves.',
+    'Workspace browser checks passed: persistent streaming chats, mentions, edit, task filters, sidebar resizing, board overrides, context deletion, modal controls, side chat, resizing, saved URL state, repeat settings saves and inline operator confirmations.',
   );
 } catch (error) {
   console.error('Workspace fixture output:', output);
