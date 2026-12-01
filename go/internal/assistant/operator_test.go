@@ -162,7 +162,9 @@ func TestTaskOperatorHoldsTheWorkspaceForItsTurn(t *testing.T) {
 	if strings.TrimSpace(string(cwd)) != resolved {
 		t.Fatalf("task operator ran in %s, not the task workspace", cwd)
 	}
-	if a.reserved != 1 || a.released != 1 {
-		t.Fatalf("workspace lease not held for the turn: %d/%d", a.reserved, a.released)
+	// The checkout is reserved only by a step that could change it (checkout_test.go); this turn
+	// ran none, so it held nothing.
+	if a.reserved != 0 || a.released != 0 {
+		t.Fatalf("a turn that changed nothing reserved the checkout: %d/%d", a.reserved, a.released)
 	}
 }

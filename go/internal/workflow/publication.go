@@ -211,7 +211,9 @@ func (c *Coordinator) runPublication(ctx context.Context, id, repositoryID, atte
 	}()
 	var roots []string
 	var err error
-	repoLease, roots, err = c.reserveRepositories(ctx, id)
+	// Publication works in the task's own checkout and pushes its own branch, which no other
+	// checkout can have checked out: the checkout lease serialises it.
+	repoLease, roots, err = c.reserveCheckouts(ctx, id, "publication", true)
 	if err == nil {
 		err = c.acquire(ctx, limit)
 		admitted = err == nil

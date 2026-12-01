@@ -275,7 +275,7 @@ func TestOperatorReservationWaitsForNothingWithoutAWorkspace(t *testing.T) {
 }
 
 // An operator chat turn holds only its task's checkout: the task's own jobs wait for it, while
-// another task in the same repository still gets the repository's writer lease.
+// another task in the same repository still gets its own checkout.
 func TestOperatorTurnHoldsOnlyItsTaskCheckout(t *testing.T) {
 	c, db, id, _ := coordinatorFixture(t, "cat >/dev/null\nprintf '%s\\n' '"+stageFinal()+"'")
 	if _, err := c.Start(id); err != nil {
@@ -296,20 +296,23 @@ func TestOperatorTurnHoldsOnlyItsTaskCheckout(t *testing.T) {
 		t.Fatalf("operator could not hold its task: %v", err)
 	}
 	quick, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	lease, _, err := c.reserveRepositories(quick, other)
+	lease, _, err := c.reserveCheckouts(quick, other, "a stage", true)
 	cancel()
 	if err != nil {
 		t.Fatalf("an operator turn blocked another task in the repository: %v", err)
 	}
 	lease.Release()
 	short, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
-	if _, _, err = c.reserveRepositories(short, id); err == nil {
+	if _, _, err = c.reserveCheckouts(short, id, "a stage", true); err == nil {
 		t.Fatal("the task's own job ran under its operator turn")
 	}
 	cancel()
+	if _, _, err = c.reserveCheckouts(context.Background(), id, "acceptance", false); err == nil || !strings.Contains(err.Error(), "the operator chat on this task") {
+		t.Fatalf("a refused reservation did not say what holds the checkout: %v", err)
+	}
 	waited := make(chan error, 1)
 	go func() {
-		lease, _, err := c.reserveRepositories(context.Background(), id)
+		lease, _, err := c.reserveCheckouts(context.Background(), id, "a stage", true)
 		if err == nil {
 			lease.Release()
 		}

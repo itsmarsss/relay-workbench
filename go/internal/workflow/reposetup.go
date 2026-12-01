@@ -222,7 +222,12 @@ func (c *Coordinator) scratch(ctx context.Context, root string) (string, func(),
 	git := func(args ...string) (process.Result, error) {
 		return process.Run(ctx, process.Options{WorkerExecutable: c.worker, WorkerArgs: c.args, Command: "git", Args: append([]string{"-C", root}, args...), Directory: root, Environment: c.env, Timeout: 10 * time.Minute, MaxOutputBytes: 1024 * 1024})
 	}
-	result, err := git("worktree", "add", "--quiet", "--detach", dir, "HEAD")
+	var result process.Result
+	err = c.withSourceLock(ctx, root, "adding a scratch worktree", func(context.Context) error {
+		var addErr error
+		result, addErr = git("worktree", "add", "--quiet", "--detach", dir, "HEAD")
+		return addErr
+	})
 	if err == nil && result.ExitCode != 0 {
 		err = errors.New("could not make a throwaway copy: " + strings.TrimSpace(result.Stderr))
 	}
@@ -238,7 +243,10 @@ func (c *Coordinator) scratch(ctx context.Context, root string) (string, func(),
 func removeScratch(c *Coordinator, root, dir, parent string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	_, _ = process.Run(ctx, process.Options{WorkerExecutable: c.worker, WorkerArgs: c.args, Command: "git", Args: []string{"-C", root, "worktree", "remove", "--force", dir}, Directory: root, Environment: c.env, Timeout: 2 * time.Minute, MaxOutputBytes: 1024 * 1024})
+	_ = c.withSourceLock(ctx, root, "removing a scratch worktree", func(ctx context.Context) error {
+		_, err := process.Run(ctx, process.Options{WorkerExecutable: c.worker, WorkerArgs: c.args, Command: "git", Args: []string{"-C", root, "worktree", "remove", "--force", dir}, Directory: root, Environment: c.env, Timeout: 2 * time.Minute, MaxOutputBytes: 1024 * 1024})
+		return err
+	})
 	_ = os.RemoveAll(parent)
 }
 

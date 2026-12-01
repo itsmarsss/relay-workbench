@@ -32,7 +32,7 @@ A task's board override only changes its displayed column. It never grants imple
 
 Editing prepared task requirements revokes the selected approach and Auto delegation and returns the task to planning. Repository scope stays fixed after any workspace preparation; use a continuation for another scope. Long activity histories use bounded windows: loading earlier events pauses live appends until **Jump to latest**.
 
-One Go writer at a time reserves a shared Git repository across linked worktrees and Go processes.
+Each task checkout has one writer at a time (a stage, publication, a terminal, an operator turn that edits), across Go processes too; tasks in separate worktrees of one repository run in parallel up to the concurrency setting. State the worktrees share (adding or removing a worktree, checkpoint refs, fetch, push) changes only under a short, queued repository lock. Accepting, approving, pausing and resolving a blocker never wait on another task. A queued task reports what it waits for (an agent slot, its checkout, the repository lock) in `waitingFor`, and `/api/health` reports agents holding a slot as `running` and waiting jobs as `queued`.
 
 ## Storage
 

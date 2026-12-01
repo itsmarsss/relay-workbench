@@ -37,20 +37,30 @@ var errTaskNoLongerActive = errors.New("task no longer active")
 
 // Coordinator supervises workflow and publication jobs in isolated workspaces.
 type Coordinator struct {
-	store    *store.Store
-	worker   string
-	args     []string
-	env      map[string]string
-	area     *workspace.WorktreeArea
-	registry *workspace.Registry
-	repos    *workspace.Registry
-	checks   chan struct{}
-	stages   *StageRunner
-	mu       sync.Mutex
-	jobs     map[string]*coordinatorJob
-	// operators counts the operator chat turns holding each task's checkout (ReserveWorkspace);
-	// the task's own jobs wait for them, other tasks do not.
-	operators   map[string]int
+	store  *store.Store
+	worker string
+	args   []string
+	env    map[string]string
+	area   *workspace.WorktreeArea
+	// registry holds a task's checkouts for one operation (a stage, setup, a checkpoint) in
+	// this process; checkouts holds them for a whole job, a terminal or an operator turn, across
+	// processes too; repos is the short repository lock on shared Git state (see locks.go).
+	registry  *workspace.Registry
+	checkouts *workspace.Registry
+	repos     *workspace.Registry
+	checks    chan struct{}
+	stages    *StageRunner
+	mu        sync.Mutex
+	jobs      map[string]*coordinatorJob
+	// waits says what each queued job is waiting for; checkoutUse what each task holds its
+	// checkout lease for; gitOps what each repository lock holder is doing; gitQueue and slotQueue
+	// keep waiters for the repository lock and for work slots in order.
+	waits       map[string]waitNote
+	checkoutUse map[string]string
+	gitOps      map[string]string
+	gitQueue    []*gitTicket
+	slotQueue   []uint64
+	slotSeq     uint64
 	scans       chan struct{}
 	active      int
 	watching    int
@@ -71,7 +81,7 @@ func NewCoordinator(db *store.Store, worker string, args []string, env map[strin
 		return nil, err
 	}
 	registry := workspace.NewRegistry()
-	c := &Coordinator{store: db, worker: worker, args: append([]string(nil), args...), env: map[string]string{}, area: area, registry: registry, repos: workspace.NewWriterRegistry(), checks: make(chan struct{}, 1), jobs: map[string]*coordinatorJob{}, scans: make(chan struct{}, 4), changed: make(chan struct{})}
+	c := &Coordinator{store: db, worker: worker, args: append([]string(nil), args...), env: map[string]string{}, area: area, registry: registry, checkouts: workspace.NewRegistry(), repos: workspace.NewWriterRegistry(), checks: make(chan struct{}, 1), jobs: map[string]*coordinatorJob{}, scans: make(chan struct{}, 4), changed: make(chan struct{})}
 	for key, value := range env {
 		c.env[key] = value
 	}
@@ -556,6 +566,16 @@ func (c *Coordinator) waitAtGate(ctx context.Context, id, expected string) error
 	if json.Unmarshal(raw, &value) != nil || text(value["status"]) != expected {
 		return busyError{"this task is " + text(value["status"]) + " now, not " + expected + "; refresh and try again"}
 	}
+	switch job.kind {
+	case "agent-terminal":
+		// The terminal is the job: waiting would only time out. Say what to do instead.
+		return busyError{"close the agent terminal on this task (or switch it to take control) before deciding; Relay runs nothing on the task while it is open"}
+	case "setup-terminal", "manual":
+		return busyLocked(job)
+	case "monitor":
+		// A pull request check is only an observation; it yields to the person.
+		c.yieldMonitor(id)
+	}
 	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	select {
@@ -565,7 +585,13 @@ func (c *Coordinator) waitAtGate(ctx context.Context, id, expected string) error
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return errors.New("the previous stage is still finishing; retry the decision")
+		c.mu.Lock()
+		err := error(busyError{"the previous stage is still finishing; retry the decision"})
+		if current := c.jobs[id]; current == job && job.kind != "" {
+			err = busyLocked(job)
+		}
+		c.mu.Unlock()
+		return err
 	}
 }
 
@@ -669,19 +695,15 @@ func (c *Coordinator) Accept(ctx context.Context, id, revision string) (map[stri
 		return nil, errors.New("workflow is busy or Relay is shutting down")
 	}
 	jobCtx, cancel := context.WithCancel(ctx)
-	job := &coordinatorJob{cancel: cancel, done: make(chan struct{})}
+	job := &coordinatorJob{cancel: cancel, done: make(chan struct{}), kind: "accept"}
 	c.jobs[id] = job
 	c.mu.Unlock()
-	var repoLease *workspace.Lease
-	admitted := false
+	var checkoutLease *workspace.Lease
 	defer func() {
 		cancel()
 		c.mu.Lock()
-		if repoLease != nil {
-			repoLease.Release()
-		}
-		if admitted {
-			c.active--
+		if checkoutLease != nil {
+			checkoutLease.Release()
 		}
 		delete(c.jobs, id)
 		c.notifyLocked()
@@ -718,23 +740,13 @@ func (c *Coordinator) Accept(ctx context.Context, id, revision string) (map[stri
 	for _, entry := range entries {
 		roots = append(roots, entry.root)
 	}
-	config, err := (task.ConfigurationService{Store: c.store}).Read()
+	// Acceptance only inspects this task's own checkout: it takes no work slot and no repository
+	// lock, so it never waits on another task. A checkout someone else holds is refused at once.
+	var checkoutRoots []string
+	checkoutLease, checkoutRoots, err = c.reserveCheckouts(jobCtx, id, "acceptance", false)
 	if err != nil {
 		return nil, err
 	}
-	limit, _ := config.Value["concurrency"].(float64)
-	if limit < 1 || limit > 8 || limit != float64(int(limit)) {
-		return nil, errors.New("invalid concurrency setting")
-	}
-	var repoRoots []string
-	repoLease, repoRoots, err = c.reserveRepositories(jobCtx, id)
-	if err != nil {
-		return nil, err
-	}
-	if err = c.acquire(jobCtx, int(limit)); err != nil {
-		return nil, err
-	}
-	admitted = true
 	lease, err := c.registry.Acquire(id, roots)
 	if err != nil {
 		return nil, err
@@ -742,7 +754,7 @@ func (c *Coordinator) Accept(ctx context.Context, id, revision string) (map[stri
 	defer lease.Release()
 	inspector := workspace.Runner{WorkerExecutable: c.worker, WorkerArgs: c.args, Environment: c.env}
 	var accepted json.RawMessage
-	err = repoLease.Protect(id, repoRoots, func(revalidate func() error) error {
+	err = checkoutLease.Protect(id, checkoutRoots, func(revalidate func() error) error {
 		var acceptErr error
 		accepted, acceptErr = (Service{Store: c.store}).AcceptVerifiedExpected(jobCtx, id, Authorization{Human: true}, lease, inspector, revalidate, revision)
 		return acceptErr
@@ -1096,19 +1108,53 @@ func (c *Coordinator) ImportIssue(ctx context.Context, repositoryID, revision, t
 }
 
 func (c *Coordinator) acquire(ctx context.Context, limit int) error {
+	return c.acquireFor(ctx, "", limit)
+}
+
+// acquireFor waits for one of the limit work slots, in the order callers asked, and says on task id
+// (when given) that it is waiting.
+func (c *Coordinator) acquireFor(ctx context.Context, id string, limit int) error {
+	c.mu.Lock()
+	c.slotSeq++
+	ticket := c.slotSeq
+	c.slotQueue = append(c.slotQueue, ticket)
+	c.mu.Unlock()
+	waited := false
+	defer func() {
+		c.mu.Lock()
+		for i, queued := range c.slotQueue {
+			if queued == ticket {
+				c.slotQueue = append(c.slotQueue[:i:i], c.slotQueue[i+1:]...)
+				break
+			}
+		}
+		c.notifyLocked()
+		c.mu.Unlock()
+		if waited {
+			c.setWait(id, "")
+		}
+	}()
 	for {
 		c.mu.Lock()
 		if c.closed {
 			c.mu.Unlock()
 			return errors.New("Relay is shutting down")
 		}
-		if c.active < limit {
+		if c.active < limit && len(c.slotQueue) > 0 && c.slotQueue[0] == ticket {
 			c.active++
 			c.mu.Unlock()
 			return nil
 		}
+		reason := fmt.Sprintf("Waiting for an agent slot: %d of %d in use", c.active, limit)
+		if c.active < limit {
+			reason = "Waiting for an agent slot: earlier tasks go first"
+		}
 		changed := c.changed
 		c.mu.Unlock()
+		if id != "" {
+			c.setWait(id, reason)
+			waited = true
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -1140,47 +1186,6 @@ func (c *Coordinator) acquireWatch(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-changed:
-		}
-	}
-}
-
-func (c *Coordinator) reserveRepositories(ctx context.Context, id string) (*workspace.Lease, []string, error) {
-	select {
-	case c.scans <- struct{}{}:
-	case <-ctx.Done():
-		return nil, nil, ctx.Err()
-	}
-	roots, err := c.repositoryRoots(ctx, id)
-	<-c.scans
-	if err != nil {
-		return nil, nil, err
-	}
-	for {
-		c.mu.Lock()
-		if c.closed {
-			c.mu.Unlock()
-			return nil, nil, errors.New("Relay is shutting down")
-		}
-		var lease *workspace.Lease
-		err := workspace.ErrWorkspaceBusy
-		if c.operators[id] == 0 {
-			lease, err = c.repos.Acquire(id, roots)
-		}
-		if err == nil {
-			c.mu.Unlock()
-			return lease, roots, nil
-		}
-		if !errors.Is(err, workspace.ErrWorkspaceBusy) {
-			c.mu.Unlock()
-			return nil, nil, err
-		}
-		changed := c.changed
-		c.mu.Unlock()
-		select {
-		case <-ctx.Done():
-			return nil, nil, ctx.Err()
-		case <-changed:
-		case <-time.After(500 * time.Millisecond):
 		}
 	}
 }
@@ -1224,26 +1229,38 @@ func (c *Coordinator) run(ctx context.Context, id string, limit int, timeout tim
 		c.mu.Unlock()
 		go c.autoPublish(id)
 	}()
-	repoLease, repoRoots, err := c.reserveRepositories(ctx, id)
+	// A new task's checkout is made first (under the short repository lock); then the task holds
+	// its own checkout for the whole job and waits for a work slot. Other tasks in the repository
+	// are not held up by any of it.
+	created := map[string]bool{}
+	guard, err := c.storageGuard()
+	if err == nil {
+		err = c.prepareWorkspaces(ctx, id, guard, true, created)
+	}
+	if err != nil {
+		c.finishError(id, err)
+		return
+	}
+	checkoutLease, checkoutRoots, err := c.reserveCheckouts(ctx, id, "a stage", true)
 	if err != nil {
 		c.finishError(id, err)
 		return
 	}
 	defer func() {
 		c.mu.Lock()
-		repoLease.Release()
+		checkoutLease.Release()
 		c.notifyLocked()
 		c.mu.Unlock()
 	}()
-	if err = c.acquire(ctx, limit); err != nil {
+	if err = c.acquireFor(ctx, id, limit); err != nil {
 		c.finishError(id, err)
 		return
 	}
 	admitted = true
-	err = repoLease.Protect(id, repoRoots, func(revalidate func() error) error {
+	err = checkoutLease.Protect(id, checkoutRoots, func(revalidate func() error) error {
 		guard, err := c.storageGuard()
 		if err == nil {
-			err = c.prepare(ctx, id, guard, timeout)
+			err = c.prepareAfter(ctx, id, guard, timeout, created)
 		}
 		for err == nil {
 			raw, readErr := c.store.Get(id)
@@ -1286,7 +1303,10 @@ func (c *Coordinator) run(ctx context.Context, id string, limit int, timeout tim
 			inspector := workspace.Runner{WorkerExecutable: c.worker, WorkerArgs: c.args, Environment: c.env}
 			err = c.stages.Run(ctx, id, StageOptions{Terminals: c.terminals, Config: configs[provider], Harnesses: configs, EnabledProviders: enabled, Admission: guard, Inspector: inspector, WorkerExecutable: c.worker, WorkerArgs: c.args, Environment: c.env, Timeout: timeout, CheckGate: c.checks, MaxRepairRounds: repairLimit, MaxRecoveryAttempts: recoveryLimit})
 			if err == nil {
-				err = c.captureCheckpoint(ctx, id, revalidate)
+				// Checkpoint refs live in the shared repository.
+				err = c.withGitLock(ctx, id, "saving a checkpoint", func(lockCtx context.Context, _ func() error) error {
+					return c.captureCheckpoint(lockCtx, id, revalidate)
+				})
 			}
 		}
 		if err != nil {
@@ -1373,6 +1393,23 @@ func (c *Coordinator) Close() {
 // prepare and setup preserve partial workspaces. Attaching to a source checkout
 // requires an explicitly configured profile and an initially clean branch.
 func (c *Coordinator) prepare(ctx context.Context, id string, guard storage.Guard, timeout time.Duration) error {
+	return c.prepareAfter(ctx, id, guard, timeout, nil)
+}
+
+// prepareAfter is prepare for a job that made the checkouts in created itself just before
+// (prepareWorkspaces with createOnly): those are new, so they are not checked as retained work.
+func (c *Coordinator) prepareAfter(ctx context.Context, id string, guard storage.Guard, timeout time.Duration, created map[string]bool) error {
+	if err := c.prepareWorkspaces(ctx, id, guard, false, created); err != nil {
+		return err
+	}
+	runner := workspace.Runner{WorkerExecutable: c.worker, WorkerArgs: c.args, Environment: c.env}
+	return c.setup(ctx, id, guard, timeout, runner)
+}
+
+// prepareWorkspaces makes each missing checkout, under the repository lock, recording the
+// repositories it made in created (when given). Unless createOnly, it also checks the retained
+// ones, except those just made.
+func (c *Coordinator) prepareWorkspaces(ctx context.Context, id string, guard storage.Guard, createOnly bool, created map[string]bool) error {
 	raw, err := c.store.Get(id)
 	if err != nil {
 		return err
@@ -1394,6 +1431,9 @@ func (c *Coordinator) prepare(ctx context.Context, id string, guard storage.Guar
 		repositoryID := text(profile["id"])
 		if object(entry["workspaceCleanup"])["status"] == "removed" {
 			return errors.New("workspace was cleaned up; continue from a saved checkpoint in a new workspace")
+		}
+		if text(entry["workspaceRoot"]) != "" && (createOnly || created[repositoryID]) {
+			continue
 		}
 		if text(entry["workspaceRoot"]) != "" {
 			if entry["workspaceDraft"] != nil || entry["setupCompleted"] != true && !setupRetryable(entry) && object(value["checkpointRestore"])["status"] != "complete" {
@@ -1473,18 +1513,27 @@ func (c *Coordinator) prepare(ctx context.Context, id string, guard storage.Guar
 		}
 		base := workspace.Profile{Path: text(profile["path"]), Cwd: text(profile["cwd"])}
 		var draft workspace.WorktreeDraft
-		if text(profile["strategy"]) == "managed" {
-			command := object(profile["workspaceCommand"])
-			args, valid := stringsFromArray(command["args"])
-			if !valid {
-				return errors.New("invalid workspace manager arguments")
-			}
-			draft, err = runner.CreateManaged(ctx, c.area, workspace.ManagedProfile{Profile: base, PathTemplate: text(profile["workspacePath"]), Command: text(command["command"]), Args: args}, id, repositoryID, key, baseCommit, guard, checkpoint)
-		} else if text(profile["strategy"]) == "attach" {
-			draft, err = runner.Attach(ctx, base, id, repositoryID, guard, checkpoint)
-		} else {
-			draft, err = runner.CreateWorktree(ctx, c.area, base, id, repositoryID, baseCommit, guard, checkpoint)
+		operation := map[string]string{"managed": "creating a workspace", "attach": "attaching a checkout"}[text(profile["strategy"])]
+		if operation == "" {
+			operation = "adding a worktree"
 		}
+		// Adding a worktree changes the repository's worktree list and creates its branch.
+		err = c.withGitLock(ctx, id, operation, func(ctx context.Context, _ func() error) error {
+			var err error
+			if text(profile["strategy"]) == "managed" {
+				command := object(profile["workspaceCommand"])
+				args, valid := stringsFromArray(command["args"])
+				if !valid {
+					return errors.New("invalid workspace manager arguments")
+				}
+				draft, err = runner.CreateManaged(ctx, c.area, workspace.ManagedProfile{Profile: base, PathTemplate: text(profile["workspacePath"]), Command: text(command["command"]), Args: args}, id, repositoryID, key, baseCommit, guard, checkpoint)
+			} else if text(profile["strategy"]) == "attach" {
+				draft, err = runner.Attach(ctx, base, id, repositoryID, guard, checkpoint)
+			} else {
+				draft, err = runner.CreateWorktree(ctx, c.area, base, id, repositoryID, baseCommit, guard, checkpoint)
+			}
+			return err
+		})
 		if err != nil {
 			return err
 		}
@@ -1500,8 +1549,11 @@ func (c *Coordinator) prepare(ctx context.Context, id string, guard storage.Guar
 		if err != nil {
 			return err
 		}
+		if created != nil {
+			created[repositoryID] = true
+		}
 	}
-	return c.setup(ctx, id, guard, timeout, runner)
+	return nil
 }
 
 func updateWorkspace(task map[string]any, repositoryID string, apply func(map[string]any)) error {

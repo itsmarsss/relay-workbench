@@ -132,7 +132,7 @@ func (c *Coordinator) runFollowup(ctx context.Context, id, attemptID, provider s
 			}
 		}
 	}()
-	repoLease, repoRoots, err := c.reserveRepositories(ctx, id)
+	repoLease, repoRoots, err := c.reserveCheckouts(ctx, id, "a follow-up", true)
 	if err == nil {
 		defer func() { repoLease.Release(); c.mu.Lock(); c.notifyLocked(); c.mu.Unlock() }()
 		settings, e := (task.ConfigurationService{Store: c.store}).Read()

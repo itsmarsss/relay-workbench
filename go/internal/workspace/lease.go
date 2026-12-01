@@ -2,8 +2,10 @@ package workspace
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -13,9 +15,26 @@ import (
 var ErrWorkspaceBusy = errors.New("workspace is already reserved")
 var ErrInvalidLease = errors.New("workspace lease is no longer valid")
 
+// HeldError is a reservation someone else holds: Owner is the task holding it (when known) and PID
+// the process, which is not this one when the lock was found on disk.
+type HeldError struct {
+	Owner string
+	PID   int
+}
+
+func (e *HeldError) Error() string {
+	if e.PID != 0 && e.PID != os.Getpid() {
+		return fmt.Sprintf("workspace is already reserved by another Relay process (pid %d)", e.PID)
+	}
+	return ErrWorkspaceBusy.Error()
+}
+func (e *HeldError) Is(target error) bool { return target == ErrWorkspaceBusy }
+
 type Registry struct {
-	mu      sync.Mutex
-	owners  map[string]string
+	mu     sync.Mutex
+	owners map[string]string
+	// holders names the owner of each token, so a refused caller can say who holds the root.
+	holders map[string]string
 	durable bool
 }
 type Lease struct {
@@ -30,9 +49,29 @@ type Lease struct {
 
 func NewRegistry() *Registry { return &Registry{owners: map[string]string{}} }
 
-// NewWriterRegistry also holds OS locks on the shared Git directories. All
-// linked worktrees of a repository therefore share a writer across processes.
+// NewWriterRegistry also holds an OS lock file inside each reserved root, so the reservation holds
+// across processes too. Relay reserves shared Git directories this way, for the short operations
+// that change state every linked worktree shares.
 func NewWriterRegistry() *Registry { return &Registry{owners: map[string]string{}, durable: true} }
+
+// CheckoutLockFile is where the cross-process lock for one checkout lives: in its repository's
+// shared Git directory, outside the checkout (a file there would show up as a change) and outside
+// the worktree's own Git directory (removing the worktree removes that).
+func CheckoutLockFile(commonDir, root string) (string, error) {
+	if !filepath.IsAbs(commonDir) || !filepath.IsAbs(root) {
+		return "", errors.New("lock paths must be absolute")
+	}
+	resolved, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", err
+	}
+	common, err := filepath.EvalSymlinks(commonDir)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(resolved))
+	return filepath.Join(common, "relay-checkouts", hex.EncodeToString(sum[:16])+".lock"), nil
+}
 func normalizeRoots(paths []string) ([]string, error) {
 	if len(paths) == 0 {
 		return nil, errors.New("workspace roots are required")
@@ -110,6 +149,25 @@ func overlaps(a, b string) (bool, error) {
 // Acquire reserves all roots atomically. Existing leases always win, even if
 // the requested owner is the same task; a caller must reuse its existing lease.
 func (r *Registry) Acquire(owner string, paths []string) (*Lease, error) {
+	return r.acquire(owner, paths, nil)
+}
+
+// AcquireLocked reserves roots in this process and also takes the OS lock files given, for roots
+// whose lock cannot live inside them (a checkout). Each file is locked exclusively and
+// non-blockingly; one another process holds is reported as a HeldError.
+func (r *Registry) AcquireLocked(owner string, paths, lockFiles []string) (*Lease, error) {
+	if len(lockFiles) == 0 {
+		return nil, errors.New("lock files are required")
+	}
+	for _, file := range lockFiles {
+		if !filepath.IsAbs(file) {
+			return nil, errors.New("lock files must be absolute")
+		}
+	}
+	return r.acquire(owner, paths, lockFiles)
+}
+
+func (r *Registry) acquire(owner string, paths, lockFiles []string) (*Lease, error) {
 	if r == nil || owner == "" {
 		return nil, errors.New("workspace owner is required")
 	}
@@ -134,7 +192,7 @@ func (r *Registry) Acquire(owner string, paths []string) (*Lease, error) {
 				return nil, err
 			}
 			if overlap {
-				return nil, ErrWorkspaceBusy
+				return nil, &HeldError{Owner: r.holders[r.owners[held]], PID: os.Getpid()}
 			}
 		}
 	}
@@ -147,9 +205,15 @@ func (r *Registry) Acquire(owner string, paths []string) (*Lease, error) {
 		identities[i] = info
 	}
 	locks := []*os.File{}
-	if r.durable {
+	files := lockFiles
+	if files == nil && r.durable {
 		for _, root := range roots {
-			lock, err := lockWriter(root, owner)
+			files = append(files, filepath.Join(root, "relay-writer.lock"))
+		}
+	}
+	if len(files) > 0 {
+		for _, file := range files {
+			lock, err := lockWriter(file, owner)
 			if err != nil {
 				for _, file := range locks {
 					file.Close()
@@ -162,6 +226,10 @@ func (r *Registry) Acquire(owner string, paths []string) (*Lease, error) {
 	for _, root := range roots {
 		r.owners[root] = token
 	}
+	if r.holders == nil {
+		r.holders = map[string]string{}
+	}
+	r.holders[token] = owner
 	return &Lease{registry: r, token: token, owner: owner, roots: roots, identities: identities, locks: locks}, nil
 }
 
@@ -222,6 +290,32 @@ func (l *Lease) Protect(owner string, paths []string, fn func(revalidate func() 
 	return fn(verify)
 }
 
+// Check reports whether the lease still holds its reservations and lock files, without
+// re-resolving its roots (one may have been removed on purpose, as cleanup does).
+func (l *Lease) Check() error {
+	if l == nil {
+		return ErrInvalidLease
+	}
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	if l.released {
+		return ErrInvalidLease
+	}
+	l.registry.mu.Lock()
+	defer l.registry.mu.Unlock()
+	for _, root := range l.roots {
+		if l.registry.owners[root] != l.token {
+			return ErrInvalidLease
+		}
+	}
+	for _, file := range l.locks {
+		if err := verifyWriter(file); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // WithHeld holds a validated lease for an operation that does not commit a decision.
 func (l *Lease) WithHeld(owner string, paths []string, fn func() error) error {
 	if fn == nil {
@@ -244,6 +338,7 @@ func (l *Lease) Release() {
 			delete(l.registry.owners, root)
 		}
 	}
+	delete(l.registry.holders, l.token)
 	l.registry.mu.Unlock()
 	for _, file := range l.locks {
 		file.Close()

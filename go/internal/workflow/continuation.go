@@ -203,12 +203,6 @@ func (c *Coordinator) restoreCheckpoint(ctx context.Context, id string, saved Ch
 			return nil
 		}, map[string]any{"type": "blocked", "source": "relay", "summary": "Checkpoint restore needs inspection: " + failure.Error()})
 	}
-	lease, roots, err := c.reserveRepositories(ctx, id)
-	if err != nil {
-		fail(err)
-		return
-	}
-	defer func() { lease.Release(); c.mu.Lock(); c.notifyLocked(); c.mu.Unlock() }()
 	config, err := (task.ConfigurationService{Store: c.store}).Read()
 	if err != nil {
 		fail(err)
@@ -224,7 +218,9 @@ func (c *Coordinator) restoreCheckpoint(ctx context.Context, id string, saved Ch
 		return
 	}
 	admitted = true
-	err = lease.Protect(id, roots, func(revalidate func() error) error {
+	// The continuation's checkouts are new and only this job knows them; making them changes the
+	// repository's worktree list and branches, so it runs under the short repository lock.
+	err = c.withGitLock(ctx, id, "restoring a checkpoint", func(ctx context.Context, revalidate func() error) error {
 		guard, err := c.storageGuard()
 		if err != nil {
 			return err

@@ -207,8 +207,9 @@ flowchart LR
 | `web/`    | The React and TypeScript frontend, served from `web/dist`                      |
 
 The Go service has no third-party Go dependencies. Each task gets its own branch and worktree,
-and only one writer at a time holds a shared repository, so two agents never edit the same
-checkout. More on storage, export and import is in [go/README.md](go/README.md).
+and each checkout has one writer at a time, so two agents never edit the same checkout; tasks in
+separate worktrees of one repository run side by side, and changes to state the worktrees share
+(adding a worktree, refs, fetch, push) take a short repository lock. More on storage, export and import is in [go/README.md](go/README.md).
 
 ## Trust model
 
@@ -217,7 +218,7 @@ filesystem and network access. **Relay is not a sandbox.**
 
 What it does enforce:
 
-- **Isolation.** Every task works in its own worktree, with one writer per repository.
+- **Isolation.** Every task works in its own worktree, with one writer per worktree.
 - **Gates.** Implementation needs your approved approach; publication needs your acceptance.
 - **Evidence.** Verification has to run real checks, and a failed or missing check blocks progress.
 - **Integrity.** Workspace fingerprints catch any change made after verification or review.
