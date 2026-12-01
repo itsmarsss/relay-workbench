@@ -106,6 +106,20 @@ async function audit(name, accessibility = true) {
   });
   for (const [key, value] of Object.entries(geometry))
     if (value) failures.push({ name, issue: key });
+  if (geometry.mainOverflow || geometry.pageOverflow) {
+    // Name what sticks out, so a failure says where to look.
+    const wide = await page.evaluate(() => {
+      const limit = document.querySelector('main').getBoundingClientRect().right + 1;
+      return [...document.querySelectorAll('main *')]
+        .filter((el) => el.getBoundingClientRect().right > limit && el.offsetParent !== null)
+        .slice(0, 5)
+        .map((el) => {
+          const r = el.getBoundingClientRect();
+          return `${el.tagName.toLowerCase()}.${[...el.classList].join('.')} right=${Math.round(r.right)} width=${Math.round(r.width)}`;
+        });
+    });
+    failures.push({ name, issue: 'overflowing elements', nodes: wide });
+  }
   if (accessibility) {
     await page.evaluate(axe.source);
     const violations = await page.evaluate(async () => {
