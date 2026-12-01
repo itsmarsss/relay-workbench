@@ -208,7 +208,40 @@ func BlockerDecision(task, handoff map[string]any) map[string]any {
 	if id == nil {
 		id = fmt.Sprintf("%s:%d", text(task["stage"]), number(task["round"]))
 	}
-	return map[string]any{"id": id, "stage": task["stage"], "summary": handoff["summary"], "explanation": emptyIfNil(handoff["details"], ""), "evidence": emptyIfNil(handoff["evidence"], []any{}), "required": emptyIfNil(handoff["risks"], []any{}), "options": emptyIfNil(handoff["options"], []any{}), "debugAttempts": len(debug), "resolved": false}
+	decision := map[string]any{"id": id, "stage": task["stage"], "summary": handoff["summary"], "explanation": emptyIfNil(handoff["details"], ""), "evidence": emptyIfNil(handoff["evidence"], []any{}), "required": emptyIfNil(handoff["risks"], []any{}), "options": emptyIfNil(handoff["options"], []any{}), "debugAttempts": len(debug), "resolved": false}
+	// When the stage's own agent reported the blocker again after a debugger looked at it, the
+	// person reads the debugger's diagnosis first; the agent's line follows as what it reported.
+	if latest := last(attempts); text(latest["role"]) != "debug" {
+		if diagnosis := episodeDiagnosis(attempts, text(task["stage"])); diagnosis != nil && text(diagnosis["summary"]) != "" && text(diagnosis["summary"]) != text(handoff["summary"]) {
+			decision["summary"], decision["reported"] = diagnosis["summary"], handoff["summary"]
+			if details := text(diagnosis["details"]); details != "" {
+				decision["explanation"] = details
+				if reported := text(handoff["details"]); reported != "" {
+					decision["explanation"] = details + "\n\n**Reported by the " + text(latest["stage"]) + " agent:** " + reported
+				}
+			}
+			decision["diagnosisAttemptId"] = diagnosis["attemptId"]
+		}
+	}
+	return decision
+}
+
+// episodeDiagnosis is the latest debugger handoff for the current run of a stage: debugger
+// attempts since the task last worked in another stage.
+func episodeDiagnosis(attempts []any, stage string) map[string]any {
+	for i := len(attempts) - 1; i >= 0; i-- {
+		attempt := object(attempts[i])
+		if text(attempt["stage"]) != stage {
+			return nil
+		}
+		if text(attempt["role"]) != "debug" {
+			continue
+		}
+		if handoff := object(attempt["handoff"]); handoff != nil {
+			return map[string]any{"summary": handoff["summary"], "details": handoff["details"], "attemptId": attempt["id"]}
+		}
+	}
+	return nil
 }
 
 // RepositoryRef preserves the distinction between absent and explicit null
