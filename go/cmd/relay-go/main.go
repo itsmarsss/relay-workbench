@@ -170,8 +170,10 @@ func run(args []string) (result error) {
 		err = <-done
 	}
 	select {
-	case <-signals:
+	case received := <-signals:
+		log.Printf("Received %s, shutting down", signalName(received))
 		stop()
+		log.Printf("Shutdown complete")
 	case <-restart:
 		log.Printf("Restarting into an update")
 		restartRequested = true
@@ -182,6 +184,17 @@ func run(args []string) (result error) {
 		return err
 	}
 	return nil
+}
+
+// signalName names a shutdown signal the way an operator sends it (SIGTERM, SIGINT).
+func signalName(received os.Signal) string {
+	switch received {
+	case os.Interrupt:
+		return "SIGINT"
+	case syscall.SIGTERM:
+		return "SIGTERM"
+	}
+	return received.String()
 }
 
 // restartRequested is set when an update is installed: once everything has shut down cleanly,
