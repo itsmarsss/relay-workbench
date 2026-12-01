@@ -28,9 +28,15 @@ func ProbeWithTimeout(ctx context.Context, path string, timeout time.Duration, p
 	if err := ctx.Err(); err != nil {
 		return Space{}, err
 	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	// Wait for a slot within the same deadline rather than failing at once: a burst of
+	// callers (Overview, Storage, admission) would otherwise read "could not read free space".
 	select {
 	case probeSlots <- struct{}{}:
-	default:
+	case <-ctx.Done():
+		return Space{}, ctx.Err()
+	case <-timer.C:
 		return Space{}, ErrProbeBusy
 	}
 	result := make(chan probeResult, 1)
@@ -44,8 +50,6 @@ func ProbeWithTimeout(ctx context.Context, path string, timeout time.Duration, p
 		space, err := probe(path)
 		result <- probeResult{space, err}
 	}()
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
 	select {
 	case r := <-result:
 		return r.space, r.err
