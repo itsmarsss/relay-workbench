@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 )
 
 var ErrReadOnlyChanged = errors.New("read-only stage modified a workspace")
@@ -49,6 +50,20 @@ func validSnapshot(snapshot FingerprintSnapshot, entries []Workspace) bool {
 		}
 	}
 	return true
+}
+
+// readOnlyChanged names the first paths a read-only stage changed, so a person can see whether
+// it was the work or a stray file (an unignored cache, a log) that stopped it.
+func readOnlyChanged(before, after FingerprintSnapshot) error {
+	names, more := ChangedPaths(before, after, 8)
+	if len(names) == 0 {
+		return ErrReadOnlyChanged
+	}
+	list := strings.Join(names, ", ")
+	if more > 0 {
+		list += fmt.Sprintf(" and %d more", more)
+	}
+	return fmt.Errorf("%w: changed %s. If these are build or cache files, add them to the repository's build and cache patterns", ErrReadOnlyChanged, list)
 }
 
 // GuardedRun verifies before and after an operation under the same lease. It
@@ -119,7 +134,7 @@ func GuardedRunExpected(ctx context.Context, lease *Lease, owner string, entries
 			return errors.Join(runErr, err)
 		}
 		if mode == ReadOnly && before.Combined != after.Combined {
-			return errors.Join(runErr, ErrReadOnlyChanged)
+			return errors.Join(runErr, readOnlyChanged(before, after))
 		}
 		if mode == WriteOne {
 			for _, entry := range entries {
