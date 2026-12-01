@@ -714,9 +714,120 @@ console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_messag
   );
   assert.equal(automated.approvals.length, 2);
   assert.ok(automated.approvals.every((a) => a.automation?.authorizationId));
+
+  // Publishing shows exactly what will be pushed and opened, and publishes that. The repository's
+  // pull request command is a stand-in GitHub CLI; the remote is a local bare repository.
+  const remote = join(temporary, 'remote.git'),
+    ghState = join(temporary, 'gh-state'),
+    fakeGh = join(temporary, 'gh');
+  await mkdir(ghState);
+  run('git', ['init', '-q', '--bare', remote], temporary);
+  run('git', ['remote', 'add', 'origin', remote], repo);
+  run('git', ['push', '-q', 'origin', 'HEAD:refs/heads/main'], repo);
+  await writeFile(
+    fakeGh,
+    `#!/usr/bin/env node
+const fs = require('node:fs'), path = require('node:path');
+const dir = ${JSON.stringify(ghState)}, args = process.argv.slice(2);
+fs.appendFileSync(path.join(dir, 'log'), JSON.stringify(args) + '\\n');
+const flag = (name) => args[args.indexOf(name) + 1];
+const state = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'pr.json'), 'utf8')); } catch { return null; } };
+const save = (value) => fs.writeFileSync(path.join(dir, 'pr.json'), JSON.stringify(value));
+const url = 'https://github.com/fixture/repo/pull/3';
+if (args[0] === 'pr' && args[1] === 'list') { console.log('[]'); process.exit(0); }
+if (args[0] === 'pr' && args[1] === 'create') {
+  save({ title: flag('--title'), head: flag('--head'), base: flag('--base'), draft: args.includes('--draft'), body: fs.readFileSync(0, 'utf8') });
+  console.log(url); process.exit(0);
+}
+if (args[0] === 'pr' && args[1] === 'ready') { save({ ...state(), draft: false }); process.exit(0); }
+if (args[0] === 'pr' && args[1] === 'view') {
+  const pr = state();
+  console.log(JSON.stringify({ number: 3, url, title: pr.title, state: 'OPEN', isDraft: pr.draft, reviewDecision: 'REVIEW_REQUIRED', statusCheckRollup: [{ __typename: 'CheckRun', name: 'ci', status: 'COMPLETED', conclusion: 'SUCCESS' }], headRefName: pr.head, headRefOid: '', baseRefName: pr.base, reviews: [] }));
+  process.exit(0);
+}
+console.error('unsupported ' + args.join(' ')); process.exit(1);
+`,
+    { mode: 0o700 },
+  );
+  const current = await (await fetch(`${base}/api/bootstrap`)).json();
+  current.config.repositories[0].prCommand = { command: fakeGh, args: [] };
+  response = await fetch(`${base}/api/config`, {
+    method: 'PUT',
+    headers: { ...headers, 'If-Match': current.configRevision },
+    body: JSON.stringify(current.config),
+  });
+  assert.equal(response.status, 200, await response.text());
+  // The publication agent only commits, with the confirmed message; Relay pushes and opens.
+  await writeFile(
+    agent,
+    `#!/usr/bin/env node
+const fs = require('node:fs'), { spawnSync } = require('node:child_process');
+const prompt = fs.readFileSync(0, 'utf8');
+const context = JSON.parse(prompt.slice(prompt.indexOf('TASK CONTEXT:\\n') + 14).split('\\n')[0]);
+spawnSync('git', ['add', '-A']);
+spawnSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-q', '-m', context.confirmed.commitMessage]);
+const handoff = { ...${JSON.stringify(handoff)}, summary: 'Committed', evidence: ['git commit'], options: [], preparation: null, publication: { url: '', number: '', title: '', state: 'not_created', draft: null, checks: 'unknown', review: 'unknown' } };
+console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify(handoff) } }));
+`,
+    { mode: 0o700 },
+  );
+  const publishing = await (await fetch(`${base}/api/tasks/${automatic.id}`)).json();
+  assert.ok(!publishing.publication, 'nothing was published before the person confirmed it');
+  {
+    await page.goto(`${base}/#task/${automatic.id}/overview`);
+    response = await fetch(`${base}/api/tasks/${automatic.id}/publish`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ taskRevision: publishing.taskRevision, repositoryId: 'fixture' }),
+    });
+    assert.equal(response.status, 400, 'publishing needs a confirmed plan');
+    await page.getByRole('button', { name: 'Review and publish…' }).first().click();
+    const sheet = page.getByRole('dialog', { name: 'Publish pull request' });
+    const branchField = sheet.getByLabel('Branch', { exact: true });
+    await branchField.waitFor();
+    assert.match(
+      await branchField.inputValue(),
+      new RegExp(`^relay/automatic-fixture-${automatic.id.slice(0, 8)}$`),
+    );
+    assert.equal(
+      await sheet.getByLabel('Pull request title', { exact: true }).inputValue(),
+      'Automatic fixture',
+    );
+    assert.equal(await sheet.getByLabel('Base branch', { exact: true }).inputValue(), 'main');
+    await sheet.getByText(/\d+ files? · \+\d+ −\d+, committed as one commit/).waitFor();
+    await branchField.fill('fixture/confirmed-branch');
+    await sheet.getByLabel('Pull request title', { exact: true }).fill('Confirmed title');
+    await sheet.getByLabel('Description', { exact: true }).fill('Confirmed description');
+    await sheet.getByLabel('Commit message', { exact: true }).fill('fix: confirmed commit');
+    await sheet.getByRole('button', { name: 'Push and open draft PR' }).click();
+    const published = await until(async () => {
+      const t = await (await fetch(`${base}/api/tasks/${automatic.id}`)).json();
+      return t.publication?.url ? t : null;
+    }, 'confirmed publication');
+    const created = JSON.parse(await readFile(join(ghState, 'pr.json'), 'utf8'));
+    assert.deepEqual(created, {
+      title: 'Confirmed title',
+      head: 'fixture/confirmed-branch',
+      base: 'main',
+      draft: true,
+      body: 'Confirmed description',
+    });
+    const pushed = spawnSync(
+      'git',
+      ['-C', remote, 'log', '-1', '--format=%B', 'refs/heads/fixture/confirmed-branch'],
+      { encoding: 'utf8' },
+    );
+    assert.equal(pushed.stdout.trim(), 'fix: confirmed commit');
+    assert.equal(published.remoteBranch, 'fixture/confirmed-branch');
+    assert.equal(published.publicationMonitor.enabled, true, 'watching starts with publication');
+    await page.getByRole('button', { name: 'Mark ready for review' }).click();
+    await page.getByText('Marked ready for review').waitFor({ timeout: 30000 });
+    await page.getByText('Ready for review', { exact: true }).waitFor();
+    assert.equal(JSON.parse(await readFile(join(ghState, 'pr.json'), 'utf8')).draft, false);
+  }
   assert.deepEqual(errors, []);
   console.log(
-    'React/Go workflow: issue import, approval, verification, repair, debugger recovery, blocker decisions, review, diff, acceptance, pause and resume passed.',
+    'React/Go workflow: issue import, approval, verification, repair, debugger recovery, blocker decisions, review, diff, acceptance, pause and resume, confirmed publication and mark ready passed.',
   );
 } catch (error) {
   if (serverOutput) console.error(serverOutput);

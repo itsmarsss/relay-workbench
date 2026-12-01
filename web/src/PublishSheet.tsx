@@ -30,8 +30,12 @@ export function PublishPreviewSummary({
         <dd>{preview.repository.name}</dd>
         <dt>Pushes</dt>
         <dd>
+          {preview.uncommitted ? 'A new commit on ' : ''}
           <code>{preview.localBranch || 'task branch'}</code>
-          {preview.head && <span className="muted"> at {shortCommit(preview.head)}</span>} to{' '}
+          {!preview.uncommitted && preview.head && (
+            <span className="muted"> at {shortCommit(preview.head)}</span>
+          )}{' '}
+          to{' '}
           <code>
             {preview.remote || 'origin'}/{plan.branch || '…'}
           </code>
@@ -198,12 +202,14 @@ export function PublishSheet({
           <label className="field">
             Branch
             <input
+              aria-label="Branch"
+              aria-describedby="publish-branch-note"
               value={plan.branch}
               maxLength={200}
               spellCheck={false}
               onChange={(event) => set('branch', event.target.value)}
             />
-            <small className="form-note">
+            <small className="form-note" id="publish-branch-note">
               Drafted from the task title
               {preview.branchPrefix ? (
                 <>
@@ -230,6 +236,7 @@ export function PublishSheet({
           <label className="field">
             Base branch
             <input
+              aria-label="Base branch"
               value={plan.base}
               maxLength={200}
               spellCheck={false}
@@ -240,6 +247,7 @@ export function PublishSheet({
             <label className="field">
               Commit message
               <textarea
+                aria-label="Commit message"
                 rows={4}
                 value={plan.commitMessage}
                 maxLength={10000}
@@ -250,6 +258,7 @@ export function PublishSheet({
           <label className="field">
             Pull request title
             <input
+              aria-label="Pull request title"
               value={plan.title}
               maxLength={256}
               onChange={(event) => set('title', event.target.value)}
@@ -258,6 +267,7 @@ export function PublishSheet({
           <label className="field">
             Description
             <textarea
+              aria-label="Description"
               rows={10}
               value={plan.body}
               maxLength={60000}
