@@ -17,7 +17,16 @@ import { SideChat } from './Chat';
 import { useImageUpload } from './ImageUpload';
 import { AutoControl, ForkLinks } from './WorkflowHistory';
 import { useEffect, useState } from 'react';
-import { TaskMenu, ContinueWork, PublicationPanel, type FullTask } from './TaskExtras';
+import {
+  TaskMenu,
+  ContinueWork,
+  PublicationPanel,
+  CleanupDialog,
+  allMerged,
+  canCleanUp,
+  type FullTask,
+} from './TaskExtras';
+import { PublishSheet } from './PublishSheet';
 import { NotifyOffer } from './Notifications';
 import { motion } from 'motion/react';
 import { Markdown } from './Markdown';
@@ -200,7 +209,10 @@ export function TaskPage({
     [blockerOption, setBlockerOption] = useState(''),
     [blockerNote, setBlockerNote] = useState(''),
     // Direction typed beside Accept, sent back to the implementer; null while closed.
-    [changes, setChanges] = useState<string | null>(null);
+    [changes, setChanges] = useState<string | null>(null),
+    // The publish sheet and the cleanup dialog the banner opens.
+    [publishing, setPublishing] = useState(false),
+    [cleaning, setCleaning] = useState(false);
   const planRevision = task ? latestPlan(task)?.attemptId : undefined;
   // When the task is waiting on a decision, the keyboard starts on it (Enter or Space decides),
   // unless the person is already somewhere else on the page.
@@ -369,22 +381,11 @@ export function TaskPage({
       setBusy(false);
     }
   }
-  async function publish() {
+  // Publishing starts with the sheet that shows exactly what will be pushed and opened.
+  function publish() {
     if (!task || busy) return;
-    setBusy(true);
     setActionError('');
-    try {
-      const updated = await migrationMutation.run<Task>(`/api/tasks/${task.id}/publish`, {
-        taskRevision: task.taskRevision,
-        repositoryId: asObject(task.repository)?.id,
-      });
-      setTask((current) => (current ? { ...current, ...updated } : current));
-      window.dispatchEvent(new Event('relay-data-change'));
-    } catch (failure) {
-      setActionError(failure instanceof Error ? failure.message : 'Could not publish.');
-    } finally {
-      setBusy(false);
-    }
+    setPublishing(true);
   }
   // Sends direction back to an agent: a different approach, or changes before acceptance.
   async function direct(operation: 'replan' | 'request-changes', message: string) {
@@ -472,8 +473,12 @@ export function TaskPage({
         {busy ? 'Returning…' : 'Return control'}
       </button>
     ) : unpublished && implementationPreview ? (
-      <button className="primary" disabled={busy} onClick={() => void publish()}>
-        {busy ? 'Publishing…' : 'Publish draft PR'}
+      <button className="primary" disabled={busy} onClick={publish}>
+        Review and publish…
+      </button>
+    ) : allMerged(task as FullTask) && canCleanUp(task as FullTask) ? (
+      <button className="primary" onClick={() => setCleaning(true)}>
+        Clean up worktree
       </button>
     ) : workflowPreview && task.status === 'draft' ? (
       <button className="primary" disabled={busy} onClick={() => void runAction('start')}>
@@ -910,6 +915,14 @@ export function TaskPage({
         </div>
         <TaskSidebar task={task as FullTask} />
       </div>
+      {publishing && (
+        <PublishSheet
+          taskId={task.id}
+          repositoryId={asText(asObject(task.repository)?.id)}
+          onClose={() => setPublishing(false)}
+        />
+      )}
+      {cleaning && <CleanupDialog task={task as FullTask} onClose={() => setCleaning(false)} />}
     </section>
   );
 }

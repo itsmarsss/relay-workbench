@@ -85,10 +85,15 @@ export function TaskResult({ task, onTab }: { task: FullTask; onTab?: (tab: Task
     failing = checks.filter((check) => check?.code !== 0).length;
   const delivered = ['awaiting_final', 'completed', 'finished'].includes(task.status);
   const risks = Array.isArray(handoff?.risks) ? handoff.risks : [];
-  // A gate is only met when the fingerprint of the current files was recorded for it.
-  const gates: [string, boolean, string][] = [
-    ['Verified', !!task.verifiedFingerprint, asText(verify?.status)],
-    ['Reviewed', !!task.reviewedFingerprint, asText(review?.status)],
+  // A gate is only met when the fingerprint of the current files was recorded for it. An Update
+  // branch changes the files afterwards without running either again; say so until they do.
+  const updatedAt = Date.parse(asText(asObject(task.updatedSinceVerification)?.at));
+  const sinceUpdate = (run: Record<string, unknown> | null | undefined) =>
+    Number.isFinite(updatedAt) &&
+    !(Date.parse(asText(run?.finishedAt) || asText(run?.startedAt)) > updatedAt);
+  const gates: [string, boolean, string, boolean][] = [
+    ['Verified', !!task.verifiedFingerprint, asText(verify?.status), sinceUpdate(verify)],
+    ['Reviewed', !!task.reviewedFingerprint, asText(review?.status), sinceUpdate(review)],
   ];
   return (
     <>
@@ -106,13 +111,23 @@ export function TaskResult({ task, onTab }: { task: FullTask; onTab?: (tab: Task
           <Markdown text={asText(handoff.summary)} />
           {(!!verify || !!review || delivered) && (
             <div className="result-evidence">
-              {gates.map(([label, met, status]) => (
-                <span key={label} className={met ? 'gate is-met' : 'gate'}>
-                  {met
-                    ? `${label} · current files`
-                    : status === 'complete'
-                      ? `${label} earlier · re-run needed`
-                      : `${label} · ${status ? status.replaceAll('_', ' ') : 'not yet'}`}
+              {gates.map(([label, met, status, stale]) => (
+                <span
+                  key={label}
+                  className={met && !stale ? 'gate is-met' : stale ? 'gate is-stale' : 'gate'}
+                  title={
+                    stale
+                      ? 'Update branch merged new commits after this ran; the pull request’s CI checks the merge'
+                      : undefined
+                  }
+                >
+                  {met && stale
+                    ? `${label} · not re-run since update`
+                    : met
+                      ? `${label} · current files`
+                      : status === 'complete'
+                        ? `${label} earlier · re-run needed`
+                        : `${label} · ${status ? status.replaceAll('_', ' ') : 'not yet'}`}
                 </span>
               ))}
               {!!checks.length && (

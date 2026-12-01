@@ -27,6 +27,9 @@ export function RepositoryEditor({
     [name, setName] = useState(profile?.name || ''),
     [path, setPath] = useState(profile?.path || ''),
     [cwd, setCwd] = useState(profile?.cwd || '.'),
+    [branchPrefix, setBranchPrefix] = useState(
+      typeof profile?.branchPrefix === 'string' ? profile.branchPrefix : 'relay/',
+    ),
     [strategy, setStrategy] = useState(profile?.strategy || 'worktree'),
     [mode, setMode] = useState(profile?.verificationMode || 'agent'),
     [instructions, setInstructions] = useState(profile?.instructions || ''),
@@ -249,6 +252,7 @@ export function RepositoryEditor({
             strategy,
             verificationMode: mode,
             instructions,
+            branchPrefix: branchPrefix.trim(),
             checks: commands(checks, 'Required checks'),
             setup: commands(setup, 'Setup commands'),
           } as RepositoryProfile;
@@ -540,6 +544,25 @@ export function RepositoryEditor({
               issue description and discussion.
             </p>
             {commandField('prCommand', 'Pull request command')}
+            <p className="form-note">
+              A <code>gh</code> command (or none, for a GitHub repository with the GitHub CLI
+              installed) lets Relay open, read and mark pull requests ready directly. Any other tool
+              is used by the publication agent through the repository's instructions.
+            </p>
+            <label className="field">
+              Branch prefix
+              <input
+                value={branchPrefix}
+                maxLength={60}
+                spellCheck={false}
+                placeholder="relay/"
+                onChange={(event) => setBranchPrefix(event.target.value)}
+              />
+              <small className="form-note">
+                Starts the branch name proposed when publishing, before a slug of the task title and
+                its short id. You can still edit the name before anything is pushed.
+              </small>
+            </label>
             <fieldset className="profile-access">
               <legend>Analysis access</legend>
               {(['analysisCommands', 'networkAccess'] as const).map((key) => (
