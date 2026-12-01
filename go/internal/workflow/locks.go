@@ -382,3 +382,10 @@ func (c *Coordinator) gitAheadLocked(ticket *gitTicket) *gitTicket {
 	}
 	return nil
 }
+
+// stageGitLock gives a stage the short repository lock for the shared git state it changes.
+func (c *Coordinator) stageGitLock(id string) func(context.Context, string, func(context.Context) error) error {
+	return func(ctx context.Context, operation string, fn func(context.Context) error) error {
+		return c.withGitLock(ctx, id, operation, func(ctx context.Context, _ func() error) error { return fn(ctx) })
+	}
+}

@@ -93,12 +93,27 @@ func checkOnBase(ctx context.Context, task map[string]any, entries []stageWorksp
 	git := func(args ...string) (process.Result, error) {
 		return process.Run(ctx, process.Options{WorkerExecutable: options.WorkerExecutable, WorkerArgs: options.WorkerArgs, Command: "git", Args: append([]string{"-C", root}, args...), Directory: root, Environment: options.Environment, Timeout: options.Timeout, MaxOutputBytes: 1024 * 1024})
 	}
-	if added, err := git("worktree", "add", "--quiet", "--detach", checkout, entry.baseCommit); err != nil || added.ExitCode != 0 {
+	locked := func(ctx context.Context, operation string, fn func(context.Context) error) error {
+		if options.GitLock == nil {
+			return fn(ctx)
+		}
+		return options.GitLock(ctx, operation, fn)
+	}
+	if err := locked(ctx, "adding a base-commit check worktree", func(context.Context) error {
+		added, err := git("worktree", "add", "--quiet", "--detach", checkout, entry.baseCommit)
+		if err == nil && added.ExitCode != 0 {
+			err = errors.New("git worktree add failed")
+		}
+		return err
+	}); err != nil {
 		return nil
 	}
 	defer func() {
 		// The checkout holds nothing of the task's; remove it and its worktree record.
-		_, _ = process.Run(context.Background(), process.Options{WorkerExecutable: options.WorkerExecutable, WorkerArgs: options.WorkerArgs, Command: "git", Args: []string{"-C", root, "worktree", "remove", "--force", checkout}, Directory: root, Environment: options.Environment, Timeout: options.Timeout, MaxOutputBytes: 1024 * 1024})
+		_ = locked(context.Background(), "removing a base-commit check worktree", func(ctx context.Context) error {
+			_, err := process.Run(ctx, process.Options{WorkerExecutable: options.WorkerExecutable, WorkerArgs: options.WorkerArgs, Command: "git", Args: []string{"-C", root, "worktree", "remove", "--force", checkout}, Directory: root, Environment: options.Environment, Timeout: options.Timeout, MaxOutputBytes: 1024 * 1024})
+			return err
+		})
 	}()
 	directory := filepath.Join(checkout, relative)
 	environment := map[string]string{}

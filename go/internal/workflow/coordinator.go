@@ -1387,7 +1387,7 @@ func (c *Coordinator) run(ctx context.Context, id string, limit int, timeout tim
 				break
 			}
 			inspector := workspace.Runner{WorkerExecutable: c.worker, WorkerArgs: c.args, Environment: c.env}
-			err = c.stages.Run(ctx, id, StageOptions{Terminals: c.terminals, Config: configs[provider], Harnesses: configs, EnabledProviders: enabled, Admission: guard, Inspector: inspector, WorkerExecutable: c.worker, WorkerArgs: c.args, Environment: c.env, Timeout: timeout, CheckGate: c.checks, MaxRepairRounds: repairLimit, MaxRecoveryAttempts: recoveryLimit})
+			err = c.stages.Run(ctx, id, StageOptions{Terminals: c.terminals, Config: configs[provider], Harnesses: configs, EnabledProviders: enabled, Admission: guard, Inspector: inspector, WorkerExecutable: c.worker, WorkerArgs: c.args, Environment: c.env, Timeout: timeout, CheckGate: c.checks, MaxRepairRounds: repairLimit, MaxRecoveryAttempts: recoveryLimit, GitLock: c.stageGitLock(id)})
 			if err == nil {
 				// Checkpoint refs live in the shared repository.
 				err = c.withGitLock(ctx, id, "saving a checkpoint", func(lockCtx context.Context, _ func() error) error {

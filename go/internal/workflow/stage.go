@@ -55,6 +55,9 @@ type StageOptions struct {
 	MaxRepairRounds     int
 	MaxRecoveryAttempts int
 	Harnesses           map[string]harness.Config
+	// GitLock runs fn under the short repository lock that guards shared git state (adding and
+	// removing worktrees); nil runs it directly.
+	GitLock func(ctx context.Context, operation string, fn func(context.Context) error) error
 }
 
 type stageWorkspace struct {
