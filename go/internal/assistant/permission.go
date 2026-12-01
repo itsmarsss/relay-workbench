@@ -166,8 +166,10 @@ func (s *Service) permission(ctx context.Context, chat Chat, params map[string]a
 		_ = s.updateMessage(chat.ID, messageID, func(_ *Chat, m *Message) { m.Approvals = append(m.Approvals, approval) })
 		return deny("Relay blocks this step in chats: " + v.Reason + " Do not try another way to do it; tell the person what you would have run.")
 	}
+	// The person's own decisions (approve, accept, publish, resolve, delete) always ask: final
+	// acceptance stays with them, so "allow for this chat" never covers one.
 	for _, rule := range current.Allowed {
-		if rule == v.Rule {
+		if step == nil && rule == v.Rule {
 			approval.Status, approval.Note, approval.DecidedAt = "allowed", "Allowed for this chat", now()
 			if step != nil {
 				s.allowGated(chat.ID, approval.ID, nil)
@@ -261,6 +263,9 @@ func (s *Service) DecidePermission(id string, body map[string]any) (ChatView, er
 	s.pmu.Unlock()
 	if !ok || w.chatID != id {
 		return ChatView{}, errors.New("this step is no longer waiting for an answer")
+	}
+	if choice == "always" && s.isGated(id, approvalID) {
+		choice = "allow"
 	}
 	status := map[string]string{"allow": "allowed", "always": "allowed", "deny": "denied"}[choice]
 	if choice != "deny" {

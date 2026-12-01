@@ -243,14 +243,16 @@ export function ConfirmCard({
           <Icon name="check" size={15} />
           {items.length > 1 ? `Allow ${selected.length} selected` : 'Allow'}
         </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void decide('always')}
-          title={`Run "${approval.rule}" without asking for the rest of this chat`}
-        >
-          Allow for this chat
-        </button>
+        {!operation && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void decide('always')}
+            title={`Run "${approval.rule}" without asking for the rest of this chat`}
+          >
+            Allow for this chat
+          </button>
+        )}
         <button
           type="button"
           className="text-button danger"

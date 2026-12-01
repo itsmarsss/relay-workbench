@@ -333,6 +333,34 @@ func TestOperatorDecisionsNeedTheExactConfirmation(t *testing.T) {
 	_ = message
 }
 
+// "Allow for this chat" never covers the person's own decisions: the next one asks again.
+func TestOperatorDecisionsAlwaysAskEvenAfterAllowForChat(t *testing.T) {
+	s, db, _, _ := gateFixture(t)
+	chat, _ := runningTurn(t, s)
+	save(t, db, planTask("plan-1", "focused"))
+	input := map[string]any{"action": "approve_plan", "taskId": planID}
+	done := ask(s, context.Background(), chat, map[string]any{"tool_name": "mcp__relay__run_task_action", "tool_input": input, "tool_use_id": "toolu_1"})
+	waiting := pending(t, s, chat.ID)
+	if _, err := s.DecidePermission(chat.ID, map[string]any{"approvalId": waiting.ID, "decision": "always"}); err != nil {
+		t.Fatal(err)
+	}
+	if o := answered(t, done); o.decision != "allow" {
+		t.Fatalf("hook: %#v", o)
+	}
+	view, err := s.Get(chat.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Allowed) != 0 {
+		t.Fatalf("a gated decision was remembered for the chat: %v", view.Allowed)
+	}
+	again := ask(s, context.Background(), chat, map[string]any{"tool_name": "mcp__relay__run_task_action", "tool_input": input, "tool_use_id": "toolu_2"})
+	if next := pending(t, s, chat.ID); next.ID == waiting.ID {
+		t.Fatal("the second decision did not ask")
+	}
+	_ = again
+}
+
 func TestOperatorPublishShowsThePullRequestItOpens(t *testing.T) {
 	s, db, a, _ := gateFixture(t)
 	chat, _ := runningTurn(t, s)

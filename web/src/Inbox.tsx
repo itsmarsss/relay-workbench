@@ -125,9 +125,11 @@ function Confirmation({ item, onDone }: { item: InboxItem; onDone: () => void })
         >
           Deny
         </button>
-        <button type="button" disabled={busy} onClick={() => void decide('always')}>
-          Allow for this chat
-        </button>
+        {!operation && (
+          <button type="button" disabled={busy} onClick={() => void decide('always')}>
+            Allow for this chat
+          </button>
+        )}
         <button
           type="button"
           className="primary"

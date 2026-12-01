@@ -150,6 +150,18 @@ func (s *Service) recordGated(chatID string, step *gatedStep) {
 	s.gated[chatID] = append(s.gated[chatID], step)
 }
 
+// isGated reports whether a confirmation is one of the person's own Relay decisions.
+func (s *Service) isGated(chatID, approvalID string) bool {
+	s.pmu.Lock()
+	defer s.pmu.Unlock()
+	for _, step := range s.gated[chatID] {
+		if step.approvalID == approvalID {
+			return true
+		}
+	}
+	return false
+}
+
 // allowGated marks a recorded confirmation allowed, for the selected tasks only.
 func (s *Service) allowGated(chatID, approvalID string, selected []string) {
 	s.pmu.Lock()
