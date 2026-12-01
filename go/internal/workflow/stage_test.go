@@ -191,6 +191,22 @@ func TestDebuggerVerificationReturnsToInterruptedImplementation(t *testing.T) {
 	}
 }
 
+func TestImplementationRequestingVerificationMovesToVerify(t *testing.T) {
+	handoff := map[string]any{"verdict": "verification_requested", "summary": "Fixed both findings."}
+	task := map[string]any{"stage": "implement", "status": "running", "error": "stale"}
+	if err := advanceStage(task, "implement", handoff, 1, 0, workspace.GuardResult{}, nil, 1); err != nil || task["stage"] != "verify" || task["status"] != "queued" || task["error"] != nil {
+		t.Fatalf("implementation did not move to verification: %#v %v", task, err)
+	}
+	task = map[string]any{"stage": "implement", "status": "running"}
+	if err := advanceStage(task, "implement", handoff, 2, 0, workspace.GuardResult{}, nil, 1); err != nil || task["stage"] != "implement" || task["repositoryCursor"] != 1 || task["status"] != "queued" {
+		t.Fatalf("the next repository was skipped: %#v %v", task, err)
+	}
+	task = map[string]any{"stage": "verify", "status": "running"}
+	if err := advanceStage(task, "verify", handoff, 1, 0, workspace.GuardResult{}, nil, 1); err != nil || task["status"] != "blocked" {
+		t.Fatalf("verification may not request itself: %#v %v", task, err)
+	}
+}
+
 func TestStageTimeoutDoesNotStartDebugger(t *testing.T) {
 	runner, options, db := stageFixture(t, "investigate", 1, "sleep 5")
 	options.Timeout = 200 * time.Millisecond

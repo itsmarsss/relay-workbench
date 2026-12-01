@@ -604,6 +604,10 @@ func applyDebugResult(task, handoff map[string]any, guard workspace.GuardResult,
 
 func advanceStage(task map[string]any, stage string, handoff map[string]any, count, cursor int, guard workspace.GuardResult, enabled map[string]bool, repairLimit int) error {
 	verdict := text(handoff["verdict"])
+	// Verification is the stage after implementation, so asking for it is finishing the work.
+	if stage == "implement" && verdict == "verification_requested" {
+		verdict = "complete"
+	}
 	if stage == "review" {
 		if guard.Before.Combined == "" || guard.Before.Combined != text(task["verifiedFingerprint"]) || guard.After.Combined != guard.Before.Combined {
 			return errors.New("workspace changed after verification; rerun verification")
