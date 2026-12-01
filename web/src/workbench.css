@@ -5151,7 +5151,8 @@ input[type='radio']:hover:not(:checked):not(:disabled) {
 .agent-state[data-state='ready'] {
   color: var(--success);
 }
-.agent-state[data-state='missing'] {
+.agent-state[data-state='missing'],
+.agent-state[data-state='unknown'] {
   color: var(--status-attention-ink);
 }
 
@@ -5598,4 +5599,41 @@ p.error::first-letter,
   border-color: transparent;
   background: var(--status-attention);
   color: var(--status-attention-ink);
+}
+/* Direction sent while an agent works, with when it reaches one. */
+.direction-queue {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+.direction-queue ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.direction-queue li {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--soft);
+}
+.direction-queue li p {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.direction-queue li small {
+  color: var(--muted);
+}
+.direction-queue li[data-state='queued'] small {
+  color: var(--status-attention-ink);
+}
+.direction-queue .inline {
+  flex-wrap: wrap;
+}
+.direction-queue > button {
+  justify-self: start;
 }

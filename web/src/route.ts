@@ -16,12 +16,15 @@ export function parseRoute(hash: string): Route {
   if (path === 'assistant') return { kind: 'relay' };
   if (path === 'harnesses') return { kind: 'agents' };
   const match = path.match(/^task\/([a-f0-9-]{36})(?:\/([a-z]+))?$/);
-  if (match)
+  if (match) {
+    // The tab is labelled "Terminal", so #task/<id>/terminal is the natural link to it.
+    const tab = match[2] === 'terminal' ? 'terminals' : match[2];
     return {
       kind: 'task',
       id: match[1]!,
-      tab: taskViews.some((view) => view.id === match[2]) ? (match[2] as TaskView) : 'overview',
+      tab: taskViews.some((view) => view.id === tab) ? (tab as TaskView) : 'overview',
     };
+  }
   if (
     path === 'tasks' ||
     path === 'overview' ||

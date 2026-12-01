@@ -2,6 +2,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -16,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -397,9 +399,9 @@ func workflowAction(path string) (string, string, bool) {
 // Decisions (approve, accept, resolve, publish) run without the request's cancellation: the
 // person's page closing mid-way must not abandon a decision they made.
 func (s *Server) runWorkflowAction(w http.ResponseWriter, r *http.Request, id, action string) {
-	body, err := requestObject(w, r)
+	body, err := optionalObject(w, r)
 	if err != nil {
-		respond(w, 400, map[string]string{"error": "Invalid workflow action"})
+		respond(w, 400, map[string]string{"error": err.Error()})
 		return
 	}
 	if action == "publish" {
@@ -536,7 +538,12 @@ func (s *Server) runWorkflowAction(w http.ResponseWriter, r *http.Request, id, a
 		return
 	}
 	if len(body) != 0 {
-		respond(w, 400, map[string]string{"error": "Workflow actions do not accept extra fields"})
+		fields := make([]string, 0, len(body))
+		for key := range body {
+			fields = append(fields, key)
+		}
+		sort.Strings(fields)
+		respond(w, 400, map[string]string{"error": fmt.Sprintf("%s takes no fields; remove %s", action, strings.Join(fields, ", "))})
 		return
 	}
 	if action == "start" || action == "resume" {
@@ -637,6 +644,29 @@ func requestObject(w http.ResponseWriter, r *http.Request) (map[string]any, erro
 	var result map[string]any
 	if json.Unmarshal(raw, &result) != nil || result == nil {
 		return nil, errors.New("invalid JSON object")
+	}
+	return result, nil
+}
+
+// optionalObject reads a JSON object body where an absent body means {}: start, pause
+// and resume take no fields, so `curl -X POST` with the token alone works. A body that
+// is present must still be a JSON object sent as application/json.
+func optionalObject(w http.ResponseWriter, r *http.Request) (map[string]any, error) {
+	body := http.MaxBytesReader(w, r.Body, 1024*1024)
+	defer body.Close()
+	raw, err := io.ReadAll(body)
+	if err != nil {
+		return nil, errors.New("Request body too large or unreadable")
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return map[string]any{}, nil
+	}
+	if media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || media != "application/json" {
+		return nil, errors.New("Content-Type must be application/json")
+	}
+	var result map[string]any
+	if json.Unmarshal(raw, &result) != nil || result == nil {
+		return nil, errors.New("Request body must be a JSON object")
 	}
 	return result, nil
 }

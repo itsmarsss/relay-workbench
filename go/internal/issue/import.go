@@ -4,6 +4,7 @@ package issue
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"path/filepath"
@@ -180,6 +181,7 @@ func Import(ctx context.Context, command Command, ticket, cwd string, run Execut
 	if json.Unmarshal([]byte(result.Stdout), &item) != nil || item == nil {
 		return Result{}, bad(502, "Issue command must return a JSON object with title and body")
 	}
+	discussionWarning := ""
 	if github {
 		issueURL, ok := item["url"].(string)
 		if !ok {
@@ -200,29 +202,17 @@ func Import(ctx context.Context, command Command, ticket, cwd string, run Execut
 			}
 		}
 		endpoint := fmt.Sprintf("repos/%s/%s/issues/%s/comments?per_page=100", parts[0], parts[1], parts[3])
-		comments, err := run(ctx, invocation.Executable, []string{"api", "--hostname", u.Hostname(), "--paginate", "--slurp", endpoint}, cwd)
+		merged, err := discussion(ctx, run, invocation.Executable, []string{"api", "--hostname", u.Hostname(), "--paginate", "--slurp", endpoint}, cwd)
 		if err != nil {
-			return Result{}, err
-		}
-		if comments.ExitCode != 0 {
-			detail := tail(comments.Stderr, 2000)
-			if strings.TrimSpace(detail) == "" {
-				detail = tail(comments.Stdout, 2000)
+			if ctx.Err() != nil {
+				return Result{}, ctx.Err()
 			}
-			return Result{}, bad(502, fmt.Sprintf("Issue discussion import failed (exit %d): %s", comments.ExitCode, detail))
+			// The issue itself arrived; import it and say the discussion is missing rather
+			// than failing the whole import over the comments call.
+			discussionWarning = "Imported without comments: " + err.Error()
+		} else {
+			item["comments"] = merged
 		}
-		var pages [][]any
-		if json.Unmarshal([]byte(comments.Stdout), &pages) != nil || pages == nil {
-			return Result{}, bad(502, "Issue discussion command returned invalid paginated JSON")
-		}
-		merged := []any{}
-		for _, page := range pages {
-			if page == nil {
-				return Result{}, bad(502, "Invalid issue discussion page")
-			}
-			merged = append(merged, page...)
-		}
-		item["comments"] = merged
 	}
 	title, ok := item["title"].(string)
 	if !ok || strings.TrimSpace(title) == "" || len(utf16.Encode([]rune(title))) > 240 {
@@ -237,10 +227,39 @@ func Import(ctx context.Context, command Command, ticket, cwd string, run Execut
 		resultTicket = value
 	}
 	warnings := []string{}
-	if !commentsIncluded {
+	if discussionWarning != "" {
+		warnings = append(warnings, discussionWarning)
+	} else if !commentsIncluded {
 		warnings = append(warnings, "The configured importer did not provide issue comments.")
 	}
 	return Result{Title: strings.TrimSpace(title), Description: description, Ticket: resultTicket, Warnings: warnings}, nil
+}
+
+// discussion fetches every page of an issue's comments.
+func discussion(ctx context.Context, run Execute, executable string, args []string, cwd string) ([]any, error) {
+	comments, err := run(ctx, executable, args, cwd)
+	if err != nil {
+		return nil, err
+	}
+	if comments.ExitCode != 0 {
+		detail := tail(comments.Stderr, 2000)
+		if strings.TrimSpace(detail) == "" {
+			detail = tail(comments.Stdout, 2000)
+		}
+		return nil, fmt.Errorf("the comments request failed (exit %d): %s", comments.ExitCode, strings.TrimSpace(detail))
+	}
+	var pages [][]any
+	if json.Unmarshal([]byte(comments.Stdout), &pages) != nil || pages == nil {
+		return nil, errors.New("the comments request returned invalid paginated JSON")
+	}
+	merged := []any{}
+	for _, page := range pages {
+		if page == nil {
+			return nil, errors.New("the comments request returned an invalid page")
+		}
+		merged = append(merged, page...)
+	}
+	return merged, nil
 }
 
 func tail(value string, limit int) string {

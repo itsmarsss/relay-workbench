@@ -10,8 +10,28 @@ import {
   liveTerminal,
   optionLead,
   parseDiff,
+  pendingDirections,
   tradeoffPoints,
 } from './task-data.ts';
+test('direction sent mid-run waits for the next turn; the running one has its own', () => {
+  const task = {
+    currentRun: { id: 'run', status: 'running', stage: 'implement' },
+    attempts: [{ id: 'run', status: 'running', messageIds: ['m1'] }],
+    messages: [
+      { id: 'm0', text: 'done', delivery: 'delivered' },
+      { id: 'm1', text: 'with the run', delivery: 'pending', at: '2026-01-01' },
+      { id: 'm2', text: 'sent during it', delivery: 'pending', at: '2026-01-02' },
+    ],
+  };
+  assert.deepEqual(
+    pendingDirections(task).map((d) => [d.id, d.state]),
+    [
+      ['m1', 'delivering'],
+      ['m2', 'queued'],
+    ],
+  );
+  assert.deepEqual(pendingDirections({}), []);
+});
 test('external result links permit only credential-free web URLs', () => {
   assert.equal(externalURL('https://example.com/pull/1'), 'https://example.com/pull/1');
   for (const value of [

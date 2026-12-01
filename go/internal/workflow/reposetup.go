@@ -97,7 +97,7 @@ func (c *Coordinator) repositoryProfile(id string) (map[string]any, task.Configu
 // RepositorySetupAction starts the agent ("propose"), saves and tests an approved proposal
 // ("apply"), or reports the current state ("status").
 func (c *Coordinator) RepositorySetupAction(ctx context.Context, body map[string]any) (any, error) {
-	if err := fields(body, "repositoryId", "action", "feedback", "proposal", "useChecks"); err != nil {
+	if err := fields(body, "repositoryId", "action", "feedback", "proposal", "useChecks", "provider"); err != nil {
 		return nil, err
 	}
 	id := text(body["repositoryId"])
@@ -111,7 +111,7 @@ func (c *Coordinator) RepositorySetupAction(ctx context.Context, body map[string
 		state, _ := c.setupState(id)
 		return state, nil
 	case "propose":
-		provider, config, err := c.setupAgent()
+		provider, config, err := c.setupAgent(text(body["provider"]))
 		if err != nil {
 			return nil, err
 		}
@@ -196,19 +196,60 @@ func (c *Coordinator) startSetupJob(key string, run func(context.Context)) error
 	return nil
 }
 
-// setupAgent picks Claude or Codex, whichever is enabled; both can be held to reading.
-func (c *Coordinator) setupAgent() (string, map[string]any, error) {
+// setupProviders are the agents that can be held to reading a repository.
+var setupProviders = map[string]bool{"claude": true, "codex": true}
+
+// setupAgent picks the agent that reads the repository: the one the person chose, else the
+// one routed to investigation (the same read-only job for a task), else planning, else any
+// enabled, installed Claude Code or Codex.
+func (c *Coordinator) setupAgent(requested string) (string, map[string]any, error) {
 	settings, err := (task.ConfigurationService{Store: c.store}).Read()
 	if err != nil {
 		return "", nil, err
 	}
-	for _, provider := range []string{"claude", "codex"} {
-		harness := object(object(settings.Value["harnesses"])[provider])
-		if harness["enabled"] == true && text(harness["command"]) != "" {
-			return provider, harness, nil
+	harnesses := object(settings.Value["harnesses"])
+	usable := func(provider string) bool {
+		harness := object(harnesses[provider])
+		return setupProviders[provider] && harness["enabled"] == true && text(harness["command"]) != "" && c.installed(text(harness["command"]))
+	}
+	if requested != "" {
+		if !setupProviders[requested] {
+			return "", nil, errors.New("repository setup runs with Claude Code or Codex, which can be held to reading")
+		}
+		if !usable(requested) {
+			return "", nil, fmt.Errorf("%s is turned off or not installed; choose another agent", providerLabel(requested))
+		}
+		return requested, object(harnesses[requested]), nil
+	}
+	routing := object(settings.Value["routing"])
+	for _, provider := range []string{text(routing["investigate"]), text(routing["plan"]), "claude", "codex"} {
+		if usable(provider) {
+			return provider, object(harnesses[provider]), nil
 		}
 	}
-	return "", nil, errors.New("enable Claude Code or Codex to set repositories up with an agent")
+	return "", nil, errors.New("enable and install Claude Code or Codex to set repositories up with an agent")
+}
+
+// installed reports whether an agent command resolves on the agents' PATH.
+func (c *Coordinator) installed(command string) bool {
+	if strings.Contains(command, "/") {
+		info, err := os.Stat(command)
+		return err == nil && !info.IsDir()
+	}
+	path := c.env["PATH"]
+	if path == "" {
+		return found(command)
+	}
+	for _, dir := range filepath.SplitList(path) {
+		if info, err := os.Stat(filepath.Join(dir, command)); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func providerLabel(provider string) string {
+	return map[string]string{"claude": "Claude Code", "codex": "Codex", "pi": "Pi"}[provider]
 }
 
 // scratch makes a throwaway checkout of the repository's current commit and returns it with a

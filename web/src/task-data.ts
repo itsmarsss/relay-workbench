@@ -319,6 +319,38 @@ export function eventPage(value: unknown, after: number, stream: 'activity' | 'l
   return { cursor, more: value.length >= 1000, entries: visibleEvents(value, stream) };
 }
 
+export type PendingDirection = {
+  id: string;
+  text: string;
+  at: string;
+  // 'delivering': the running agent was started with it; 'queued': the next turn gets it.
+  state: 'delivering' | 'queued';
+};
+// Direction a person sent that no agent has finished acting on yet. A running agent only
+// receives direction it started with; anything sent during its turn waits for the next one.
+export function pendingDirections(value: unknown): PendingDirection[] {
+  const task = asObject(value);
+  if (!task || !Array.isArray(task.messages)) return [];
+  const runId = asText(asObject(task.currentRun)?.id);
+  const run = Array.isArray(task.attempts)
+    ? task.attempts.map(asObject).find((attempt) => !!runId && asText(attempt?.id) === runId)
+    : null;
+  const started = new Set(
+    run && run.status === 'running' && Array.isArray(run.messageIds)
+      ? run.messageIds.map((id) => asText(id))
+      : [],
+  );
+  return task.messages
+    .map(asObject)
+    .filter((message): message is ObjectValue => !!message && message.delivery === 'pending')
+    .map((message) => ({
+      id: asText(message.id),
+      text: asText(message.text, 2000),
+      at: asText(message.at),
+      state: started.has(asText(message.id)) ? 'delivering' : 'queued',
+    }));
+}
+
 export function externalURL(value: unknown): string | null {
   try {
     const url = new URL(asText(value));

@@ -33,8 +33,10 @@ export function isStoragePolicy(value: unknown): value is StoragePolicy {
     integer(p.warningBytes) &&
     integer(p.criticalBytes) &&
     p.warningPercent <= 100 &&
-    p.criticalPercent <= p.warningPercent &&
-    p.criticalBytes <= p.warningBytes &&
+    p.criticalPercent <= 100 &&
+    // Zero means "not set" for that measure, so ordering only applies to set values.
+    (p.warningPercent === 0 || p.criticalPercent <= p.warningPercent) &&
+    (p.warningBytes === 0 || p.criticalBytes <= p.warningBytes) &&
     Array.isArray(p.monitoredPaths) &&
     p.monitoredPaths.length <= 20 &&
     p.monitoredPaths.every(
@@ -123,6 +125,12 @@ export async function saveStoragePolicy(
     }),
   );
 }
+// One level's threshold as a sentence fragment; a zero measure is "not set" and left out.
+export function thresholdText(percent: number, bytes: number): string {
+  if (percent === 0) return `${formatBytes(bytes)} free`;
+  if (bytes === 0) return `${percent}% free`;
+  return `${percent}% or ${formatBytes(bytes)} free`;
+}
 export function formatBytes(value: number | string | bigint): string {
   const bytes = typeof value === 'bigint' ? value : BigInt(value);
   if (bytes < 1024n) return `${bytes} B`;
@@ -179,6 +187,10 @@ export function parsePolicyDraft(draft: StorageDraft): StoragePolicy {
     criticalBytes,
     monitoredPaths: draft.monitoredPaths.split('\n').filter((path) => path.trim() !== ''),
   };
+  if (warningPercent === 0 && warningBytes === 0)
+    throw new Error('Set a warning threshold as a percentage or a size; both are 0.');
+  if (criticalPercent === 0 && criticalBytes === 0)
+    throw new Error('Set a critical threshold as a percentage or a size; both are 0.');
   if (!isStoragePolicy(policy))
     throw new Error(
       'Critical thresholds must not exceed warning thresholds; percentages must be whole numbers.',

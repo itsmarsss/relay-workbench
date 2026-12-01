@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -45,6 +46,9 @@ type SetupItem struct {
 	Detail   string       `json:"detail"`
 	Install  *SetupAction `json:"install,omitempty"`
 	Login    *SetupAction `json:"login,omitempty"`
+	// transient marks an answer that came from a busy or interrupted probe; it is shown
+	// but not cached, so the next visit asks again.
+	transient bool
 }
 
 func action(label, command string, args ...string) *SetupAction {
@@ -106,7 +110,7 @@ func (c *Coordinator) SetupCheck(ctx context.Context) (any, error) {
 
 func (c *Coordinator) SetupCheckFresh(ctx context.Context) (any, error) {
 	items, err := c.setupItems(ctx)
-	if err == nil {
+	if err == nil && !slices.ContainsFunc(items, func(item SetupItem) bool { return item.transient }) {
 		setupCache.Lock()
 		setupCache.items, setupCache.at = items, time.Now()
 		setupCache.Unlock()
@@ -198,6 +202,9 @@ func (c *Coordinator) setupItems(ctx context.Context) ([]SetupItem, error) {
 			item.Status, item.Detail = "ok", fmt.Sprintf("Ready, %d models.", len(result.Models))
 		} else {
 			item.Status, item.Detail = "attention", "Installed, but it did not answer. It may need a login."
+			if result.Status == "unchecked" {
+				item.Detail, item.transient = "Installed; Relay couldn't finish checking it. Retry.", true
+			}
 			switch agent.id {
 			case "claude":
 				item.Login = action("Open Claude Code to log in", command)
@@ -251,7 +258,7 @@ func (c *Coordinator) setupItems(ctx context.Context) ([]SetupItem, error) {
 	_ = c.store.WithOwnership(func(root string, _ func() error) error {
 		space, err := storage.ProbeWithTimeout(ctx, root, 2*time.Second, storage.Filesystem)
 		if err != nil {
-			disk.Status, disk.Detail = "attention", "Could not read free space."
+			disk.Status, disk.Detail, disk.transient = "attention", "Could not read free space.", true
 			return nil
 		}
 		free := float64(space.AvailableBytes) / (1 << 30)

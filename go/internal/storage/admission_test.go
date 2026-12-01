@@ -83,6 +83,33 @@ func TestAdmissionIncludesExplicitExternalVolumes(t *testing.T) {
 	}
 }
 
+func holdProbeSlots() func() {
+	for i := 0; i < cap(probeSlots); i++ {
+		probeSlots <- struct{}{}
+	}
+	return func() {
+		for i := 0; i < cap(probeSlots); i++ {
+			<-probeSlots
+		}
+	}
+}
+
+func TestProbeWaitsForASlotInsteadOfFailingBusy(t *testing.T) {
+	time.AfterFunc(30*time.Millisecond, holdProbeSlots())
+	space, err := ProbeWithTimeout(context.Background(), filepath.Join(t.TempDir(), "busy"), time.Second, func(string) (Space, error) { return Space{100, 50}, nil })
+	if err != nil || space.AvailableBytes != 50 {
+		t.Fatalf("probe after slots freed: %+v %v", space, err)
+	}
+}
+
+func TestProbeReportsBusyWhenNoSlotFreesInTime(t *testing.T) {
+	defer holdProbeSlots()()
+	_, err := ProbeWithTimeout(context.Background(), filepath.Join(t.TempDir(), "busy"), 20*time.Millisecond, func(string) (Space, error) { return Space{}, nil })
+	if !errors.Is(err, ErrProbeBusy) {
+		t.Fatalf("busy: %v", err)
+	}
+}
+
 func TestAdmissionBoundsTotalInspectionTime(t *testing.T) {
 	root, cache := t.TempDir(), t.TempDir()
 	policy := Defaults()

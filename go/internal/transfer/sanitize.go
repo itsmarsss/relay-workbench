@@ -29,7 +29,7 @@ func (s *sanitizer) record(r store.TransferRecord) (*store.TransferRecord, error
 		oldStatus := str(value["status"])
 		value["migration"] = map[string]any{"readOnly": true, "importedAt": time.Now().UTC().Format(time.RFC3339), "originalStatus": oldStatus, "originalStage": value["stage"], "originalWorkspace": value["workspaceRoot"]}
 		value["status"], value["stage"] = "imported", "archived"
-		for _, key := range []string{"statusOverride", "automation", "currentRun", "terminal", "terminalControl", "nativeSession", "executionBudget", "recovery", "blockerDecision", "publicationRecovery", "chosenApproach", "verifiedFingerprint", "reviewedFingerprint", "acceptedFingerprint", "workspaceRoot", "workspace", "workspaceDraft", "workspaceHead", "setupCompleted"} {
+		for _, key := range []string{"statusOverride", "automation", "currentRun", "terminal", "terminalControl", "manualReturn", "nativeSession", "executionBudget", "recovery", "blockerDecision", "publicationRecovery", "chosenApproach", "verifiedFingerprint", "reviewedFingerprint", "acceptedFingerprint", "workspaceRoot", "workspace", "workspaceDraft", "workspaceHead", "setupCompleted"} {
 			delete(value, key)
 		}
 		value["approvals"] = []any{}

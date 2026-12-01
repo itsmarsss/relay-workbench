@@ -36,8 +36,18 @@ func Defaults() Policy {
 	return Policy{Enabled: true, WarningPercent: 10, CriticalPercent: 3, WarningBytes: 10 * GiB, CriticalBytes: 2 * GiB, MonitoredPaths: []string{}}
 }
 func (p Policy) Validate() error {
-	if p.WarningPercent > 100 || p.CriticalPercent > 100 || p.CriticalPercent > p.WarningPercent || p.CriticalBytes > p.WarningBytes || p.WarningBytes > (1<<53)-1 || p.CriticalBytes > (1<<53)-1 {
+	if p.WarningPercent > 100 || p.CriticalPercent > 100 || p.WarningBytes > (1<<53)-1 || p.CriticalBytes > (1<<53)-1 {
 		return errors.New("invalid storage thresholds")
+	}
+	// Zero means "not set" for one measure; a level needs at least one of the two.
+	if p.WarningPercent == 0 && p.WarningBytes == 0 {
+		return errors.New("set a warning threshold as a percentage or a size; both are 0")
+	}
+	if p.CriticalPercent == 0 && p.CriticalBytes == 0 {
+		return errors.New("set a critical threshold as a percentage or a size; both are 0")
+	}
+	if p.WarningPercent != 0 && p.CriticalPercent > p.WarningPercent || p.WarningBytes != 0 && p.CriticalBytes > p.WarningBytes {
+		return errors.New("critical thresholds must not exceed warning thresholds")
 	}
 	if p.MonitoredPaths == nil || len(p.MonitoredPaths) > 20 {
 		return errors.New("invalid monitored paths")
@@ -66,6 +76,18 @@ func lower(a, b uint64) uint64 {
 	return b
 }
 
+// threshold is one level's free-space limit. A zero percentage or size means "not set",
+// so the other measure alone applies; it never silently turns the level off.
+func threshold(total, pct, bytes uint64) uint64 {
+	switch {
+	case pct == 0:
+		return bytes
+	case bytes == 0:
+		return percent(total, pct)
+	}
+	return lower(percent(total, pct), bytes)
+}
+
 // Evaluate uses space available to the current user, not space reserved for root.
 func Evaluate(policy Policy, space Space) (Pressure, error) {
 	if err := policy.Validate(); err != nil {
@@ -74,7 +96,7 @@ func Evaluate(policy Policy, space Space) (Pressure, error) {
 	if space.TotalBytes == 0 || space.AvailableBytes > space.TotalBytes {
 		return Pressure{}, errors.New("invalid filesystem capacity")
 	}
-	result := Pressure{Space: space, WarningThreshold: lower(percent(space.TotalBytes, policy.WarningPercent), policy.WarningBytes), CriticalThreshold: lower(percent(space.TotalBytes, policy.CriticalPercent), policy.CriticalBytes)}
+	result := Pressure{Space: space, WarningThreshold: threshold(space.TotalBytes, policy.WarningPercent, policy.WarningBytes), CriticalThreshold: threshold(space.TotalBytes, policy.CriticalPercent, policy.CriticalBytes)}
 	switch {
 	case !policy.Enabled:
 		result.State = "disabled"

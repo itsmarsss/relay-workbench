@@ -76,7 +76,7 @@ func (c *Coordinator) ForkCheckpoint(ctx context.Context, sourceID string, body 
 	value["fork"] = map[string]any{"sourceTaskId": sourceID, "checkpointId": saved.ID, "sourceAttemptId": saved.AttemptID, "mode": mode, "at": nowCheckpoint()}
 	value["checkpointRestore"] = map[string]any{"status": "preparing"}
 	value["status"] = "paused"
-	for _, key := range []string{"verifiedFingerprint", "reviewedFingerprint", "acceptedFingerprint", "publicationRecovery", "publication", "publicationMonitor", "delivery", "deliveryRuns", "feedback", "feedbackHandled", "feedbackAutomation", "automation", "currentRun", "error", "loopGuard", "executionBudget", "terminal", "terminalControl", "nativeSession", "updatedSinceVerification"} {
+	for _, key := range []string{"verifiedFingerprint", "reviewedFingerprint", "acceptedFingerprint", "publicationRecovery", "publication", "publicationMonitor", "delivery", "deliveryRuns", "feedback", "feedbackHandled", "feedbackAutomation", "automation", "currentRun", "error", "loopGuard", "executionBudget", "terminal", "terminalControl", "nativeSession", "updatedSinceVerification", "manualReturn"} {
 		delete(value, key)
 	}
 	value["round"], value["repositoryCursor"] = float64(0), float64(0)

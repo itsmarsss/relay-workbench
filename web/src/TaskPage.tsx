@@ -32,6 +32,7 @@ import { motion } from 'motion/react';
 import { Markdown } from './Markdown';
 import { ClampedText, DecisionOptions } from './DecisionOptions';
 import { TaskPanel } from './TaskPanel';
+import { requestAgentTerminal } from './TerminalPanel';
 import { asObject, asText, currentBlocker, latestPlan } from './task-data';
 import { isTask, statusLabel, taskViews, type Task, type TaskView } from './types';
 import { Icon } from './Icons';
@@ -552,9 +553,7 @@ export function TaskPage({
             <button
               title="Open an agent or a shell in this task’s worktree, briefed on the task"
               onClick={() => {
-                try {
-                  sessionStorage.setItem('relay-open-agent', task.id);
-                } catch {}
+                requestAgentTerminal(task.id);
                 onTab('terminals');
               }}
             >

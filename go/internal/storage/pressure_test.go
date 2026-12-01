@@ -3,6 +3,7 @@ package storage
 import (
 	"errors"
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -54,6 +55,29 @@ func TestThresholdsRejectInvalidAndAvoidOverflow(t *testing.T) {
 	got, err := Evaluate(p, Space{math.MaxUint64, math.MaxUint64})
 	if err != nil || got.WarningThreshold != p.WarningBytes || percent(math.MaxUint64, 10) == 0 {
 		t.Fatalf("overflow: %#v %v", got, err)
+	}
+}
+
+func TestZeroPercentMeansUnsetNotDisabled(t *testing.T) {
+	p := Defaults()
+	p.WarningPercent, p.CriticalPercent = 0, 0
+	if err := p.Validate(); err != nil {
+		t.Fatalf("size-only thresholds rejected: %v", err)
+	}
+	got, err := Evaluate(p, Space{1000 * GiB, GiB})
+	if err != nil || got.State != "critical" || got.WarningThreshold != p.WarningBytes || got.CriticalThreshold != p.CriticalBytes {
+		t.Fatalf("size-only thresholds: %#v %v", got, err)
+	}
+	p = Defaults()
+	p.WarningBytes, p.CriticalBytes = 0, 0
+	got, err = Evaluate(p, Space{100 * GiB, 5 * GiB})
+	if err != nil || got.State != "warning" || got.WarningThreshold != 10*GiB {
+		t.Fatalf("percent-only thresholds: %#v %v", got, err)
+	}
+	p = Defaults()
+	p.WarningPercent, p.WarningBytes = 0, 0
+	if err := p.Validate(); err == nil || !strings.Contains(err.Error(), "warning threshold") {
+		t.Fatalf("a level with neither measure: %v", err)
 	}
 }
 
