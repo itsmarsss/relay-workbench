@@ -15,7 +15,7 @@ import (
 	"relay.local/relay/internal/process"
 )
 
-func (s *Service) respondClaude(ctx context.Context, config harness.Config, directory, socket, capability, prompt string, stream *stream) error {
+func (s *Service) respondClaude(ctx context.Context, config harness.Config, directory, socket, capability, prompt, resume string, stream *stream) error {
 	mcp, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"relay": map[string]any{"command": s.Worker, "args": []string{"--internal-assistant-mcp", socket, capability}}}})
 	args := []string{"--print", "--verbose", "--output-format", "stream-json", "--include-partial-messages", "--tools", "", "--disable-slash-commands", "--settings", `{"disableAllHooks":true,"sandbox":{"enabled":false}}`, "--strict-mcp-config", "--mcp-config", string(mcp), "--allowedTools", "mcp__relay__*", "--permission-prompts", "none"}
 	if config.Model != "" {
@@ -23,6 +23,9 @@ func (s *Service) respondClaude(ctx context.Context, config harness.Config, dire
 	}
 	if config.Effort != "" {
 		args = append(args, "--effort", config.Effort)
+	}
+	if resume != "" {
+		args = append(args, "--resume", resume)
 	}
 	return s.runChat(ctx, config.Command, args, directory, prompt, stream.consume, stream.finish)
 }

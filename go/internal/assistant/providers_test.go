@@ -15,6 +15,62 @@ import (
 	"relay.local/relay/internal/task"
 )
 
+func TestAskChatsContinueTheirClaudeSessionAndRecoverWhenItIsGone(t *testing.T) {
+	s, db, _ := fixture(t)
+	dir := t.TempDir()
+	log, script := dir+"/args", dir+"/claude"
+	// A session called "gone" no longer exists, as after clearing Claude's history.
+	source := "#!/bin/sh\ncat >/dev/null\nprintf '%s|%s\\n' \"$PWD\" \"$*\" >> " + log + "\n" +
+		"case \"$*\" in *'--resume gone'*) echo 'No conversation found with session ID: gone' >&2; exit 1;; esac\n" +
+		"printf '%s\\n' '" + `{"type":"system","subtype":"init","session_id":"sess-a"}` + "' '" + `{"type":"result","is_error":false,"result":"Done.","session_id":"sess-a"}` + "'\n"
+	if err := os.WriteFile(script, []byte(source), 0700); err != nil {
+		t.Fatal(err)
+	}
+	service := task.ConfigurationService{Store: db}
+	config, _ := service.Read()
+	obj(obj(config.Value["harnesses"])["claude"])["command"] = script
+	obj(obj(config.Value["harnesses"])["claude"])["enabled"] = true
+	if _, err := service.Replace(config.Revision, config.Value); err != nil {
+		t.Fatal(err)
+	}
+	chat, _ := s.Create("Ask", "")
+	ask := func(index int, question string) Message {
+		t.Helper()
+		current, _ := s.Get(chat.ID)
+		if _, err := s.Send(chat.ID, map[string]any{"revision": float64(current.Revision), "question": question, "provider": "claude"}); err != nil {
+			t.Fatal(err)
+		}
+		return waitMessage(t, s, chat.ID, index)
+	}
+	if m := ask(0, "First"); m.Status != "complete" {
+		t.Fatalf("first turn: %#v", m)
+	}
+	if m := ask(1, "Second"); m.Status != "complete" {
+		t.Fatalf("second turn: %#v", m)
+	}
+	if _, err := s.update(chat.ID, func(c *Chat) error { c.SessionID = "gone"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if m := ask(2, "Third"); m.Status != "complete" {
+		t.Fatalf("a lost session failed the turn: %#v", m)
+	}
+	data, _ := os.ReadFile(log)
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) != 4 || strings.Contains(lines[0], "--resume") || !strings.Contains(lines[1], "--resume sess-a") || !strings.Contains(lines[2], "--resume gone") || strings.Contains(lines[3], "--resume") {
+		t.Fatalf("session use: %q", lines)
+	}
+	// Every turn runs from the same directory, where Claude keeps the chat's sessions.
+	cwd := strings.SplitN(lines[0], "|", 2)[0]
+	for _, line := range lines {
+		if strings.SplitN(line, "|", 2)[0] != cwd {
+			t.Fatalf("turns ran from different directories: %q", lines)
+		}
+	}
+	if current, _ := s.Get(chat.ID); current.SessionID != "sess-a" || current.SessionProvider != "claude" {
+		t.Fatalf("session not saved: %q %q", current.SessionID, current.SessionProvider)
+	}
+}
+
 func TestCodexToolProtocolPreservesPermissionBoundary(t *testing.T) {
 	s, _, _ := fixture(t)
 	chat, _ := s.Create("Tools", "")
