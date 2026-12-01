@@ -108,6 +108,12 @@ flowchart LR
 
 A clean merge is pushed in seconds, with the pull request's CI as the check. Pushes never force.
 
+When review feedback is addressed and the result is verified, reviewed and accepted again, **Review
+and push update** shows the pull request's branch, the commits it gains, the changes and the commit
+message, then pushes exactly that. Only the accepted workspace is pushed; if someone else pushed to
+the branch meanwhile, Relay refuses and offers Update branch first. Untracked build and cache files
+(the repository's artefact patterns) are never committed.
+
 **Ask Relay.** Read-only chats about your tasks and their worktrees. Anything it suggests changing
 comes back as a proposal for you to approve.
 
@@ -160,7 +166,7 @@ under **Settings → Updates**. Reading CI results for a private repository uses
 It lets Claude Code, Codex or any other MCP client manage the board the way you do in the web
 app: read the board and tasks, create, edit, start, pause, resume and delete tasks, send
 direction, request changes, ask for another approach, approve plans, resolve blockers, accept,
-publish draft pull requests, update branches, link pull requests, change monitoring and feedback,
+publish draft pull requests, push accepted updates to them, update branches, link pull requests, change monitoring and feedback,
 follow up, clean up, move and order cards, and read or change settings and storage. Every action
 goes through Relay's HTTP API, with the same validation, revision checks and gates as the web
 app. It can't do anything the web app can't: no merging and no force pushes.

@@ -9,6 +9,8 @@ import { ModelSelect, EffortSelect } from './WorkspacePages';
 import { AgentSettings, agentOptions } from './AgentSettings';
 import { Notice, useMutation, useSession, request } from './Session';
 import { PublishSheet } from './PublishSheet';
+import { PushUpdateSheet } from './PushUpdateSheet';
+import { pushUpdatePending } from './publish';
 import { asObject, asText, externalURL, pendingDirections } from './task-data';
 import type { Task } from './types';
 import { ago, stageNames } from './presentation';
@@ -591,6 +593,7 @@ function nextCheck(monitor: Record<string, unknown> | null): string {
 export function PublicationPanel({ task }: { task: FullTask }) {
   const mutation = useMutation();
   const [publishing, setPublishing] = useState(''),
+    [pushing, setPushing] = useState(''),
     [cleaning, setCleaning] = useState(false),
     [notice, setNotice] = useState('');
   const rows = entries(task);
@@ -625,6 +628,12 @@ export function PublicationPanel({ task }: { task: FullTask }) {
           monitor = asObject(row.publicationMonitor),
           update = asObject(row.branchUpdate),
           updating = update?.status === 'running',
+          push = asObject(row.pushUpdate),
+          pushingUpdate = ['queued', 'running'].includes(asText(push?.status)),
+          updatePending = pushUpdatePending(
+            task as Record<string, unknown>,
+            row as Record<string, unknown>,
+          ),
           taskActive = ['running', 'queued', 'manual'].includes(task.status),
           feedback = Array.isArray(row.feedback) ? row.feedback : [],
           state = asText(publication?.state),
@@ -639,7 +648,8 @@ export function PublicationPanel({ task }: { task: FullTask }) {
           delivery?.status === 'running' ||
           delivery?.status === 'queued' ||
           monitor?.status === 'running' ||
-          updating;
+          updating ||
+          pushingUpdate;
         function act(operation: string, extra: Record<string, unknown> = {}, done = '') {
           setNotice('');
           void mutation
@@ -679,6 +689,16 @@ export function PublicationPanel({ task }: { task: FullTask }) {
                     onClick={() => setPublishing(asText(repo?.id))}
                   >
                     {busy ? 'Publishing…' : 'Review and publish…'}
+                  </button>
+                )}
+                {(updatePending || pushingUpdate) && !!row.workspaceRoot && (
+                  <button
+                    className="primary"
+                    disabled={mutation.busy || (busy && monitor?.status !== 'running')}
+                    title="See the commits and changes that go to the pull request's branch, then push them"
+                    onClick={() => setPushing(asText(repo?.id))}
+                  >
+                    {pushingUpdate ? 'Pushing update…' : 'Review and push update…'}
                   </button>
                 )}
                 {publication &&
@@ -803,6 +823,15 @@ export function PublicationPanel({ task }: { task: FullTask }) {
               </Notice>
             )}
             {delivery?.status === 'blocked' && <Notice>{asText(delivery.summary)}</Notice>}
+            {push && ['failed', 'interrupted'].includes(asText(push.status)) && (
+              <Notice>Pushing the update stopped: {asText(push.summary)}</Notice>
+            )}
+            {push?.status === 'complete' && (
+              <p className="pr-result muted" role="status">
+                Last update pushed {ago(asText(push.finishedAt)).toLowerCase()}:{' '}
+                {asText(push.summary)}
+              </p>
+            )}
             {publication && lastFollowup && !linked && (
               <p className="pr-result muted">
                 Last follow-up{' '}
@@ -869,6 +898,9 @@ export function PublicationPanel({ task }: { task: FullTask }) {
           repositoryId={publishing}
           onClose={() => setPublishing('')}
         />
+      )}
+      {pushing && (
+        <PushUpdateSheet taskId={task.id} repositoryId={pushing} onClose={() => setPushing('')} />
       )}
       {cleaning && <CleanupDialog task={task} onClose={() => setCleaning(false)} />}
     </section>

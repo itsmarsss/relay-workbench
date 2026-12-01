@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Markdown } from './Markdown';
 import { DiffLines, EffectView, Gates, GatedPreview, Tradeoffs } from './Decisions';
 import { request, useSession, Notice } from './Session';
+import { PublishSheet } from './PublishSheet';
+import { PushUpdateSheet } from './PushUpdateSheet';
 import { Icon } from './UI';
 import { approvalText } from './chat-transcript';
 import { ago, plainSummary, stageNames } from './presentation';
@@ -182,6 +184,27 @@ function CardBody({ item }: { item: InboxItem }) {
           }}
         />
       );
+    case 'push-update':
+      return (
+        <div className="decision-effect">
+          <dl className="decision-facts">
+            {item.repository && (
+              <>
+                <dt>Repository</dt>
+                <dd>{item.repository}</dd>
+              </>
+            )}
+            <dt>Pull request</dt>
+            <dd>
+              {item.branch ? <code>{item.branch}</code> : 'Its branch is confirmed in the sheet'}
+            </dd>
+          </dl>
+          <small className="muted">
+            Accepted again since it was last pushed. The sheet shows the commits and changes before
+            anything goes.
+          </small>
+        </div>
+      );
     case 'proposal': {
       const p = item.proposal!;
       return (
@@ -229,7 +252,7 @@ function InboxCard({
   const { bootstrap } = useSession();
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
-    [confirming, setConfirming] = useState(false);
+    [sheet, setSheet] = useState(false);
   const label = primaryLabel(item),
     action = primaryRequest(item);
   async function run(path: string, body: Record<string, unknown>) {
@@ -242,7 +265,6 @@ function InboxCard({
       setError(failure instanceof Error ? failure.message : 'Could not record the decision.');
     } finally {
       setBusy(false);
-      setConfirming(false);
     }
   }
   const stage = stageNames[item.stage || ''];
@@ -251,8 +273,12 @@ function InboxCard({
     item.kind === 'proposal'
       ? `${kindLabels.proposal} · ${operationLabels[item.operation || ''] || item.operation}`
       : kindLabels[item.kind] || item.kind;
-  // Publishing pushes and opens a pull request: one more look, on the card, before it goes.
-  const needsLook = item.kind === 'publish' && !folded;
+  // Publishing and pushing an update go to a pull request: their sheet shows exactly what goes
+  // before anything does.
+  const sheetKind =
+    !folded && item.taskId && item.repositoryId && ['publish', 'push-update'].includes(item.kind)
+      ? item.kind
+      : '';
   return (
     <article className={`inbox-card surface${item.stale ? ' is-stale' : ''}`} data-kind={item.kind}>
       <div className="inbox-card-head">
@@ -343,24 +369,39 @@ function InboxCard({
                     : 'Open'}
             </button>
           )}
-          {confirming && (
-            <button type="button" disabled={busy} onClick={() => setConfirming(false)}>
-              Cancel
-            </button>
-          )}
-          {label && action && (
+          {label && (action || sheetKind) && (
             <button
               type="button"
               className="primary"
               disabled={busy || !bootstrap}
               onClick={() =>
-                needsLook && !confirming ? setConfirming(true) : void run(action.path, action.body)
+                sheetKind ? setSheet(true) : action && void run(action.path, action.body)
               }
             >
-              {busy ? 'Working…' : confirming ? 'Publish now' : label}
+              {busy ? 'Working…' : label}
             </button>
           )}
         </div>
+      )}
+      {sheet && sheetKind === 'publish' && (
+        <PublishSheet
+          taskId={item.taskId!}
+          repositoryId={item.repositoryId!}
+          onClose={() => {
+            setSheet(false);
+            changed();
+          }}
+        />
+      )}
+      {sheet && sheetKind === 'push-update' && (
+        <PushUpdateSheet
+          taskId={item.taskId!}
+          repositoryId={item.repositoryId!}
+          onClose={() => {
+            setSheet(false);
+            changed();
+          }}
+        />
       )}
     </article>
   );

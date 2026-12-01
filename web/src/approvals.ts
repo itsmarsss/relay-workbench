@@ -26,6 +26,13 @@ export type Effect = {
   run?: { stage?: string; harness?: string; model?: string };
   message?: string;
   repositories?: string[];
+  remote?: string;
+  remoteHead?: string;
+  ahead?: number;
+  uncommitted?: boolean;
+  commitMessage?: string;
+  pullRequest?: string;
+  blockers?: string[];
 };
 export type Evidence = {
   current?: boolean;
@@ -70,6 +77,7 @@ export type InboxItem = {
     | 'blocker'
     | 'publish'
     | 'branch-update'
+    | 'push-update'
     | 'stopped'
     | 'proposal'
     | 'confirmation'
@@ -86,6 +94,7 @@ export type InboxItem = {
   repositoryId?: string;
   repository?: string;
   branch?: string;
+  pullRequest?: string;
   plan?: {
     planAttemptId?: string;
     summary?: string;
@@ -112,6 +121,7 @@ export const operationLabels: Record<string, string> = {
   approve: 'Approve plan',
   accept: 'Accept result',
   publish: 'Publish draft PR',
+  'push-update': 'Push accepted update',
   resolve: 'Decide blocker',
   start: 'Start',
   resume: 'Resume',
@@ -138,6 +148,7 @@ export const kindLabels: Record<string, string> = {
   blocker: 'Blocker decision',
   publish: 'Ready to publish',
   'branch-update': 'Branch update to push',
+  'push-update': 'Accepted update to push',
   stopped: 'Stopped',
   proposal: 'Chat proposal',
   confirmation: 'Waiting in a chat',
@@ -182,6 +193,8 @@ export function effectHeadline(operation: string, effect?: Effect): string {
       return `Accept the result${e.diff?.summary ? ` · ${e.diff.summary}` : ''}`;
     case 'publish':
       return `Open a draft pull request${e.repository ? ` for ${e.repository}` : ''}${e.branch ? ` from ${e.branch}` : ''}`;
+    case 'push-update':
+      return `Push the accepted update${e.branch ? ` to ${e.branch}` : ''}`;
     case 'resolve':
       return `${{ retry: 'Retry', replan: 'Replan', pause: 'Pause', environmental: 'Waive as environmental' }[e.resolution || ''] || 'Decide'}${e.option?.title ? ` with “${e.option.title}”` : ''}`;
     case 'pause': {
@@ -235,9 +248,11 @@ export function primaryLabel(item: InboxItem): string {
     case 'final':
       return 'Accept';
     case 'publish':
-      return 'Publish draft PR';
+      return 'Review and publish…';
     case 'branch-update':
       return 'Push update';
+    case 'push-update':
+      return 'Review and push update…';
     case 'proposal':
       return item.proposal?.status === 'pending'
         ? 'Approve'
@@ -255,6 +270,9 @@ export function primaryLabel(item: InboxItem): string {
 export const selectable = (item: InboxItem) =>
   !!primaryLabel(item) &&
   item.kind !== 'stopped' &&
+  // Pushing needs its sheet: what goes to the pull request is seen before it goes.
+  item.kind !== 'push-update' &&
+  item.kind !== 'publish' &&
   !item.stale &&
   (item.approval?.preview?.items?.length || 0) <= 1;
 
@@ -313,11 +331,6 @@ export function primaryRequest(
         : null;
     case 'final':
       return { path: `${task}/accept`, body: { taskRevision: item.taskRevision } };
-    case 'publish':
-      return {
-        path: `${task}/publish`,
-        body: { taskRevision: item.taskRevision, repositoryId: item.repositoryId },
-      };
     case 'branch-update':
       return {
         path: `${task}/update-branch`,

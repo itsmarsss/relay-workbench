@@ -132,7 +132,7 @@ if (prompt.includes('"title":"Malformed reply"') && prompt.includes('Investigate
   console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'I looked into it and everything is fine.' } }));
   process.exit(0);
 }
-if (prompt.includes('Implement the approved approach')) fs.writeFileSync('source.txt', 'implemented\\n');
+if (prompt.includes('Implement the approved approach')) fs.writeFileSync('source.txt', fs.existsSync(process.env.RELAY_E2E_MARKER + '.rework') ? 'implemented\\nreview feedback addressed\\n' : 'implemented\\n');
 if (prompt.includes('SUPERVISED VERIFICATION:')) {
   const helper = JSON.parse(prompt.slice(prompt.lastIndexOf('\\n') + 1));
   const cwd = fs.realpathSync(process.cwd());
@@ -904,6 +904,112 @@ console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_messag
     await page.getByText('Marked ready for review').waitFor({ timeout: 30000 });
     await page.getByText('Ready for review', { exact: true }).waitFor();
     assert.equal(JSON.parse(await readFile(join(ghState, 'pr.json'), 'utf8')).draft, false);
+
+    // Review feedback comes back: the work is changed, verified, reviewed and accepted again, and
+    // the update goes to the open pull request's branch through its sheet, never forced.
+    await writeFile(agent, agentProgram, { mode: 0o700 });
+    await writeFile(marker + '.rework', 'yes');
+    let current = await (await fetch(`${base}/api/tasks/${automatic.id}`)).json();
+    response = await fetch(`${base}/api/tasks/${automatic.id}/automation`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        taskRevision: current.taskRevision,
+        enabled: false,
+        scope: 'reviewed',
+      }),
+    });
+    assert.equal(response.status, 200, await response.text());
+    current = await (await fetch(`${base}/api/tasks/${automatic.id}`)).json();
+    response = await fetch(`${base}/api/tasks/${automatic.id}/request-changes`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        taskRevision: current.taskRevision,
+        message: 'A reviewer asked for one more line.',
+      }),
+    });
+    assert.equal(response.status, 200, await response.text());
+    const reworked = await until(
+      async () => {
+        const t = await (await fetch(`${base}/api/tasks/${automatic.id}`)).json();
+        return t.status === 'awaiting_final' ? t : null;
+      },
+      'reworked result awaiting acceptance',
+      60000,
+    );
+    response = await fetch(`${base}/api/tasks/${automatic.id}/accept`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ taskRevision: reworked.taskRevision }),
+    });
+    assert.ok(response.ok, await response.text());
+    const reaccepted = await until(async () => {
+      const t = await (await fetch(`${base}/api/tasks/${automatic.id}`)).json();
+      return t.status === 'completed' ? t : null;
+    }, 're-acceptance');
+    response = await fetch(`${base}/api/tasks/${automatic.id}/push-update`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ taskRevision: reaccepted.taskRevision, repositoryId: 'fixture' }),
+    });
+    assert.equal(response.status, 400, 'pushing an update needs a confirmed plan');
+    const inbox = await (await fetch(`${base}/api/inbox`)).json();
+    assert.ok(
+      inbox.items.some((item) => item.kind === 'push-update' && item.taskId === automatic.id),
+      'the inbox offers the update',
+    );
+    const remoteHead = (ref) =>
+      spawnSync('git', ['-C', remote, 'log', '-1', '--format=%H%n%P%n%B', ref], {
+        encoding: 'utf8',
+      })
+        .stdout.trim()
+        .split('\n');
+    const [remoteBefore] = remoteHead('refs/heads/fixture/confirmed-branch');
+    await page.goto(`${base}/#task/${automatic.id}/overview`);
+    await page.getByRole('button', { name: 'Review and push update…' }).first().click();
+    const pushSheet = page.getByRole('dialog', { name: 'Push update to pull request' });
+    const message = pushSheet.getByLabel('Commit message', { exact: true });
+    await message.waitFor();
+    assert.match(await message.inputValue(), /^Address review feedback/);
+    await pushSheet.getByText('fixture/confirmed-branch').first().waitFor();
+    await pushSheet.getByText(/1 file · \+\d+ −\d+/).waitFor();
+    await message.fill('fix: address review feedback');
+    if (process.env.RELAY_E2E_SHOTS) {
+      const description = pushSheet.getByLabel('Update the pull request description');
+      await page.screenshot({ path: join(process.env.RELAY_E2E_SHOTS, 'push-update-sheet.png') });
+      await description.check();
+      await page.screenshot({
+        path: join(process.env.RELAY_E2E_SHOTS, 'push-update-sheet-description.png'),
+      });
+      await description.uncheck();
+    }
+    await pushSheet.getByRole('button', { name: 'Push update' }).click();
+    const updated = await until(
+      async () => {
+        const t = await (await fetch(`${base}/api/tasks/${automatic.id}`)).json();
+        return ['complete', 'failed'].includes(t.pushUpdate?.status) ? t : null;
+      },
+      'pushed update',
+      45000,
+    );
+    assert.equal(updated.pushUpdate.status, 'complete', updated.pushUpdate.summary);
+    const [pushedCommit, parent, ...body] = remoteHead('refs/heads/fixture/confirmed-branch');
+    assert.equal(pushedCommit, updated.pushUpdate.commit, 'the remote branch has the new commit');
+    assert.equal(parent, remoteBefore, 'one commit on top of what the pull request had');
+    assert.equal(body.join('\n'), 'fix: address review feedback');
+    assert.equal(updated.publication.updates.length, 1);
+    assert.equal(updated.pushedFingerprint, updated.acceptedFingerprint);
+    const refreshed = await until(async () => {
+      const t = await (await fetch(`${base}/api/tasks/${automatic.id}`)).json();
+      return t.publicationMonitor?.status === 'complete' &&
+        t.publicationMonitor.finishedAt > updated.pushUpdate.finishedAt
+        ? t
+        : null;
+    }, 'pull request read again after the push');
+    assert.equal(refreshed.publication.updates.length, 1, 'the refresh kept the pushed updates');
+    await page.getByText(/Last update pushed/).waitFor({ timeout: 20000 });
+    assert.equal(await page.getByRole('button', { name: 'Review and push update…' }).count(), 0);
   }
   // A Relay restart stops running work and says so; nothing resumes until a person asks.
   const restartMarker = join(temporary, 'restart-started');
@@ -958,7 +1064,7 @@ console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_messag
   await restartBanner.waitFor({ state: 'detached', timeout: 20000 });
   assert.deepEqual(errors, []);
   console.log(
-    'React/Go workflow: issue import, approval, verification, repair, debugger recovery, blocker decisions, review, diff, acceptance, pause and resume, confirmed publication and mark ready passed.',
+    'React/Go workflow: issue import, approval, verification, repair, debugger recovery, blocker decisions, review, diff, acceptance, pause and resume, confirmed publication, mark ready and pushing a re-accepted update passed.',
   );
 } catch (error) {
   if (serverOutput) console.error(serverOutput);
