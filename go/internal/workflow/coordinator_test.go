@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -283,6 +284,74 @@ func TestCoordinatorRefusesResumeWithIncompleteSetup(t *testing.T) {
 	}
 	if value = coordinatorTask(t, db, id); value["status"] != "blocked" || value["setupRunning"] != true {
 		t.Fatal("failed resume modified the task")
+	}
+}
+
+// A setup command that fails runs again on resume; nothing has happened in the workspace yet.
+func TestCoordinatorRetriesFailedSetupOnResume(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "failed-once")
+	c, db, id, _ := coordinatorFixture(t, "cat >/dev/null\nprintf '%s\\n' '"+stageFinal()+"'")
+	c.env["RELAY_SETUP_MARKER"] = marker
+	value := coordinatorTask(t, db, id)
+	setup := []any{map[string]any{"command": "/bin/sh", "args": []any{"-c", `if [ -e "$RELAY_SETUP_MARKER" ]; then printf setup > setup.txt; else touch "$RELAY_SETUP_MARKER"; exit 3; fi`}}}
+	object(value["repository"])["setup"] = setup
+	object(object(array(value["repositories"])[0])["repository"])["setup"] = setup
+	body, _ := json.Marshal(value)
+	if err := db.Save(body, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Start(id); err != nil {
+		t.Fatal(err)
+	}
+	waitCoordinator(t, c, id)
+	value = coordinatorTask(t, db, id)
+	if value["status"] != "blocked" || value["setupRunning"] != nil || text(value["setupFailed"]) != "setup for repo exited 3" || len(array(value["attempts"])) != 0 {
+		t.Fatalf("failed setup was not recorded as retryable: %#v", value)
+	}
+	root := text(value["workspaceRoot"])
+	if _, err := c.Resume(id); err != nil {
+		t.Fatalf("failed setup could not be retried: %v", err)
+	}
+	waitCoordinator(t, c, id)
+	value = coordinatorTask(t, db, id)
+	if value["status"] != "awaiting_plan" || text(value["workspaceRoot"]) != root || value["setupFailed"] != nil || value["setupCompleted"] != true {
+		t.Fatalf("retried setup did not continue in the same workspace: %#v", value)
+	}
+	if data, err := os.ReadFile(filepath.Join(root, "setup.txt")); err != nil || string(data) != "setup" {
+		t.Fatal("setup did not run again")
+	}
+}
+
+// A preparation that failed before leaving a checkout starts again; one that left files does not.
+func TestCoordinatorRetriesPreparationThatLeftNothing(t *testing.T) {
+	c, db, id, source := coordinatorFixture(t, "cat >/dev/null\nprintf '%s\\n' '"+stageFinal()+"'")
+	head, err := exec.Command("git", "-C", source, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := t.TempDir()
+	value := coordinatorTask(t, db, id)
+	value["status"], value["stage"] = "blocked", "investigate"
+	value["workspaceDraft"] = map[string]any{"root": kept, "cwd": kept, "branch": "relay/" + id, "baseCommit": strings.TrimSpace(string(head)), "sourceRoot": source}
+	body, _ := json.Marshal(value)
+	if err = db.Save(body, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.Resume(id); err == nil || !strings.Contains(err.Error(), "setup is incomplete") {
+		t.Fatalf("a preparation that left files was retried: %v", err)
+	}
+	value = coordinatorTask(t, db, id)
+	object(value["workspaceDraft"])["root"] = filepath.Join(kept, "gone")
+	body, _ = json.Marshal(value)
+	if err = db.Save(body, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.Resume(id); err != nil {
+		t.Fatalf("an abandoned preparation could not be retried: %v", err)
+	}
+	waitCoordinator(t, c, id)
+	if value = coordinatorTask(t, db, id); value["status"] != "awaiting_plan" || value["workspaceDraft"] != nil || text(value["workspaceRoot"]) == "" {
+		t.Fatalf("preparation did not start again: %#v", value)
 	}
 }
 

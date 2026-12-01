@@ -417,6 +417,11 @@ func (c *Coordinator) enqueueMode(id string, resume, automatic bool) (map[string
 				if text(entry["workspaceRoot"]) == "" && entry["workspaceDraft"] == nil && len(array(value["attempts"])) == 0 && (stage == "investigate" || stage == "triage") {
 					continue
 				}
+				// A setup command that failed, or a preparation that left nothing on disk, can
+				// run again: nothing has been done in that workspace yet.
+				if setupRetryable(entry) || abandonedDraft(entry) {
+					continue
+				}
 				if text(entry["workspaceRoot"]) == "" || entry["workspaceDraft"] != nil || entry["setupCompleted"] != true && object(value["checkpointRestore"])["status"] != "complete" {
 					return errors.New("workspace or setup is incomplete; inspect retained work before continuing")
 				}
@@ -1384,7 +1389,7 @@ func (c *Coordinator) prepare(ctx context.Context, id string, guard storage.Guar
 			return errors.New("workspace was cleaned up; continue from a saved checkpoint in a new workspace")
 		}
 		if text(entry["workspaceRoot"]) != "" {
-			if entry["workspaceDraft"] != nil || entry["setupCompleted"] != true && object(value["checkpointRestore"])["status"] != "complete" {
+			if entry["workspaceDraft"] != nil || entry["setupCompleted"] != true && !setupRetryable(entry) && object(value["checkpointRestore"])["status"] != "complete" {
 				return errors.New("workspace or setup is incomplete; inspect retained work before continuing")
 			}
 			expectedHead := text(entry["workspaceHead"])
@@ -1435,8 +1440,14 @@ func (c *Coordinator) prepare(ctx context.Context, id string, guard storage.Guar
 			}
 			continue
 		}
+		// A preparation that failed before leaving anything on disk starts again from the same
+		// base, so the branch it may have created still matches.
+		baseCommit := ""
 		if entry["workspaceDraft"] != nil {
-			return errors.New("workspace preparation was previously started; inspect retained work before retrying")
+			if !abandonedDraft(entry) {
+				return errors.New("workspace preparation was previously started; inspect retained work before retrying")
+			}
+			baseCommit = text(object(entry["workspaceDraft"])["baseCommit"])
 		}
 		key := id
 		if len(entries) > 1 {
@@ -1461,11 +1472,11 @@ func (c *Coordinator) prepare(ctx context.Context, id string, guard storage.Guar
 			if !valid {
 				return errors.New("invalid workspace manager arguments")
 			}
-			draft, err = runner.CreateManaged(ctx, c.area, workspace.ManagedProfile{Profile: base, PathTemplate: text(profile["workspacePath"]), Command: text(command["command"]), Args: args}, id, repositoryID, key, "", guard, checkpoint)
+			draft, err = runner.CreateManaged(ctx, c.area, workspace.ManagedProfile{Profile: base, PathTemplate: text(profile["workspacePath"]), Command: text(command["command"]), Args: args}, id, repositoryID, key, baseCommit, guard, checkpoint)
 		} else if text(profile["strategy"]) == "attach" {
 			draft, err = runner.Attach(ctx, base, id, repositoryID, guard, checkpoint)
 		} else {
-			draft, err = runner.CreateWorktree(ctx, c.area, base, id, repositoryID, "", guard, checkpoint)
+			draft, err = runner.CreateWorktree(ctx, c.area, base, id, repositoryID, baseCommit, guard, checkpoint)
 		}
 		if err != nil {
 			return err
@@ -1599,7 +1610,7 @@ func (c *Coordinator) setup(ctx context.Context, id string, guard storage.Guard,
 			}
 			executable, found := movedCommand(text(command["command"]))
 			if !found {
-				return setupFailure(repoID, executable, 127)
+				return c.setupFailed(id, repoID, setupFailure(repoID, executable, 127))
 			}
 			_, err = workspace.GuardedRun(ctx, lease, id, workspaces, workspace.WriteOne, repoID, guard, inspector, func(runCtx context.Context) error {
 				result, runErr := process.Run(runCtx, process.Options{WorkerExecutable: c.worker, WorkerArgs: c.args, Command: executable, Args: args, Directory: cwd, Environment: env, Timeout: timeout, MaxOutputBytes: 8 * 1024 * 1024, OnLine: func(eventCtx context.Context, line, stream string) error {
@@ -1619,7 +1630,7 @@ func (c *Coordinator) setup(ctx context.Context, id string, guard storage.Guard,
 				return nil
 			})
 			if err != nil {
-				return err
+				return c.setupFailed(id, repoID, err)
 			}
 			_, err = c.update(id, func(current map[string]any) error {
 				return updateWorkspace(current, repoID, func(target map[string]any) { delete(target, "setupRunning") })
@@ -1629,7 +1640,10 @@ func (c *Coordinator) setup(ctx context.Context, id string, guard storage.Guard,
 			}
 		}
 		_, err = c.update(id, func(current map[string]any) error {
-			return updateWorkspace(current, repoID, func(target map[string]any) { target["setupCompleted"] = true })
+			return updateWorkspace(current, repoID, func(target map[string]any) {
+				target["setupCompleted"] = true
+				delete(target, "setupFailed")
+			})
 		}, map[string]any{"type": "setup", "repositoryId": repoID, "summary": "Repository setup complete."})
 		if err != nil {
 			return err
@@ -1655,12 +1669,55 @@ func movedCommand(command string) (string, bool) {
 	return command, false
 }
 
+// setupError is a setup command that ran to completion, or never started, and failed. Nothing
+// else went wrong around it, so setup can simply run again.
+type setupError struct{ message string }
+
+func (e *setupError) Error() string { return e.message }
+
 // setupFailure explains a failed setup command. A command that could not be found (exit 127) is
 // named, since the usual cause is a program that moved, such as a toolchain update replacing a
 // versioned install path.
 func setupFailure(repoID, command string, code int) error {
 	if code == 127 {
-		return fmt.Errorf("setup for %s could not run %s: command not found. If it moved (a toolchain update can replace a versioned path), point the repository's setup at the command by name or its new path", repoID, command)
+		return &setupError{fmt.Sprintf("setup for %s could not run %s: command not found. If it moved (a toolchain update can replace a versioned path), point the repository's setup at the command by name or its new path", repoID, command)}
 	}
-	return fmt.Errorf("setup for %s exited %d", repoID, code)
+	return &setupError{fmt.Sprintf("setup for %s exited %d", repoID, code)}
+}
+
+// setupFailed records a setup command that failed on its own, so an explicit resume can run setup
+// again. Anything else (a cancelled run, a workspace that changed under the guard) leaves setup
+// marked as running, and the retained work has to be inspected first.
+func (c *Coordinator) setupFailed(id, repoID string, failure error) error {
+	var failed *setupError
+	if !errors.As(failure, &failed) || error(failed) != failure {
+		return failure
+	}
+	if _, err := c.update(id, func(current map[string]any) error {
+		return updateWorkspace(current, repoID, func(target map[string]any) {
+			delete(target, "setupRunning")
+			target["setupFailed"] = failure.Error()
+		})
+	}, nil); err != nil {
+		return errors.Join(failure, err)
+	}
+	return failure
+}
+
+// setupRetryable reports a workspace whose setup failed cleanly: it exists, no stage has run in it
+// and setup is not running, so resuming runs setup again.
+func setupRetryable(entry map[string]any) bool {
+	return text(entry["workspaceRoot"]) != "" && entry["workspaceDraft"] == nil && entry["setupCompleted"] != true && entry["setupRunning"] != true && text(entry["setupFailed"]) != ""
+}
+
+// abandonedDraft reports a workspace whose preparation started and failed before anything was
+// left on disk, so preparing it again cannot discard work.
+func abandonedDraft(entry map[string]any) bool {
+	draft := object(entry["workspaceDraft"])
+	root := text(draft["root"])
+	if text(entry["workspaceRoot"]) != "" || root == "" || !filepath.IsAbs(root) {
+		return false
+	}
+	_, err := os.Lstat(root)
+	return errors.Is(err, os.ErrNotExist)
 }
