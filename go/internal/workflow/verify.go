@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"relay.local/relay/internal/harness"
 	"relay.local/relay/internal/verification"
@@ -85,7 +86,21 @@ func (s *verificationSession) prompt(worker string, entries []stageWorkspace) (s
 	if err != nil {
 		return "", err
 	}
-	return "\nSUPERVISED VERIFICATION:\nUse this helper for every verification check. Choose checks appropriate to the touched surfaces and repository guidance; do not infer whole-repository coverage. Each reported check must exactly match its supervised repository, cwd, command, argument list and exit code. Include requirements and their check indices in the structured verification report. Diagnostic checks may be marked --purpose diagnostic and do not satisfy verification requirements. Never claim a check ran unless the helper completed it. Results from earlier attempts cannot be reused in this stage, whatever prior handoffs suggest: run every check you report through the helper in this session and return an empty verification.reuse list.\n" + string(encoded), nil
+	configured := []string{}
+	for _, value := range s.entries {
+		repository := object(object(value)["repository"])
+		if text(repository["verificationMode"]) != "commands" {
+			continue
+		}
+		for _, item := range array(repository["checks"]) {
+			configured = append(configured, text(repository["id"])+": "+verification.CommandLine(object(item)))
+		}
+	}
+	mandatory := ""
+	if len(configured) > 0 {
+		mandatory = " These configured checks are mandatory; run each through the helper exactly as written, with the same command and arguments and no added flags: " + strings.Join(configured, "; ") + "."
+	}
+	return "\nSUPERVISED VERIFICATION:\nUse this helper for every verification check. Choose checks appropriate to the touched surfaces and repository guidance; do not infer whole-repository coverage. Each reported check must exactly match its supervised repository, cwd, command, argument list and exit code. Include requirements and their check indices in the structured verification report. Diagnostic checks may be marked --purpose diagnostic and do not satisfy verification requirements. Never claim a check ran unless the helper completed it. Results from earlier attempts cannot be reused in this stage, whatever prior handoffs suggest: run every check you report through the helper in this session and return an empty verification.reuse list." + mandatory + "\n" + string(encoded), nil
 }
 
 func (s *verificationSession) finish(result harness.RunResult, runErr error) ([]any, error) {
@@ -103,6 +118,13 @@ func (s *verificationSession) finish(result harness.RunResult, runErr error) ([]
 		return journal, errors.Join(runErr, closeErr)
 	}
 	if result.Guard.Before.Combined != s.fingerprint || result.Guard.After.Combined != s.fingerprint {
+		if names, more := workspace.ChangedPaths(result.Guard.Before, result.Guard.After, 8); len(names) > 0 {
+			list := strings.Join(names, ", ")
+			if more > 0 {
+				list += fmt.Sprintf(" and %d more", more)
+			}
+			return journal, fmt.Errorf("workspace changed during verification (%s); inspect the retained work. If these are build or cache files, add them to the repository's build and cache patterns", list)
+		}
 		return journal, errors.New("workspace changed during verification; inspect the retained work")
 	}
 	var handoff map[string]any

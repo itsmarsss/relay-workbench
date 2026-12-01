@@ -188,9 +188,9 @@ func definitions() []Tool {
 				"planAttemptId": str("Optional plan attempt id from get_task; when given, Relay refuses if a newer plan replaced it."),
 			}, true), "taskId")},
 		{Name: "resolve_blocker", Run: runResolve,
-			Description: "Decide on a blocked task's blocker (get_task shows it): retry (a fresh debugging attempt, optionally with one of the debugger's options), replan (back to planning), pause, or environmental (only for a failed verification check that is not caused by the change; say why in note, for example it fails on main too).",
+			Description: "Decide on a blocked task's blocker (get_task shows it): retry (a fresh debugging attempt, optionally with one of the debugger's options), replan (back to planning), pause, environmental (only for a failed verification check that is not caused by the change; say why in note, for example it fails on main too), or, for a configured check the verifier did not run exactly, equivalent (accept the closest command it ran for this result) or update_check (make that command the configured check). Each is the owner's decision.",
 			Schema: schema(with(map[string]any{
-				"resolution": choice("How to resolve it.", "retry", "replan", "pause", "environmental"),
+				"resolution": choice("How to resolve it.", "retry", "replan", "pause", "environmental", "equivalent", "update_check"),
 				"optionId":   str("Optional debugger option id from the blocker."),
 				"note":       str("Direction for the next attempt. Required for environmental (at least 10 characters)."),
 				"decisionId": str("Optional blocker decisionId from get_task; defaults to the current blocker."),

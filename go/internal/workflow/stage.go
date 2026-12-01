@@ -22,6 +22,8 @@ import (
 
 var ErrStageBusy = errors.New("task already has an active stage")
 
+// RepairLimitError is a stage failure whose explanation for a person (the repair limit, a
+// decision to make) differs from the underlying error it wraps.
 type RepairLimitError struct {
 	Message string
 	Cause   error
@@ -172,6 +174,19 @@ func (s *StageRunner) Run(ctx context.Context, taskID string, options StageOptio
 	var task map[string]any
 	if json.Unmarshal(raw, &task) != nil || task == nil || text(task["id"]) != taskID {
 		return errors.New("invalid stored task")
+	}
+	// A provider failure being retried waits out its backoff first; the task may change meanwhile.
+	if object(task["providerRetry"]) != nil && text(task["status"]) == "queued" {
+		if err = waitForProviderRetry(ctx, task); err != nil {
+			return err
+		}
+		if raw, err = s.Store.Get(taskID); err != nil {
+			return err
+		}
+		task = nil
+		if json.Unmarshal(raw, &task) != nil || task == nil || text(task["id"]) != taskID {
+			return errors.New("invalid stored task")
+		}
 	}
 	stage := text(task["stage"])
 	debugging := object(task["recovery"])["active"] == true && text(object(task["recovery"])["phase"]) == "debug"
@@ -352,7 +367,24 @@ func (s *StageRunner) Run(ctx context.Context, taskID string, options StageOptio
 	if session != nil {
 		evidence, runErr = session.finish(result, runErr)
 	}
-	return s.finish(taskID, id, stage, provider, len(entries), cursor, result, runErr, options.EnabledProviders, evidence, options.MaxRepairRounds, options.MaxRecoveryAttempts)
+	// Before the first repair round, a failed configured check is run on the base commit too: if it
+	// fails there as well, repairing the change cannot fix it, and a person is asked instead.
+	var base *baseCheck
+	if session != nil && number(task["round"]) == 0 && ctx.Err() == nil && verificationFailed(result, runErr) {
+		base = checkOnBase(ctx, task, entries, evidence, options, onEvent)
+	}
+	return s.finish(taskID, id, stage, provider, len(entries), cursor, result, runErr, options.EnabledProviders, evidence, options.MaxRepairRounds, options.MaxRecoveryAttempts, base)
+}
+
+// verificationFailed reports a verification whose checks failed: a supervised check failed while
+// the verifier reported success, or the verifier asked for changes.
+func verificationFailed(result harness.RunResult, runErr error) bool {
+	var failure *verification.ValidationError
+	if runErr != nil {
+		return errors.As(runErr, &failure) && failure.Code == "VERIFICATION_CHECK_FAILED"
+	}
+	var handoff map[string]any
+	return json.Unmarshal(result.Handoff, &handoff) == nil && text(handoff["verdict"]) == "changes_requested"
 }
 
 func debugProvider(task map[string]any, fallback string, enabled map[string]bool) string {
@@ -387,7 +419,7 @@ func debugProvider(task map[string]any, fallback string, enabled map[string]bool
 	return preferred
 }
 
-func (s *StageRunner) finish(taskID, attemptID, stage, provider string, count, cursor int, result harness.RunResult, runErr error, enabled map[string]bool, evidence []any, repairLimit, recoveryLimit int) error {
+func (s *StageRunner) finish(taskID, attemptID, stage, provider string, count, cursor int, result harness.RunResult, runErr error, enabled map[string]bool, evidence []any, repairLimit, recoveryLimit int, base *baseCheck) error {
 	for retry := 0; retry < 5; retry++ {
 		attemptErr := runErr
 		raw, err := s.Store.Get(taskID)
@@ -421,6 +453,14 @@ func (s *StageRunner) finish(taskID, attemptID, stage, provider string, count, c
 		if evidence != nil {
 			attempt["verificationEvidence"] = evidence
 		}
+		if result.SessionID != "" {
+			attempt["sessionId"] = result.SessionID
+		}
+		// The agent's last words are kept only when its result could not be used.
+		var handoffFailure *harness.HandoffError
+		if result.FinalMessage != "" && errors.As(attemptErr, &handoffFailure) {
+			attempt["finalMessage"] = result.FinalMessage
+		}
 		var handoff map[string]any
 		if len(result.Handoff) > 0 {
 			if json.Unmarshal(result.Handoff, &handoff) != nil || handoff == nil {
@@ -432,7 +472,8 @@ func (s *StageRunner) finish(taskID, attemptID, stage, provider string, count, c
 			attemptErr = errors.New("invalid structured handoff")
 		}
 		status := text(task["status"])
-		scheduledRepair := false
+		scheduledRepair, scheduledRetry := false, false
+		retrySummary := ""
 		if status != "running" || text(task["stage"]) != stage {
 			attempt["status"] = "interrupted"
 		} else if attemptErr != nil {
@@ -443,15 +484,31 @@ func (s *StageRunner) finish(taskID, attemptID, stage, provider string, count, c
 				}
 			}
 			var failure *verification.ValidationError
-			if stage == "verify" && errors.As(attemptErr, &failure) && failure.Code == "VERIFICATION_CHECK_FAILED" {
+			if stage == "verify" && base != nil && errors.As(attemptErr, &failure) && failure.Code == "VERIFICATION_CHECK_FAILED" {
+				summary, decision := baseFailureDecision(task, attemptID, base)
+				task["status"], task["error"], task["blockerDecision"] = "blocked", summary, decision
+			} else if stage == "verify" && errors.As(attemptErr, &failure) && failure.Code == "VERIFICATION_CHECK_FAILED" {
 				scheduledRepair = queueRepair(task, attemptErr.Error(), repairLimit)
 				if !scheduledRepair {
 					attemptErr = &RepairLimitError{Message: text(task["error"]), Cause: attemptErr}
 				}
+			} else if stage == "verify" && errors.As(attemptErr, &failure) && failure.Missing != nil {
+				message, decision := configuredCheckDecision(task, attemptID, failure)
+				attempt["error"] = message
+				task["status"], task["error"], task["blockerDecision"] = "blocked", message, decision
+			} else if agent, transient := retryableProvider(attemptErr); transient {
+				if retrySummary, scheduledRetry = scheduleProviderRetry(task, stage, cursor, agent, recoveryLimit, time.Now()); !scheduledRetry {
+					task["status"], task["error"] = "blocked", retrySummary
+				}
 			} else {
 				task["status"], task["error"] = "blocked", attemptErr.Error()
 			}
+			// The stage's caller records the error it returns; keep the explanation written here.
+			if message := text(task["error"]); text(task["status"]) == "blocked" && message != "" && message != attemptErr.Error() {
+				attemptErr = &RepairLimitError{Message: message, Cause: attemptErr}
+			}
 		} else {
+			delete(task, "providerRetry")
 			attempt["handoff"], attempt["status"] = handoff, "complete"
 			included := map[string]bool{}
 			for _, value := range array(attempt["messageIds"]) {
@@ -468,6 +525,9 @@ func (s *StageRunner) finish(taskID, attemptID, stage, provider string, count, c
 				transitionErr = applyDebugResult(task, handoff, result.Guard, repairLimit, recoveryLimit)
 			} else if text(handoff["verdict"]) == "blocked" {
 				_, transitionErr = recovery.Blocked(task, handoff, recoveryLimit, false)
+			} else if stage == "verify" && base != nil && text(handoff["verdict"]) == "changes_requested" {
+				summary, decision := baseFailureDecision(task, attemptID, base)
+				task["status"], task["error"], task["blockerDecision"] = "blocked", summary, decision
 			} else {
 				if rec := object(task["recovery"]); rec != nil && text(rec["phase"]) == "continue" {
 					rec["phase"] = "continued"
@@ -506,13 +566,16 @@ func (s *StageRunner) finish(taskID, attemptID, stage, provider string, count, c
 		if object(task["loopGuard"])["stopped"] == true {
 			entry["type"], entry["source"], entry["summary"] = "health", "relay", task["error"]
 		}
+		if scheduledRetry {
+			entry["type"], entry["source"], entry["summary"] = "recovery", "relay", retrySummary
+		}
 		event, _ := json.Marshal(entry)
 		if _, err = s.Store.CompareAndSwap(taskID, raw, data, event); errors.Is(err, store.ErrTaskChanged) {
 			continue
 		} else if err != nil {
 			return errors.Join(attemptErr, err)
 		}
-		if scheduledRepair {
+		if scheduledRepair || scheduledRetry {
 			return nil
 		}
 		return attemptErr
@@ -531,6 +594,8 @@ func queueRepair(task map[string]any, reason string, limit int) bool {
 	task["reviewedFingerprint"], task["verifiedFingerprint"] = nil, nil
 	if limit < 1 || limit > 10 || int(round) > limit {
 		task["status"], task["error"] = "blocked", "Repair limit reached. "+reason
+		// Not a dead end: a person decides whether to waive, revise, try once more or pause.
+		task["blockerDecision"] = repairLimitDecision(task, reason, int(round)-1)
 		return false
 	}
 	task["stage"], task["status"], task["error"] = "implement", "queued", nil
