@@ -282,6 +282,30 @@ func TestProviderFailuresRetryWithBackoffThenBlock(t *testing.T) {
 	}
 }
 
+// A debugger whose provider fails is retried as the debugger, not replaced by the stage it debugs.
+func TestDebuggerProviderFailureRetriesTheDebugger(t *testing.T) {
+	original := providerRetryDelay
+	providerRetryDelay = func(int, time.Duration) time.Duration { return time.Millisecond }
+	t.Cleanup(func() { providerRetryDelay = original })
+	runner, options, db := stageFixture(t, "investigate", 1, "cat >/dev/null\nprintf '%s\\n' '"+stageHandoff("blocked")+"'")
+	options.MaxRecoveryAttempts = 1
+	options.Harnesses = map[string]harness.Config{"codex": options.Config}
+	if err := runner.Run(context.Background(), stageTaskID, options); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(options.Config.Command, []byte("#!/bin/sh\ncat >/dev/null\necho 'HTTP 503 Service Unavailable' >&2\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := runner.Run(context.Background(), stageTaskID, options); err != nil {
+		t.Fatal(err)
+	}
+	value := readStageTask(t, db)
+	recovery := object(value["recovery"])
+	if value["status"] != "queued" || recovery["active"] != true || recovery["phase"] != "debug" || object(array(value["attempts"])[1])["role"] != "debug" {
+		t.Fatalf("debugger retry lost its recovery: %#v", value)
+	}
+}
+
 func TestProviderRetryWaitsAndCanBeCancelled(t *testing.T) {
 	value := map[string]any{"providerRetry": map[string]any{"retryAt": timestamp(time.Now().Add(time.Hour))}}
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)

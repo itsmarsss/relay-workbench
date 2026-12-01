@@ -478,11 +478,6 @@ func (s *StageRunner) finish(taskID, attemptID, stage, provider string, count, c
 			attempt["status"] = "interrupted"
 		} else if attemptErr != nil {
 			attempt["status"], attempt["error"] = "failed", attemptErr.Error()
-			if text(attempt["role"]) == "debug" {
-				if state := object(task["recovery"]); state != nil {
-					state["active"], state["phase"] = false, "stopped"
-				}
-			}
 			var failure *verification.ValidationError
 			if stage == "verify" && base != nil && errors.As(attemptErr, &failure) && failure.Code == "VERIFICATION_CHECK_FAILED" {
 				summary, decision := baseFailureDecision(task, attemptID, base)
@@ -502,6 +497,12 @@ func (s *StageRunner) finish(taskID, attemptID, stage, provider string, count, c
 				}
 			} else {
 				task["status"], task["error"] = "blocked", attemptErr.Error()
+			}
+			// A failed debugger stops its recovery, unless the provider failed and it runs again.
+			if text(attempt["role"]) == "debug" && !scheduledRetry {
+				if state := object(task["recovery"]); state != nil {
+					state["active"], state["phase"] = false, "stopped"
+				}
 			}
 			// The stage's caller records the error it returns; keep the explanation written here.
 			if message := text(task["error"]); text(task["status"]) == "blocked" && message != "" && message != attemptErr.Error() {
