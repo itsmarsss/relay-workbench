@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"relay.local/relay/internal/agentmcp"
 	"relay.local/relay/internal/assistant"
 	"relay.local/relay/internal/httpapi"
 	"relay.local/relay/internal/process"
@@ -196,6 +197,10 @@ func main() {
 	}
 	if len(os.Args) > 1 && os.Args[1] == "--internal-assistant-mcp" {
 		os.Exit(assistant.MCPClient(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
+	// relay-go mcp: an MCP server on stdio that manages the running Relay through its HTTP API.
+	if len(os.Args) > 1 && os.Args[1] == "mcp" {
+		os.Exit(agentmcp.Main(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "--internal-worker" {
 		os.Exit(process.Worker(os.Args[2:]))

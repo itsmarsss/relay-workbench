@@ -50,6 +50,9 @@ func CompletedPlan(task map[string]any) map[string]any {
 	return object(completedPlanAttempt(task)["handoff"])
 }
 
+// CompletedPlanAttempt is the plan run a person approves: its id is the approval's planAttemptId.
+func CompletedPlanAttempt(task map[string]any) map[string]any { return completedPlanAttempt(task) }
+
 func completedPlanAttempt(task map[string]any) map[string]any {
 	attempts := array(task["attempts"])
 	follow := object(task["followUpContext"])

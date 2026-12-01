@@ -132,6 +132,12 @@ func compactTask(value map[string]any) map[string]any {
 	return out
 }
 
+// CompactTask and CompactActivity give agents outside Relay (relay-go mcp) the same views.
+func CompactTask(value map[string]any) map[string]any { return compactTask(value) }
+func CompactActivity(rows []json.RawMessage, limit int) []any {
+	return compactActivity(rows, limit)
+}
+
 // compactActivity keeps the events a person would read (state changes, handoffs, decisions,
 // failures) and drops streamed agent output, newest first.
 func compactActivity(rows []json.RawMessage, limit int) []any {
