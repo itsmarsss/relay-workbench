@@ -165,23 +165,7 @@ func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	if path == "/api/inbox" && r.Method == "GET" {
-		rows, err := s.store.All()
-		if err != nil {
-			result(w, nil, err, 200)
-			return true
-		}
-		items := []map[string]any{}
-		for _, raw := range rows {
-			var task map[string]any
-			if json.Unmarshal(raw, &task) != nil {
-				continue
-			}
-			state, _ := task["status"].(string)
-			if state == "awaiting_plan" || state == "awaiting_final" || state == "blocked" || state == "interrupted" {
-				items = append(items, map[string]any{"taskId": task["id"], "title": task["title"], "status": state, "stage": task["stage"], "summary": task["error"], "updatedAt": task["updatedAt"]})
-			}
-		}
-		respond(w, 200, map[string]any{"items": items})
+		s.inboxRoute(w, r)
 		return true
 	}
 	if strings.HasPrefix(path, "/api/tasks/") && strings.HasSuffix(path, "/history") && r.Method == "GET" {

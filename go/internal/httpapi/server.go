@@ -393,6 +393,8 @@ func workflowAction(path string) (string, string, bool) {
 	return parts[0], parts[1], true
 }
 
+// Decisions (approve, accept, resolve, publish) run without the request's cancellation: the
+// person's page closing mid-way must not abandon a decision they made.
 func (s *Server) runWorkflowAction(w http.ResponseWriter, r *http.Request, id, action string) {
 	body, err := requestObject(w, r)
 	if err != nil {
@@ -406,7 +408,7 @@ func (s *Server) runWorkflowAction(w http.ResponseWriter, r *http.Request, id, a
 			respond(w, 400, map[string]string{"error": "Refresh and select a task repository before publishing"})
 			return
 		}
-		result, err := s.workflow.Publish(r.Context(), id, revision, repositoryID)
+		result, err := s.workflow.Publish(context.WithoutCancel(r.Context()), id, revision, repositoryID)
 		if errors.Is(err, os.ErrNotExist) {
 			respond(w, 404, map[string]string{"error": "Task not found"})
 		} else if err != nil {
@@ -447,7 +449,7 @@ func (s *Server) runWorkflowAction(w http.ResponseWriter, r *http.Request, id, a
 				return
 			}
 		}
-		result, err := s.workflow.Resolve(r.Context(), id, revision, decisionID, resolution, optionID, note)
+		result, err := s.workflow.Resolve(context.WithoutCancel(r.Context()), id, revision, decisionID, resolution, optionID, note)
 		if errors.Is(err, os.ErrNotExist) {
 			respond(w, 404, map[string]string{"error": "Task not found"})
 		} else if err != nil {
@@ -485,7 +487,7 @@ func (s *Server) runWorkflowAction(w http.ResponseWriter, r *http.Request, id, a
 				return
 			}
 		}
-		result, err := s.workflow.Approve(r.Context(), id, optionID, note, attemptID, revision)
+		result, err := s.workflow.Approve(context.WithoutCancel(r.Context()), id, optionID, note, attemptID, revision)
 		if errors.Is(err, os.ErrNotExist) {
 			respond(w, 404, map[string]string{"error": "Task not found"})
 		} else if err != nil {
@@ -501,7 +503,7 @@ func (s *Server) runWorkflowAction(w http.ResponseWriter, r *http.Request, id, a
 			respond(w, 400, map[string]string{"error": "Refresh the task before accepting"})
 			return
 		}
-		result, err := s.workflow.Accept(r.Context(), id, revision)
+		result, err := s.workflow.Accept(context.WithoutCancel(r.Context()), id, revision)
 		if errors.Is(err, os.ErrNotExist) {
 			respond(w, 404, map[string]string{"error": "Task not found"})
 		} else if err != nil {

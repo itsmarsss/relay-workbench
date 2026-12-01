@@ -112,7 +112,8 @@ func TestProposalsRequireFreshHumanDecisionAndLivePermission(t *testing.T) {
 	if a.calls != 0 {
 		t.Fatal("agent executed proposal")
 	}
-	result, err := s.Decide(context.Background(), c.ID, map[string]any{"proposalId": p.ID, "decision": "approve"})
+	_, err = s.Decide(context.Background(), c.ID, map[string]any{"proposalId": p.ID, "decision": "approve"})
+	result := settled(t, s, p.ID)
 	if err != nil || result.Status != "applied" || a.calls != 1 {
 		t.Fatalf("%#v %v", result, err)
 	}
@@ -130,7 +131,8 @@ func TestProposalsRequireFreshHumanDecisionAndLivePermission(t *testing.T) {
 	if _, err = configService.Replace(config.Revision, config.Value); err != nil {
 		t.Fatal(err)
 	}
-	result, err = s.Decide(context.Background(), c.ID, map[string]any{"proposalId": p.ID, "decision": "approve"})
+	_, err = s.Decide(context.Background(), c.ID, map[string]any{"proposalId": p.ID, "decision": "approve"})
+	result = settled(t, s, p.ID)
 	if err != nil || result.Status != "failed" || a.calls != 1 {
 		t.Fatal("revoked proposal ran")
 	}

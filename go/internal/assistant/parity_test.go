@@ -83,21 +83,10 @@ func TestGatedProposalsOnlyApplyAfterExactHumanDecision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, operation := range []string{"approve", "accept", "publish", "resolve"} {
-		previous := a.calls
-		proposal, err := s.propose(chat, "propose_task_change", map[string]any{"taskId": value["id"], "operation": operation, "body": map[string]any{}, "reason": "User requested this action"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if previous != a.calls {
-			t.Fatal("proposal applied immediately")
-		}
-		decided, err := s.Decide(context.Background(), chat.ID, map[string]any{"proposalId": proposal.ID, "decision": "approve"})
-		if err != nil || decided.Status != "applied" || a.calls != previous+1 {
-			t.Fatalf("decision: %#v %v", decided, err)
-		}
-		if _, err := s.Decide(context.Background(), chat.ID, map[string]any{"proposalId": proposal.ID, "decision": "approve"}); err == nil {
-			t.Fatal("proposal replayed")
+	// A gate the task is not at is refused when proposed (gates_test.go covers each gate).
+	for _, operation := range []string{"approve", "accept", "publish"} {
+		if _, err := s.propose(chat, "propose_task_change", map[string]any{"taskId": value["id"], "operation": operation, "body": map[string]any{}, "reason": "User requested this action"}); err == nil || a.calls != 0 {
+			t.Fatalf("%s proposed for a draft", operation)
 		}
 	}
 	proposal, err := s.propose(chat, "propose_task_change", map[string]any{"taskId": value["id"], "operation": "edit", "body": map[string]any{"title": "Updated"}, "reason": "Rename"})
@@ -128,7 +117,8 @@ func TestStorageProposalRequiresApprovalAndFreshPolicy(t *testing.T) {
 		t.Fatal("policy changed without approval")
 	}
 	id := proposal.(Proposal).ID
-	decided, err := s.Decide(context.Background(), chat.ID, map[string]any{"proposalId": id, "decision": "approve"})
+	_, err = s.Decide(context.Background(), chat.ID, map[string]any{"proposalId": id, "decision": "approve"})
+	decided := settled(t, s, id)
 	if err != nil || decided.Status != "applied" {
 		t.Fatalf("storage decision: %#v %v", decided, err)
 	}
@@ -145,7 +135,8 @@ func TestStorageProposalRequiresApprovalAndFreshPolicy(t *testing.T) {
 	if _, err := service.Replace(current.Revision, changed); err != nil {
 		t.Fatal(err)
 	}
-	decided, err = s.Decide(context.Background(), chat.ID, map[string]any{"proposalId": proposal.(Proposal).ID, "decision": "approve"})
+	_, err = s.Decide(context.Background(), chat.ID, map[string]any{"proposalId": proposal.(Proposal).ID, "decision": "approve"})
+	decided = settled(t, s, proposal.(Proposal).ID)
 	if err != nil || decided.Status != "failed" {
 		t.Fatal("stale policy applied")
 	}

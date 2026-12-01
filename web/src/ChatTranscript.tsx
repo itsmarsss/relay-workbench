@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Markdown } from './Markdown';
 import { Icon } from './UI';
+import { GatedPreview } from './Decisions';
+import { operationLabels, type Preview } from './approvals';
 import {
   approvalOutcome,
   approvalText,
@@ -24,6 +26,7 @@ export type Decide = (
   approval: Approval,
   decision: 'allow' | 'always' | 'deny',
   reason?: string,
+  selected?: string[],
 ) => Promise<void>;
 
 function pretty(value: unknown) {
@@ -148,37 +151,65 @@ function ToolRow({
   );
 }
 
-// ConfirmCard is a step waiting for the person, with exactly what will run.
-export function ConfirmCard({ approval, onDecide }: { approval: Approval; onDecide: Decide }) {
+// ConfirmCard is a step waiting for the person, with exactly what will run. A Relay decision
+// (approve, accept, publish…) shows its artefact instead of the raw call; for several tasks each
+// one has a checkbox and only the checked ones run.
+export function ConfirmCard({
+  approval,
+  onDecide,
+}: {
+  approval: Approval & { preview?: Preview };
+  onDecide: Decide;
+}) {
+  const items = approval.preview?.items || [],
+    operation = approval.preview?.operation || '';
   const [reason, setReason] = useState(''),
     [asking, setAsking] = useState(false),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [selected, setSelected] = useState(() => items.map((item) => item.taskId));
   async function decide(decision: 'allow' | 'always' | 'deny') {
     setBusy(true);
     try {
-      await onDecide(approval, decision, decision === 'deny' ? reason : undefined);
+      await onDecide(
+        approval,
+        decision,
+        decision === 'deny' ? reason : undefined,
+        items.length > 1 && decision !== 'deny' ? selected : undefined,
+      );
     } finally {
       setBusy(false);
     }
   }
   const label = approval.command ? 'Command' : 'Tool';
+  const title = items.length
+    ? `${operationLabels[operation] || operation}${items.length > 1 ? ` · ${items.length} tasks` : ''}?`
+    : `Allow ${approval.rule}?`;
   return (
     <section className="confirm-card" role="group" aria-label={`Confirm: ${approval.rule}`}>
       <header>
         <Icon name="alert" size={15} />
-        <strong>Allow {approval.rule}?</strong>
+        <strong>{title}</strong>
       </header>
       <p>{approval.reason}</p>
-      <div className="confirm-what">
-        <small>
-          {label}
-          {approval.cwd ? ` · in ${approval.cwd}` : ''}
-          {!approval.command && approval.tool ? ` · ${approval.tool}` : ''}
-        </small>
-        <pre>
-          <code>{approvalText(approval)}</code>
-        </pre>
-      </div>
+      {items.length ? (
+        <GatedPreview
+          operation={operation}
+          items={items}
+          selected={selected}
+          onSelect={items.length > 1 ? setSelected : undefined}
+        />
+      ) : (
+        <div className="confirm-what">
+          <small>
+            {label}
+            {approval.cwd ? ` · in ${approval.cwd}` : ''}
+            {!approval.command && approval.tool ? ` · ${approval.tool}` : ''}
+          </small>
+          <pre>
+            <code>{approvalText(approval)}</code>
+          </pre>
+        </div>
+      )}
       {asking && (
         <label className="field confirm-reason">
           Why not? (optional, Relay tells the agent)
@@ -206,11 +237,11 @@ export function ConfirmCard({ approval, onDecide }: { approval: Approval; onDeci
         <button
           type="button"
           className="primary"
-          disabled={busy}
+          disabled={busy || (items.length > 1 && !selected.length)}
           onClick={() => void decide('allow')}
         >
           <Icon name="check" size={15} />
-          Allow
+          {items.length > 1 ? `Allow ${selected.length} selected` : 'Allow'}
         </button>
         <button
           type="button"

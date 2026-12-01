@@ -1,0 +1,470 @@
+import { useEffect, useRef, useState } from 'react';
+import { Markdown } from './Markdown';
+import { DiffLines, EffectView, Gates, GatedPreview, Tradeoffs } from './Decisions';
+import { request, useSession, Notice } from './Session';
+import { Icon } from './UI';
+import { approvalText } from './chat-transcript';
+import { ago, plainSummary, stageNames } from './presentation';
+import {
+  effectHeadline,
+  kindLabels,
+  operationLabels,
+  primaryLabel,
+  primaryRequest,
+  selectable,
+  type InboxItem,
+} from './approvals';
+
+// The approval inbox: every decision waiting on the person, oldest first, each with its primary
+// action on the card. Chat proposals and operator confirmations about a task's current gate are
+// folded into that task's card, so a decision appears once.
+
+// useInbox loads the inbox for the whole app (the nav badge, the page title and the page share
+// one list, so their counts agree) and reloads it whenever Relay reports a change.
+export function useInbox(token: string | undefined, changes: unknown) {
+  const [items, setItems] = useState<InboxItem[]>([]),
+    [loading, setLoading] = useState(true),
+    [error, setError] = useState('');
+  const latest = useRef(0);
+  useEffect(() => {
+    if (!token) return;
+    let timer: number | undefined;
+    const load = () => {
+      const id = ++latest.current;
+      request<{ items: InboxItem[] }>('/api/inbox', token)
+        .then((value) => {
+          if (id === latest.current) {
+            setItems(value.items || []);
+            setError('');
+          }
+        })
+        .catch((failure) => {
+          if (id === latest.current)
+            setError(failure instanceof Error ? failure.message : 'Could not load the inbox.');
+        })
+        .finally(() => setLoading(false));
+    };
+    const soon = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(load, 150);
+    };
+    load();
+    window.addEventListener('relay-data-change', soon);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('relay-data-change', soon);
+    };
+  }, [token, changes]);
+  return { items, loading, error };
+}
+
+const clipName = (name = '') => (name.length > 48 ? name.slice(0, 47) + '…' : name);
+
+// A confirmation card is named for what it decides: "Approve plan · 2 tasks", or the command.
+function confirmationTitle(item: InboxItem) {
+  const preview = item.approval?.preview,
+    count = preview?.items?.length || 0;
+  if (count)
+    return `${operationLabels[preview?.operation || ''] || preview?.operation}${count > 1 ? ` · ${count} tasks` : ''}`;
+  return item.approval?.rule ? `Allow ${item.approval.rule}?` : item.title || 'Confirmation';
+}
+
+function changed() {
+  window.dispatchEvent(new Event('relay-data-change'));
+}
+
+function Confirmation({ item, onDone }: { item: InboxItem; onDone: () => void }) {
+  const { bootstrap } = useSession();
+  const approval = item.approval!,
+    items = approval.preview?.items || [],
+    operation = approval.preview?.operation || '';
+  const [selected, setSelected] = useState(() => items.map((row) => row.taskId)),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState('');
+  async function decide(decision: 'allow' | 'always' | 'deny') {
+    setBusy(true);
+    setError('');
+    try {
+      await request(`/api/chats/${item.chatId}/permission`, bootstrap?.token, {
+        approvalId: approval.id,
+        decision,
+        ...(items.length > 1 && decision !== 'deny' ? { selected } : {}),
+      });
+      onDone();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not answer.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="inbox-confirmation">
+      <p className="muted">
+        <Icon name="chat" size={14} /> The operator in “{clipName(item.chatName)}” is waiting:{' '}
+        {approval.reason}
+      </p>
+      {items.length ? (
+        <GatedPreview
+          operation={operation}
+          items={items}
+          selected={selected}
+          onSelect={items.length > 1 ? setSelected : undefined}
+        />
+      ) : (
+        <pre className="tool-command">
+          <code>{approvalText(approval)}</code>
+        </pre>
+      )}
+      {error && <Notice>{error}</Notice>}
+      <div className="record-actions">
+        <button
+          type="button"
+          className="text-button danger"
+          disabled={busy}
+          onClick={() => void decide('deny')}
+        >
+          Deny
+        </button>
+        <button type="button" disabled={busy} onClick={() => void decide('always')}>
+          Allow for this chat
+        </button>
+        <button
+          type="button"
+          className="primary"
+          disabled={busy || (items.length > 1 && !selected.length)}
+          onClick={() => void decide('allow')}
+        >
+          <Icon name="check" size={15} />
+          {items.length > 1 ? `Allow ${selected.length} selected` : 'Allow'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function CardBody({ item }: { item: InboxItem }) {
+  switch (item.kind) {
+    case 'plan': {
+      const option = item.plan?.recommended;
+      return option ? (
+        <div className="decision-effect">
+          <strong>{option.title}</strong> <span className="gate is-met">Recommended</span>
+          <Tradeoffs text={option.tradeoffs} />
+          {!!item.plan?.optionCount && item.plan.optionCount > 1 && (
+            <small className="muted">
+              {item.plan.optionCount - 1} other {item.plan.optionCount === 2 ? 'option' : 'options'}{' '}
+              on the task page
+            </small>
+          )}
+        </div>
+      ) : (
+        <p className="muted">The planner made no recommendation; choose on the task page.</p>
+      );
+    }
+    case 'final':
+      return (
+        <div className="decision-effect">
+          <Gates effect={item} />
+          <DiffLines diff={item.diff} />
+        </div>
+      );
+    case 'publish':
+      return (
+        <EffectView
+          operation="publish"
+          effect={{
+            repository: item.repository,
+            branch: item.branch,
+            title: item.title,
+            diff: item.diff,
+          }}
+        />
+      );
+    case 'proposal': {
+      const p = item.proposal!;
+      return (
+        <div className="decision-effect">
+          <p className="decision-headline">
+            {effectHeadline(p.operation || '', p.effect)}
+            <span className="muted"> · from “{item.chatName}”</span>
+          </p>
+          {p.kind === 'task' && (
+            <EffectView
+              operation={p.operation || ''}
+              effect={p.effect}
+              before={p.before}
+              body={p.body}
+            />
+          )}
+          {!!p.changes?.length && (
+            <ul className="decision-changes">
+              {p.changes.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          )}
+          {item.stale && <Notice>{item.stale}</Notice>}
+          {p.error && <Notice>{p.error}</Notice>}
+          {p.status === 'applying' && <p className="muted">Applying…</p>}
+        </div>
+      );
+    }
+  }
+  return null;
+}
+
+function InboxCard({
+  item,
+  checked,
+  onCheck,
+  onOpen,
+}: {
+  item: InboxItem;
+  checked: boolean;
+  onCheck: (value: boolean) => void;
+  onOpen: (id: string) => void;
+}) {
+  const { bootstrap } = useSession();
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState(''),
+    [confirming, setConfirming] = useState(false);
+  const label = primaryLabel(item),
+    action = primaryRequest(item);
+  async function run(path: string, body: Record<string, unknown>) {
+    setBusy(true);
+    setError('');
+    try {
+      await request(path, bootstrap?.token, body);
+      changed();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not record the decision.');
+    } finally {
+      setBusy(false);
+      setConfirming(false);
+    }
+  }
+  const stage = stageNames[item.stage || ''];
+  const folded = item.confirmation;
+  const kind =
+    item.kind === 'proposal'
+      ? `${kindLabels.proposal} · ${operationLabels[item.operation || ''] || item.operation}`
+      : kindLabels[item.kind] || item.kind;
+  // Publishing pushes and opens a pull request: one more look, on the card, before it goes.
+  const needsLook = item.kind === 'publish' && !folded;
+  return (
+    <article className={`inbox-card surface${item.stale ? ' is-stale' : ''}`} data-kind={item.kind}>
+      <div className="inbox-card-head">
+        {selectable(item) && (
+          <input
+            type="checkbox"
+            aria-label={`Select ${item.title || kind}`}
+            checked={checked}
+            onChange={(event) => onCheck(event.target.checked)}
+          />
+        )}
+        <span className="attention-meta">
+          <span className="attention-kind">
+            {kind}
+            {stage && ` · ${stage}`}
+          </span>
+          {!!item.repositories?.length && <span>{item.repositories.join(', ')}</span>}
+          {item.at && <time dateTime={item.at}>{ago(item.at)}</time>}
+        </span>
+      </div>
+      {item.taskId ? (
+        <button
+          type="button"
+          className="inbox-title text-button"
+          onClick={() => onOpen(item.taskId!)}
+        >
+          {item.title || 'Task'}
+          <Icon name="arrow" size={14} />
+        </button>
+      ) : (
+        <strong className="inbox-title">{confirmationTitle(item)}</strong>
+      )}
+      {item.summary && item.kind !== 'proposal' && (
+        <p className="attention-reason">{plainSummary(item.summary)}</p>
+      )}
+      {item.kind !== 'confirmation' && <CardBody item={item} />}
+      {!!item.proposals?.length && (
+        <p className="muted">
+          <Icon name="chat" size={14} /> Also proposed in “{item.proposals[0]!.chatName}”; deciding
+          here answers it.
+        </p>
+      )}
+      {(item.kind === 'confirmation' || folded) && (
+        <Confirmation item={folded || item} onDone={changed} />
+      )}
+      {error && <Notice>{error}</Notice>}
+      {!folded && item.kind !== 'confirmation' && (
+        <div className="record-actions">
+          {item.kind === 'proposal' &&
+            item.proposal &&
+            ['pending', 'failed', 'interrupted'].includes(item.proposal.status) && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void run(`/api/chats/${item.chatId}/proposal`, {
+                    proposalId: item.proposal!.id,
+                    decision: 'reject',
+                  })
+                }
+              >
+                {item.proposal.status === 'pending' ? 'Decline' : 'Dismiss'}
+              </button>
+            )}
+          {item.kind === 'branch-update' && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void run(`/api/tasks/${item.taskId}/update-branch`, {
+                  taskRevision: item.taskRevision,
+                  repositoryId: item.repositoryId,
+                  action: 'discard',
+                })
+              }
+            >
+              Discard
+            </button>
+          )}
+          {item.taskId && ['plan', 'final', 'blocker', 'stopped'].includes(item.kind) && (
+            <button type="button" onClick={() => onOpen(item.taskId!)}>
+              {item.kind === 'blocker'
+                ? 'Decide'
+                : item.kind === 'plan'
+                  ? 'All options'
+                  : item.kind === 'final'
+                    ? 'Review changes'
+                    : 'Open'}
+            </button>
+          )}
+          {confirming && (
+            <button type="button" disabled={busy} onClick={() => setConfirming(false)}>
+              Cancel
+            </button>
+          )}
+          {label && action && (
+            <button
+              type="button"
+              className="primary"
+              disabled={busy || !bootstrap}
+              onClick={() =>
+                needsLook && !confirming ? setConfirming(true) : void run(action.path, action.body)
+              }
+            >
+              {busy ? 'Working…' : confirming ? 'Publish now' : label}
+            </button>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
+export function InboxPage({
+  items,
+  loading,
+  error,
+  onOpen,
+}: {
+  items: InboxItem[];
+  loading: boolean;
+  error?: string;
+  onOpen: (id: string) => void;
+}) {
+  const { bootstrap } = useSession();
+  const [picked, setPicked] = useState<string[]>([]),
+    [busy, setBusy] = useState(false),
+    [failures, setFailures] = useState<string[]>([]);
+  const choosable = items.filter(selectable),
+    chosen = choosable.filter((item) => picked.includes(item.id));
+  async function approveSelected() {
+    setBusy(true);
+    setFailures([]);
+    const failed: string[] = [];
+    for (const item of chosen) {
+      const action = primaryRequest(item);
+      if (!action) continue;
+      try {
+        await request(action.path, bootstrap?.token, action.body);
+      } catch (failure) {
+        failed.push(
+          `${item.title || item.id}: ${failure instanceof Error ? failure.message : 'failed'}`,
+        );
+      }
+    }
+    setFailures(failed);
+    setPicked([]);
+    setBusy(false);
+    changed();
+  }
+  return (
+    <section className="inbox-page" aria-busy={loading}>
+      <div className="page-title">
+        <div>
+          <h1>Approval inbox</h1>
+          <p>
+            {loading && !items.length
+              ? 'Loading…'
+              : items.length
+                ? `${items.length} ${items.length === 1 ? 'decision waits' : 'decisions wait'} on you, oldest first.`
+                : 'Nothing is waiting on you.'}
+          </p>
+        </div>
+        {!!choosable.length && (
+          <div className="inbox-toolbar">
+            <label className="inline">
+              <input
+                type="checkbox"
+                checked={chosen.length === choosable.length}
+                onChange={(event) =>
+                  setPicked(event.target.checked ? choosable.map((item) => item.id) : [])
+                }
+              />
+              Select all
+            </label>
+            <button
+              type="button"
+              className="primary"
+              disabled={busy || !chosen.length}
+              onClick={() => void approveSelected()}
+            >
+              <Icon name="check" size={15} />
+              {busy ? 'Working…' : `Approve selected${chosen.length ? ` (${chosen.length})` : ''}`}
+            </button>
+          </div>
+        )}
+      </div>
+      {error && <Notice>{error}</Notice>}
+      {!!failures.length && (
+        <Notice>
+          <Markdown text={failures.map((line) => `- ${line}`).join('\n')} />
+        </Notice>
+      )}
+      <div className="inbox-list">
+        {items.map((item) => (
+          <InboxCard
+            key={item.id}
+            item={item}
+            checked={picked.includes(item.id)}
+            onCheck={(value) =>
+              setPicked((current) =>
+                value ? [...current, item.id] : current.filter((id) => id !== item.id),
+              )
+            }
+            onOpen={onOpen}
+          />
+        ))}
+      </div>
+      {!loading && !items.length && (
+        <div className="empty-state">
+          <h2>All caught up</h2>
+          <p>Relay will surface the next decision here.</p>
+        </div>
+      )}
+    </section>
+  );
+}

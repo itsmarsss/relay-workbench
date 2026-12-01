@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  effectHeadline,
+  evidenceLine,
+  groupProposals,
+  pageTitle,
+  pendingConfirmations,
+  primaryLabel,
+  primaryRequest,
+  selectable,
+  type InboxItem,
+  type Proposal,
+} from './approvals.ts';
+
+test('a card leads with exactly what its button does', () => {
+  assert.equal(
+    effectHeadline('approve', { option: { id: 'a', title: 'Focused fix' }, recommended: true }),
+    'Approve “Focused fix” (recommended)',
+  );
+  assert.equal(
+    effectHeadline('accept', { diff: { summary: '2 files changed, 9 insertions(+)' } }),
+    'Accept the result · 2 files changed, 9 insertions(+)',
+  );
+  assert.equal(
+    effectHeadline('publish', { repository: 'calc', branch: 'relay/fix' }),
+    'Open a draft pull request for calc from relay/fix',
+  );
+  assert.equal(
+    effectHeadline('pause', { run: { stage: 'implement' } }),
+    'Pause the running implementation stage',
+  );
+  // Never "No field changes" for a workflow action.
+  assert.equal(effectHeadline('start', {}), 'Start the task');
+});
+
+test('verification and review read as what was checked on these files', () => {
+  assert.equal(
+    evidenceLine('Verified', { current: true, checks: 3, failing: 0 }),
+    'Verified · 3 checks passed',
+  );
+  assert.equal(
+    evidenceLine('Verified', { current: true, checks: 2, failing: 1 }),
+    'Verified · 1 of 2 checks failing',
+  );
+  assert.equal(evidenceLine('Reviewed', { current: false }), 'Not reviewed on these files');
+  assert.equal(evidenceLine('Verified', { waived: true }), 'Verification waived');
+});
+
+test('proposals keep their order and one answer’s batch becomes one card', () => {
+  const p = (id: string, createdAt: string, extra: Partial<Proposal> = {}): Proposal => ({
+    id,
+    kind: 'task',
+    reason: 'r',
+    status: 'pending',
+    body: {},
+    createdAt,
+    messageId: 'm1',
+    operation: 'accept',
+    ...extra,
+  });
+  const groups = groupProposals([
+    p('c', '3'),
+    p('a', '1'),
+    p('b', '2'),
+    p('d', '4', { operation: 'pause' }),
+    p('e', '5', { status: 'applied' }),
+  ]);
+  assert.deepEqual(
+    groups.map((group) => group.map((item) => item.id)),
+    [['a', 'b', 'c'], ['d'], ['e']],
+  );
+});
+
+test('inbox primary actions answer the chat that waits, or act on the gate', () => {
+  const plan: InboxItem = {
+    id: 'plan:t',
+    kind: 'plan',
+    taskId: 't',
+    taskRevision: 'rev',
+    plan: { planAttemptId: 'p1', recommended: { id: 'a', title: 'Focused' } },
+  };
+  assert.deepEqual(primaryRequest(plan), {
+    path: '/api/tasks/t/approve-plan',
+    body: { optionId: 'a', planAttemptId: 'p1', taskRevision: 'rev' },
+  });
+  assert.equal(primaryLabel(plan), 'Approve recommended');
+  const folded: InboxItem = {
+    id: 'final:t',
+    kind: 'final',
+    taskId: 't',
+    taskRevision: 'rev',
+    confirmation: {
+      id: 'confirmation:x',
+      kind: 'confirmation',
+      chatId: 'c1',
+      approval: {
+        id: 'x',
+        tool: 'mcp__relay__run_task_action',
+        rule: 'relay accept',
+        reason: '',
+        status: 'pending',
+        createdAt: '',
+        preview: { operation: 'accept', items: [] },
+      },
+    },
+  };
+  assert.deepEqual(primaryRequest(folded), {
+    path: '/api/chats/c1/permission',
+    body: { approvalId: 'x', decision: 'allow' },
+  });
+  assert.equal(primaryLabel(folded), 'Allow');
+  const proposal: InboxItem = {
+    id: 'proposal:p',
+    kind: 'proposal',
+    chatId: 'c2',
+    proposal: { id: 'p', kind: 'task', reason: '', status: 'failed', body: {} },
+  };
+  assert.deepEqual(primaryRequest(proposal)?.body, { proposalId: 'p', decision: 'retry' });
+  assert.equal(primaryLabel(proposal), 'Refresh and retry');
+  assert.equal(selectable({ ...proposal, stale: 'the plan was replaced' }), false);
+  assert.equal(pendingConfirmations([plan, folded]), 1);
+});
+
+test('the tab title shows what waits, confirmations first', () => {
+  assert.equal(pageTitle('Relay', 0, 0), 'Relay');
+  assert.equal(pageTitle('Relay', 3, 0), '(3) Relay');
+  assert.equal(pageTitle('Relay', 3, 1), '(3) Confirm a step · Relay');
+});

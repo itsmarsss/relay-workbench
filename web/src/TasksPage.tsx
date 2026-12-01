@@ -313,6 +313,22 @@ export function TasksPage({
       });
     } catch {}
   }
+  // Final acceptance from the board: the same decision as on the task page, on its revision.
+  async function accept(task: Task) {
+    try {
+      await mutation.run(`/api/tasks/${task.id}/accept`, { taskRevision: task.taskRevision });
+    } catch {}
+  }
+  async function setParked(task: Task, parked: boolean) {
+    try {
+      await mutation.run(
+        `/api/tasks/${task.id}/status-override`,
+        parked
+          ? { taskRevision: task.taskRevision, value: 'parked', lane: 'parked' }
+          : { taskRevision: task.taskRevision, value: null },
+      );
+    } catch {}
+  }
   async function saveOrder(order: string[]) {
     if (order.join() === boardOrder(tasks).join()) return;
     setPlaced(order);
@@ -485,6 +501,18 @@ export function TasksPage({
       )}
       {filters.layout === 'board' && task.status === 'awaiting_plan' && !task.statusOverride && (
         <QuickApprove task={task} className="card-quick" label="Approve recommended" />
+      )}
+      {filters.layout === 'board' && task.status === 'awaiting_final' && !task.statusOverride && (
+        <button
+          type="button"
+          className="card-quick"
+          disabled={mutation.busy}
+          title="Accept the verified, reviewed result"
+          onClick={() => void accept(task)}
+        >
+          <Icon name="check" size={14} />
+          Accept
+        </button>
       )}
       <button
         className="icon-button card-menu"
@@ -787,6 +815,44 @@ export function TasksPage({
                 Start investigation
               </button>
             )}
+            {menu.task.status === 'awaiting_final' && !menu.task.statusOverride && (
+              <button
+                disabled={mutation.busy}
+                onClick={() => {
+                  const task = menu.task;
+                  setMenu(null);
+                  void accept(task);
+                }}
+              >
+                <Icon name="check" size={15} />
+                Accept result
+              </button>
+            )}
+            {taskLane(menu.task) === 'parked' ? (
+              <button
+                disabled={mutation.busy}
+                onClick={() => {
+                  const task = menu.task;
+                  setMenu(null);
+                  void setParked(task, false);
+                }}
+              >
+                <Icon name="bolt" size={15} />
+                Unpark
+              </button>
+            ) : (
+              <button
+                disabled={mutation.busy}
+                onClick={() => {
+                  const task = menu.task;
+                  setMenu(null);
+                  void setParked(task, true);
+                }}
+              >
+                <Icon name="pause" size={15} />
+                Park
+              </button>
+            )}
             <div className="menu-field">
               <Icon name="board" size={15} />
               <span>Column</span>
@@ -800,7 +866,7 @@ export function TasksPage({
                 }}
               />
             </div>
-            {menu.task.statusOverride && (
+            {menu.task.statusOverride && taskLane(menu.task) !== 'parked' && (
               <button
                 onClick={() => {
                   void mutation
