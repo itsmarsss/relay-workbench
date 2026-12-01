@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Modal } from './Modal';
 import { Notice, request, useSession } from './Session';
+import { ProviderIcon, Select, providerName } from './UI';
+import { asObject } from './task-data';
 
 type Command = { command: string; args: string[]; why: string; source: string };
 type Note = { name: string; why: string; source: string };
@@ -21,6 +23,8 @@ type SetupState = {
   steps?: { display: string; kind: string; exit: number; output: string }[];
 };
 const show = (command: Command) => [command.command, ...command.args].join(' ');
+// The agents that can be held to reading a repository.
+const setupAgents = ['claude', 'codex'];
 
 // An agent reads a throwaway copy of the repository and proposes how to set it up; the person
 // picks what to keep, Relay saves it and tests it once in another throwaway copy.
@@ -42,7 +46,12 @@ export function RepositorySetup({
     [keepSetup, setKeepSetup] = useState<boolean[]>([]),
     [keepChecks, setKeepChecks] = useState<boolean[]>([]),
     [useChecks, setUseChecks] = useState(true),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    // '' lets Relay choose: the agent routed to investigation, else any usable one.
+    [agent, setAgent] = useState('');
+  const harnesses = asObject(bootstrap?.config.harnesses) || {},
+    routed = String(asObject(bootstrap?.config.routing)?.investigate || ''),
+    agents = setupAgents.filter((id) => asObject(harnesses[id])?.enabled === true);
   async function call(action: string, extra: Record<string, unknown> = {}) {
     if (!bootstrap) return;
     setError('');
@@ -90,7 +99,10 @@ export function RepositorySetup({
   }
   async function ask() {
     setBusy(true);
-    await call('propose', note.trim() ? { feedback: note.trim() } : {});
+    await call('propose', {
+      ...(note.trim() ? { feedback: note.trim() } : {}),
+      ...(agent ? { provider: agent } : {}),
+    });
     setNote('');
     setBusy(false);
   }
@@ -127,9 +139,34 @@ export function RepositorySetup({
             changes. Nothing is saved or run until you choose what to keep.
           </p>
         )}
+        {!running && !reviewing && agents.length > 1 && (
+          <label className="field">
+            Agent
+            <Select
+              label="Setup agent"
+              value={agent}
+              options={[
+                {
+                  value: '',
+                  label: setupAgents.includes(routed)
+                    ? `As routed (${providerName(routed)})`
+                    : 'As routed',
+                  detail: 'The agent routed to investigation',
+                },
+                ...agents.map((id) => ({
+                  value: id,
+                  label: providerName(id),
+                  icon: <ProviderIcon provider={id} size={22} />,
+                })),
+              ]}
+              onChange={setAgent}
+            />
+          </label>
+        )}
         {running && (
           <p role="status" className="repository-setup-running">
             {state?.summary}
+            {state?.provider ? ` (${providerName(state.provider)})` : ''}
           </p>
         )}
         {state?.status === 'error' && <Notice>{state.summary}</Notice>}

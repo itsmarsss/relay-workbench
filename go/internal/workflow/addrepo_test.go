@@ -226,6 +226,40 @@ func TestAnAgentProposesSetupAndNothingRunsUntilItIsApproved(t *testing.T) {
 	}
 }
 
+func TestRepositorySetupUsesTheChosenOrRoutedAgent(t *testing.T) {
+	c, db, _, _ := coordinatorFixture(t, "exit 0")
+	config, _ := (task.ConfigurationService{Store: db}).Read()
+	harnesses := object(config.Value["harnesses"])
+	codex := text(object(harnesses["codex"])["command"])
+	object(harnesses["claude"])["enabled"] = true
+	object(harnesses["claude"])["command"] = codex
+	config.Value["routing"] = map[string]any{"investigate": "codex", "plan": "claude"}
+	if _, err := (task.ConfigurationService{Store: db}).Replace(config.Revision, config.Value); err != nil {
+		t.Fatal(err)
+	}
+	if provider, _, err := c.setupAgent(""); err != nil || provider != "codex" {
+		t.Fatalf("routed agent: %q %v", provider, err)
+	}
+	if provider, _, err := c.setupAgent("claude"); err != nil || provider != "claude" {
+		t.Fatalf("chosen agent: %q %v", provider, err)
+	}
+	if _, _, err := c.setupAgent("pi"); err == nil {
+		t.Fatal("accepted an agent that cannot be held to reading")
+	}
+	// Routed to an agent that is not installed: the next usable one runs instead.
+	config, _ = (task.ConfigurationService{Store: db}).Read()
+	object(object(config.Value["harnesses"])["codex"])["command"] = "relay-no-such-agent"
+	if _, err := (task.ConfigurationService{Store: db}).Replace(config.Revision, config.Value); err != nil {
+		t.Fatal(err)
+	}
+	if provider, _, err := c.setupAgent(""); err != nil || provider != "claude" {
+		t.Fatalf("fallback agent: %q %v", provider, err)
+	}
+	if _, _, err := c.setupAgent("codex"); err == nil || !strings.Contains(err.Error(), "not installed") {
+		t.Fatalf("chosen missing agent: %v", err)
+	}
+}
+
 func TestSetupOutputDropsTerminalColourCodes(t *testing.T) {
 	if got := tailText("\x1b[31mfailed\x1b[0m here\x1b]0;title\x07", 100); got != "failed here" {
 		t.Fatalf("got %q", got)
