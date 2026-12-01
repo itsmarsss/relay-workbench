@@ -33,6 +33,29 @@ func truthy(value any) bool {
 		return true
 	}
 }
+
+// artifactPatterns validates a repository's build and cache patterns: gitignore-style names
+// such as __pycache__/, *.pyc or node_modules/.cache/, relative to the repository.
+func artifactPatterns(value any) ([]any, error) {
+	items, ok := value.([]any)
+	if !ok || len(items) > 100 {
+		return nil, errors.New("Build and cache patterns must be a list of at most 100 patterns")
+	}
+	result := make([]any, 0, len(items))
+	for _, item := range items {
+		pattern, ok := item.(string)
+		pattern = strings.TrimSpace(pattern)
+		if !ok || pattern == "" || strings.Trim(pattern, "/") == "" || len(pattern) > 200 || strings.ContainsAny(pattern, "\x00\n\r") || strings.HasPrefix(pattern, "!") || strings.Contains(pattern, "..") {
+			return nil, errors.New("Each build and cache pattern is one relative path pattern of at most 200 characters")
+		}
+		if _, err := filepath.Match(strings.Trim(pattern, "/"), ""); err != nil {
+			return nil, errors.New("Invalid build and cache pattern: " + pattern)
+		}
+		result = append(result, pattern)
+	}
+	return result, nil
+}
+
 func commandList(value any) ([]any, error) {
 	if value == nil {
 		return []any{}, nil
@@ -302,6 +325,15 @@ func ValidateConfig(raw map[string]any) (map[string]any, error) {
 				return nil, errors.New("Branch prefix may only use letters, digits, '.', '_', '-' and '/'")
 			}
 			result[len(result)-1].(map[string]any)["branchPrefix"] = value
+		}
+		// Build and cache files a check or an agent leaves behind (__pycache__/, target/) that are
+		// not part of the work. Absent means Relay's defaults; an empty list means none.
+		if value, exists := profile["artifactPatterns"]; exists && value != nil {
+			patterns, err := artifactPatterns(value)
+			if err != nil {
+				return nil, err
+			}
+			result[len(result)-1].(map[string]any)["artifactPatterns"] = patterns
 		}
 	}
 	config["repositories"] = result

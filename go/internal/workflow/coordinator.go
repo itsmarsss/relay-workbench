@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"relay.local/relay/internal/storage"
 	"relay.local/relay/internal/store"
 	"relay.local/relay/internal/task"
+	"relay.local/relay/internal/verification"
 	"relay.local/relay/internal/workspace"
 )
 
@@ -198,9 +200,10 @@ func (c *Coordinator) recoverInterrupted() error {
 				// Nothing of Relay's was running: the person's terminal closed with the restart.
 				current["status"] = "interrupted"
 				current["error"] = "Relay restarted while you had control, so your terminal closed. Your changes are kept; take control again or resume."
+				current["interruption"] = map[string]any{"reason": "restart", "at": timestamp(time.Now()), "stage": current["stage"], "manual": true}
 			} else if current["status"] == "running" || current["status"] == "queued" {
-				current["status"] = "interrupted"
-				current["error"] = "Relay stopped before this stage finished. Inspect the retained workspace before resuming."
+				// Relay stopped without shutting down cleanly (a crash, a killed process).
+				markRestartInterrupted(current, time.Now())
 			}
 			if restore := object(current["checkpointRestore"]); restore["status"] == "preparing" {
 				restore["status"] = "interrupted"
@@ -502,6 +505,7 @@ func (c *Coordinator) enqueueMode(id string, resume, automatic bool) (map[string
 		}
 		if !autoGate {
 			value["status"] = "queued"
+			delete(value, "interruption")
 		}
 		value["error"] = nil
 		return nil
@@ -792,7 +796,9 @@ func (c *Coordinator) Resolve(ctx context.Context, id, revision, decisionID, res
 	if err := c.waitAtGate(ctx, id, "blocked"); err != nil {
 		return nil, err
 	}
-	if resolution != "retry" && resolution != "replan" && resolution != "pause" && resolution != "environmental" {
+	// equivalent and update_check answer a configured check that verification did not run exactly:
+	// accept the closest command it ran for this result, or make that command the configured one.
+	if resolution != "retry" && resolution != "replan" && resolution != "pause" && resolution != "environmental" && resolution != "equivalent" && resolution != "update_check" {
 		return nil, errors.New("choose a valid blocker resolution")
 	}
 	if resolution == "environmental" && len(strings.TrimSpace(note)) < 10 {
@@ -810,16 +816,23 @@ func (c *Coordinator) Resolve(ctx context.Context, id, revision, decisionID, res
 	if err != nil {
 		return nil, err
 	}
-	if revision == "" || store.TaskRevision(raw) != revision {
-		return nil, errors.New("Blocker changed; refresh before deciding")
-	}
 	var value map[string]any
-	if json.Unmarshal(raw, &value) != nil || value == nil || text(value["status"]) != "blocked" {
-		return nil, errors.New("task is not awaiting a blocker decision")
+	if json.Unmarshal(raw, &value) != nil || value == nil {
+		return nil, errors.New("invalid stored task")
 	}
+	// Say so when there is nothing to decide, rather than suggesting the decision moved.
 	decision := object(value["blockerDecision"])
-	if decision == nil || decision["resolved"] == true || decisionID == "" || text(decision["id"]) != decisionID {
+	if text(value["status"]) != "blocked" || decision == nil || decision["resolved"] == true {
+		return nil, errors.New("this task has no open decision; refresh to see its current state, or retry the stage")
+	}
+	if revision == "" || store.TaskRevision(raw) != revision || decisionID == "" || text(decision["id"]) != decisionID {
 		return nil, errors.New("Blocker changed; refresh before deciding")
+	}
+	if (resolution == "equivalent" || resolution == "update_check") && (text(decision["kind"]) != "configured_check" || object(decision["closest"]) == nil || object(decision["missing"]) == nil) {
+		return nil, errors.New("only a configured check with a passing closest command can be accepted as equivalent")
+	}
+	if resolution == "environmental" && decision["waiver"] == false {
+		return nil, errors.New("this decision is not about a failed check, so it cannot be waived as environmental")
 	}
 	var selected map[string]any
 	if optionID != "" {
@@ -894,8 +907,11 @@ func (c *Coordinator) Resolve(ctx context.Context, id, revision, decisionID, res
 	// on the mainline too, a local service is missing). The verified work goes on to independent
 	// review with that note attached; the waiver is recorded and final acceptance stays human.
 	var waiver map[string]any
-	if resolution == "environmental" {
+	if resolution == "environmental" || resolution == "equivalent" || resolution == "update_check" {
 		if text(value["stage"]) != "verify" {
+			if resolution != "environmental" {
+				return nil, errors.New("only a blocked verification can accept an equivalent check")
+			}
 			return nil, errors.New("only a blocked verification can be marked environmental")
 		}
 		attempts := array(value["attempts"])
@@ -911,6 +927,17 @@ func (c *Coordinator) Resolve(ctx context.Context, id, revision, decisionID, res
 			return nil, errors.New("the last verification did not leave a stable workspace to review; retry it instead")
 		}
 		waiver = map[string]any{"type": "verification_waiver", "source": "user", "at": timestamp(time.Now()), "fingerprint": fingerprint, "attemptId": last["id"], "note": strings.TrimSpace(note)}
+		if resolution != "environmental" {
+			// The person accepts a command the verifier did run, and which passed on these files, in
+			// place of the configured one; updating the check also makes it the configured one.
+			waiver["type"], waiver["repositoryId"], waiver["configured"], waiver["equivalent"] = "check_equivalence", decision["repositoryId"], decision["missing"], decision["closest"]
+			if resolution == "update_check" {
+				waiver["type"] = "check_update"
+				if err = c.replaceConfiguredCheck(value, text(decision["repositoryId"]), object(decision["missing"]), object(decision["closest"])); err != nil {
+					return nil, err
+				}
+			}
+		}
 	}
 	decision["resolved"], decision["resolution"] = true, resolution
 	value["loopGuardAcknowledgedAt"], value["loopGuard"] = len(array(value["attempts"])), nil
@@ -919,8 +946,10 @@ func (c *Coordinator) Resolve(ctx context.Context, id, revision, decisionID, res
 	if selected != nil {
 		direction = fmt.Sprintf("Debugger direction selected: %s. %s Tradeoffs: %s. %s", text(selected["title"]), text(selected["description"]), text(selected["tradeoffs"]), direction)
 	}
-	if waiver != nil {
+	if waiver != nil && resolution == "environmental" {
 		direction = "A person marked the failed verification check as environmental, not caused by this change: " + direction + " Review the change on its merits; do not rerun the waived check."
+	} else if waiver != nil {
+		direction = strings.TrimSpace("A person accepted `" + verification.CommandLine(object(decision["closest"])) + "`, which passed, in place of the configured check `" + verification.CommandLine(object(decision["missing"])) + "` for this result. " + direction)
 	}
 	if direction != "" {
 		messageID, err := stageUUID()
@@ -930,7 +959,7 @@ func (c *Coordinator) Resolve(ctx context.Context, id, revision, decisionID, res
 		value["messages"] = append(array(value["messages"]), map[string]any{"id": messageID, "at": timestamp(time.Now()), "role": "user", "text": direction, "delivery": "pending"})
 	}
 	switch resolution {
-	case "environmental":
+	case "environmental", "equivalent", "update_check":
 		value["approvals"] = append(array(value["approvals"]), waiver)
 		value["verifiedFingerprint"], value["stage"], value["status"], value["repositoryCursor"] = waiver["fingerprint"], "review", "queued", 0
 		value["recovery"], value["error"] = nil, nil
@@ -955,6 +984,10 @@ func (c *Coordinator) Resolve(ctx context.Context, id, revision, decisionID, res
 			handoff["summary"] = "Diagnose the blocked workflow."
 		}
 		value["recovery"] = nil
+		// Trying again after the repair limit grants one more repair round, not a fresh set.
+		if text(decision["kind"]) == "repair_limit" && repairs > 0 {
+			value["round"] = float64(repairs - 1)
+		}
 		if recoveryLimit < 1 {
 			recoveryLimit = 1
 		}
@@ -985,6 +1018,59 @@ func (c *Coordinator) Resolve(ctx context.Context, id, revision, decisionID, res
 	c.jobs[id] = job
 	go c.run(jobCtx, id, limit, timeout, repairs, recoveryLimit, enabled, configs, job)
 	return value, nil
+}
+
+// replaceConfiguredCheck makes the command verification ran the repository's configured check in
+// place of the one it did not run, in Relay's settings and in the task's copy of them. It is only
+// called for a person's explicit decision.
+func (c *Coordinator) replaceConfiguredCheck(value map[string]any, repositoryID string, missing, closest map[string]any) error {
+	replace := func(profile map[string]any) bool {
+		changed := false
+		checks := array(profile["checks"])
+		for index, item := range checks {
+			check := object(item)
+			if text(check["command"]) == text(missing["command"]) && reflect.DeepEqual(nonNilArray(check["args"]), nonNilArray(missing["args"])) {
+				checks[index] = map[string]any{"command": closest["command"], "args": nonNilArray(closest["args"])}
+				changed = true
+			}
+		}
+		return changed
+	}
+	for _, entry := range append(array(value["repositories"]), value) {
+		if profile := object(object(entry)["repository"]); text(profile["id"]) == repositoryID {
+			replace(profile)
+		}
+	}
+	for attempt := 0; attempt < 3; attempt++ {
+		config, err := (task.ConfigurationService{Store: c.store}).Read()
+		if err != nil {
+			return err
+		}
+		found := false
+		for _, item := range array(config.Value["repositories"]) {
+			if profile := object(item); text(profile["id"]) == repositoryID {
+				found = replace(profile) || found
+			}
+		}
+		if !found {
+			// Already replaced, or the repository's settings changed since; the task's copy is updated.
+			return nil
+		}
+		if _, err = (task.ConfigurationService{Store: c.store}).Replace(config.Revision, config.Value); errors.Is(err, store.ErrConfigChanged) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		return nil
+	}
+	return errors.New("settings changed repeatedly; try again")
+}
+
+func nonNilArray(value any) []any {
+	if items := array(value); items != nil {
+		return items
+	}
+	return []any{}
 }
 
 // Diff is a bounded read-only preview; it never serves as approval evidence.
@@ -1336,24 +1422,45 @@ func (c *Coordinator) finishError(id string, failure error) {
 		return
 	}
 	cancelled := errors.Is(failure, context.Canceled) || errors.Is(failure, process.ErrCancelled)
-	kind := "blocked"
-	if cancelled {
+	c.mu.Lock()
+	// Relay is closing: the work was stopped by the restart, not by a person.
+	restarting := c.closed
+	c.mu.Unlock()
+	kind, summary := "blocked", failure.Error()
+	if cancelled && restarting {
+		kind, summary = "interrupted", "Interrupted by a Relay restart; workspace and activity retained."
+	} else if cancelled {
 		kind = "paused"
 	}
 	_, err := c.update(id, func(value map[string]any) error {
 		if text(value["status"]) != "queued" && text(value["status"]) != "running" && text(value["status"]) != "blocked" && text(value["status"]) != "awaiting_plan" {
 			return errTaskNoLongerActive
 		}
-		if cancelled {
+		if cancelled && restarting {
+			if text(value["status"]) == "awaiting_plan" {
+				// Only automation at the plan gate stopped; the gate itself still waits for a person.
+				return errTaskNoLongerActive
+			}
+			// Nothing resumes on its own after the restart; the person sees what was interrupted.
+			markRestartInterrupted(value, time.Now())
+		} else if cancelled {
 			value["status"], value["error"] = "paused", "Workflow stopped. The workspace and activity are retained."
 		} else {
 			value["status"], value["error"] = "blocked", failure.Error()
 		}
 		return nil
-	}, map[string]any{"type": kind, "summary": failure.Error()})
+	}, map[string]any{"type": kind, "summary": summary})
 	if err != nil && !errors.Is(err, errTaskNoLongerActive) {
 		log.Printf("Could not record workflow failure for %s: %v", id, err)
 	}
+}
+
+// markRestartInterrupted records work a Relay restart stopped. The task waits for a person to
+// resume it; the interruption names the restart and when it happened.
+func markRestartInterrupted(value map[string]any, now time.Time) {
+	value["status"] = "interrupted"
+	value["error"] = "Interrupted by a Relay restart. The workspace and activity are retained; resume when you are ready."
+	value["interruption"] = map[string]any{"reason": "restart", "at": timestamp(now), "stage": value["stage"]}
 }
 
 func (c *Coordinator) Pause(id string) error {
@@ -1640,6 +1747,23 @@ func (c *Coordinator) setup(ctx context.Context, id string, guard storage.Guard,
 	for _, entry := range entries {
 		profile := object(entry["repository"])
 		repoID, cwd := text(profile["id"]), text(entry["workspace"])
+		name := text(profile["name"])
+		if name == "" {
+			name = repoID
+		}
+		// Build and cache files this repository's tools leave behind are not part of the work.
+		var patterns []string
+		if configured, ok := profile["artifactPatterns"].([]any); ok {
+			patterns = []string{}
+			for _, item := range configured {
+				if pattern := text(item); pattern != "" {
+					patterns = append(patterns, pattern)
+				}
+			}
+		}
+		if err := workspace.SetArtifactPatterns(text(entry["workspaceRoot"]), patterns); err != nil {
+			return fmt.Errorf("record build and cache patterns for %s: %w", name, err)
+		}
 		if entry["setupCompleted"] == true {
 			continue
 		}
@@ -1669,7 +1793,7 @@ func (c *Coordinator) setup(ctx context.Context, id string, guard storage.Guard,
 			}
 			executable, found := movedCommand(text(command["command"]))
 			if !found {
-				return c.setupFailed(id, repoID, setupFailure(repoID, executable, 127))
+				return c.setupFailed(id, repoID, setupFailure(name, executable, args, 127, ""))
 			}
 			_, err = workspace.GuardedRun(ctx, lease, id, workspaces, workspace.WriteOne, repoID, guard, inspector, func(runCtx context.Context) error {
 				result, runErr := process.Run(runCtx, process.Options{WorkerExecutable: c.worker, WorkerArgs: c.args, Command: executable, Args: args, Directory: cwd, Environment: env, Timeout: timeout, MaxOutputBytes: 8 * 1024 * 1024, OnLine: func(eventCtx context.Context, line, stream string) error {
@@ -1684,7 +1808,12 @@ func (c *Coordinator) setup(ctx context.Context, id string, guard storage.Guard,
 					return runErr
 				}
 				if result.ExitCode != 0 {
-					return setupFailure(repoID, text(command["command"]), result.ExitCode)
+					// The cause (an install's npm ERR!, say) is at the end of the output, usually stderr.
+					output := lastLines(result.Stderr, 20, 4000)
+					if output == "" {
+						output = lastLines(result.Stdout, 20, 4000)
+					}
+					return setupFailure(name, text(command["command"]), args, result.ExitCode, output)
 				}
 				return nil
 			})
@@ -1699,6 +1828,9 @@ func (c *Coordinator) setup(ctx context.Context, id string, guard storage.Guard,
 			}
 		}
 		_, err = c.update(id, func(current map[string]any) error {
+			if text(object(current["setupFailure"])["repository"]) == name {
+				delete(current, "setupFailure")
+			}
 			return updateWorkspace(current, repoID, func(target map[string]any) {
 				target["setupCompleted"] = true
 				delete(target, "setupFailed")
@@ -1730,18 +1862,28 @@ func movedCommand(command string) (string, bool) {
 
 // setupError is a setup command that ran to completion, or never started, and failed. Nothing
 // else went wrong around it, so setup can simply run again.
-type setupError struct{ message string }
+type setupError struct {
+	message string
+	// details are shown on the task's setup failure: the command and the end of its output.
+	details map[string]any
+}
 
 func (e *setupError) Error() string { return e.message }
 
-// setupFailure explains a failed setup command. A command that could not be found (exit 127) is
-// named, since the usual cause is a program that moved, such as a toolchain update replacing a
-// versioned install path.
-func setupFailure(repoID, command string, code int) error {
-	if code == 127 {
-		return &setupError{fmt.Sprintf("setup for %s could not run %s: command not found. If it moved (a toolchain update can replace a versioned path), point the repository's setup at the command by name or its new path", repoID, command)}
+// setupFailure explains a failed setup command by repository name and command. A command that
+// could not be found (exit 127) is named, since the usual cause is a program that moved, such as
+// a toolchain update replacing a versioned install path.
+func setupFailure(repository, command string, args []string, code int, output string) error {
+	values := make([]any, len(args))
+	for i, arg := range args {
+		values[i] = arg
 	}
-	return &setupError{fmt.Sprintf("setup for %s exited %d", repoID, code)}
+	line := verification.CommandLine(map[string]any{"command": command, "args": values})
+	details := map[string]any{"repository": repository, "command": line, "code": code, "output": output}
+	if code == 127 {
+		return &setupError{fmt.Sprintf("Setup for %s could not run %s: command not found. If it moved (a toolchain update can replace a versioned path), point the repository's setup at the command by name or its new path", repository, command), details}
+	}
+	return &setupError{fmt.Sprintf("Setup for %s failed: `%s` exited %d", repository, line, code), details}
 }
 
 // setupFailed records a setup command that failed on its own, so an explicit resume can run setup
@@ -1753,10 +1895,15 @@ func (c *Coordinator) setupFailed(id, repoID string, failure error) error {
 		return failure
 	}
 	if _, err := c.update(id, func(current map[string]any) error {
-		return updateWorkspace(current, repoID, func(target map[string]any) {
+		if err := updateWorkspace(current, repoID, func(target map[string]any) {
 			delete(target, "setupRunning")
 			target["setupFailed"] = failure.Error()
-		})
+		}); err != nil {
+			return err
+		}
+		// The card shows the command and the end of its output, not only an exit code.
+		current["setupFailure"] = failed.details
+		return nil
 	}, nil); err != nil {
 		return errors.Join(failure, err)
 	}

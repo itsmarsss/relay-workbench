@@ -76,6 +76,10 @@ func Summarize(raw json.RawMessage) (map[string]any, error) {
 	if repo := object(task["repository"]); repo != nil {
 		result["repository"] = map[string]any{"id": repo["id"], "name": repo["name"]}
 	}
+	// Work a Relay restart stopped is listed together, so it can be resumed in one place.
+	if interruption := object(task["interruption"]); interruption != nil && stringValue(task["status"]) == "interrupted" {
+		result["interruption"] = map[string]any{"reason": interruption["reason"], "at": interruption["at"], "stage": interruption["stage"]}
+	}
 	runs := []map[string]any{}
 	indexes := map[string]int{}
 	add := func(run map[string]any) {

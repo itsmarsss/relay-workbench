@@ -61,7 +61,33 @@ export type BlockerPreview = {
   evidence: string[];
   required: string[];
   options: { id: string; title: string; description: string; tradeoffs: string }[];
+  // repair_limit, base_failure, configured_check, or '' for an agent-reported blocker.
+  kind: string;
+  // What the stage's own agent reported, when the summary is the debugger's diagnosis.
+  reported: string;
+  diagnosed: boolean;
+  // The server allows waiving the failed check as environmental.
+  waiver: boolean;
+  suggestedNote: string;
+  // A configured check that was not run, and the passing command closest to it.
+  missing: string;
+  closest: string;
 };
+export function commandLine(value: unknown): string {
+  const command = asObject(value);
+  if (!command || typeof command.command !== 'string') return '';
+  const args = Array.isArray(command.args)
+    ? command.args.filter((arg): arg is string => typeof arg === 'string')
+    : [];
+  return [
+    command.command,
+    ...args.map((arg) =>
+      /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`,
+    ),
+  ]
+    .join(' ')
+    .slice(0, 2000);
+}
 export function currentBlocker(value: unknown): BlockerPreview | null {
   const task = asObject(value),
     blocker = asObject(task?.blockerDecision);
@@ -106,7 +132,41 @@ export function currentBlocker(value: unknown): BlockerPreview | null {
     evidence: strings(blocker.evidence),
     required: strings(blocker.required),
     options,
+    kind: asText(blocker.kind, 100),
+    reported: asText(blocker.reported, 20000),
+    diagnosed: typeof blocker.diagnosisAttemptId === 'string' && !!blocker.diagnosisAttemptId,
+    waiver: blocker.waiver === true || (blocker.waiver !== false && task.stage === 'verify'),
+    suggestedNote: asText(blocker.suggestedNote, 2000),
+    missing: commandLine(blocker.missing),
+    closest: commandLine(blocker.closest),
   };
+}
+// The verification waiver behind the current verified files, if a person waived a failed check.
+export function currentWaiver(value: unknown): { note: string; type: string } | null {
+  const task = asObject(value);
+  if (!task || typeof task.verifiedFingerprint !== 'string' || !task.verifiedFingerprint)
+    return null;
+  const approvals = Array.isArray(task.approvals) ? task.approvals.map(asObject) : [];
+  const waiver = approvals.findLast(
+    (item) =>
+      (item?.type === 'verification_waiver' ||
+        item?.type === 'check_equivalence' ||
+        item?.type === 'check_update') &&
+      item.fingerprint === task.verifiedFingerprint,
+  );
+  return waiver ? { note: asText(waiver.note, 2000), type: asText(waiver.type, 100) } : null;
+}
+// Tasks a Relay restart stopped, oldest interruption first.
+export function restartInterrupted<T extends { status: string; interruption?: unknown }>(
+  tasks: T[],
+): T[] {
+  return tasks
+    .filter(
+      (task) => task.status === 'interrupted' && asObject(task.interruption)?.reason === 'restart',
+    )
+    .sort((a, b) =>
+      asText(asObject(a.interruption)?.at).localeCompare(asText(asObject(b.interruption)?.at)),
+    );
 }
 export function latestPlan(value: unknown): PlanPreview | null {
   const task = asObject(value);

@@ -225,7 +225,7 @@ func TestInterruptedVerificationDoesNotTriggerDebugger(t *testing.T) {
 	if err := db.Save(raw, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := runner.finish(stageTaskID, "attempt", "verify", "codex", 1, 0, result, finishErr, map[string]bool{"codex": true}, evidence, 3, 2); err == nil {
+	if err := runner.finish(stageTaskID, "attempt", "verify", "codex", 1, 0, result, finishErr, map[string]bool{"codex": true}, evidence, 3, 2, nil); err == nil {
 		t.Fatal("interrupted check succeeded")
 	}
 	task = readStageTask(t, db)

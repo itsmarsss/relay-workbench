@@ -10,7 +10,13 @@ import (
 	"strings"
 )
 
-type ValidationError struct{ Code, Message string }
+type ValidationError struct {
+	Code, Message string
+	// A configured command that was not run carries the command and the closest command that
+	// was, so a person can decide whether the two are equivalent. Message stays unchanged.
+	RepositoryID     string
+	Missing, Closest map[string]any
+}
 
 func (e *ValidationError) Error() string { return e.Message }
 func invalid(message string) error {
@@ -261,9 +267,72 @@ func Validate(handoff map[string]any, entries []any, toolEvidence bool, context 
 				}
 			}
 			if !found {
-				return invalid("Configured commands remain mandatory in mixed verification workspaces")
+				return &ValidationError{Code: "VERIFICATION_REPORT_INVALID", Message: "Configured commands remain mandatory in mixed verification workspaces", RepositoryID: text(repo["id"]), Missing: map[string]any{"command": command["command"], "args": command["args"]}, Closest: closestCheck(command, repo["id"], checks)}
 			}
 		}
 	}
 	return nil
+}
+
+// program is a command's executable without its directory or version suffix, so python3.12,
+// /usr/bin/python3 and python3 compare as one program.
+func program(command any) string {
+	name := text(command)
+	if i := strings.LastIndex(name, "/"); i >= 0 {
+		name = name[i+1:]
+	}
+	return strings.TrimRight(name, "0123456789.")
+}
+
+// closestCheck is the passing reported check of the same program in the same repository whose
+// arguments overlap a configured command's the most (python3 -B test.py for python3 test.py),
+// or nil. It only informs a person's decision; it never satisfies the configured command.
+func closestCheck(command map[string]any, repository any, checks []any) map[string]any {
+	words := func(args any) map[string]bool {
+		set := map[string]bool{}
+		values, _ := list(args)
+		for _, value := range values {
+			set[text(value)] = true
+		}
+		return set
+	}
+	want := words(command["args"])
+	var best map[string]any
+	bestScore := -1.0
+	for _, item := range checks {
+		check := obj(item)
+		code, ok := integer(check["code"])
+		if !ok || code != 0 || !reflect.DeepEqual(check["repositoryId"], repository) || program(check["command"]) != program(command["command"]) {
+			continue
+		}
+		have := words(check["args"])
+		shared := 0
+		for word := range want {
+			if have[word] {
+				shared++
+			}
+		}
+		score := 1.0
+		if union := len(want) + len(have) - shared; union > 0 {
+			score = float64(shared) / float64(union)
+		}
+		if score > bestScore {
+			best, bestScore = map[string]any{"command": check["command"], "args": check["args"], "cwd": check["cwd"], "code": check["code"]}, score
+		}
+	}
+	return best
+}
+
+// CommandLine shows a command and its arguments the way a person would type it.
+func CommandLine(command map[string]any) string {
+	parts := []string{text(command["command"])}
+	values, _ := list(command["args"])
+	for _, value := range values {
+		arg := text(value)
+		if arg == "" || strings.ContainsAny(arg, " \t\"'$`\\|&;<>()*?[]{}") {
+			arg = "'" + strings.ReplaceAll(arg, "'", `'\''`) + "'"
+		}
+		parts = append(parts, arg)
+	}
+	return strings.Join(parts, " ")
 }

@@ -105,7 +105,9 @@ export async function importIssue(
   };
 }
 // environmental: a person attests that a failed verification check is not caused by the change.
-export type BlockerResolution = 'retry' | 'replan' | 'pause' | 'environmental';
+// equivalent and update_check accept the closest command verification ran for a configured check.
+export type BlockerResolution =
+  'retry' | 'replan' | 'pause' | 'environmental' | 'equivalent' | 'update_check';
 export async function resolveBlocker(
   token: string,
   id: string,

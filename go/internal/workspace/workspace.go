@@ -345,24 +345,34 @@ func (r Runner) merging(ctx context.Context, root string) (bool, error) {
 }
 
 func (r Runner) singleFingerprint(ctx context.Context, entry Workspace) (string, error) {
+	fingerprint, _, err := r.fingerprintWithPaths(ctx, entry)
+	return fingerprint, err
+}
+
+// fingerprintWithPaths also returns a cheap signature of each changed path, used only to name
+// what changed when two fingerprints differ. Untracked build and cache artefacts are left out of
+// both: tools write them as they run (Python's __pycache__/), and they are not part of a change.
+func (r Runner) fingerprintWithPaths(ctx context.Context, entry Workspace) (string, map[string]string, error) {
 	if !filepath.IsAbs(entry.Root) {
-		return "", errors.New("workspace root must be absolute")
+		return "", nil, errors.New("workspace root must be absolute")
 	}
 	root, err := filepath.EvalSymlinks(entry.Root)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
+	paths := map[string]string{}
+	artifacts := ArtifactPatterns(root)
 	hash := sha256.New()
 	head, err := r.git(ctx, root, "rev-parse", "HEAD")
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	_, _ = hash.Write([]byte(strings.TrimRight(head, "\r\n")))
 	// The diffs are hashed as they stream, so a large change costs time, not a failure. The bytes
 	// hashed are the same as when they were collected.
 	reads := [][]string{{"diff", "--binary", "HEAD", "--"}, {"diff", "--cached", "--binary", "--"}}
 	if merging, err := r.merging(ctx, root); err != nil {
-		return "", err
+		return "", nil, err
 	} else if merging {
 		// Mid-merge the index holds the whole mainline delta, and patching it twice takes minutes in
 		// a large repository. Object ids identify the same content: the staged changes by blob id,
@@ -377,47 +387,93 @@ func (r Runner) singleFingerprint(ctx context.Context, entry Workspace) (string,
 	}
 	for _, args := range reads {
 		if err := r.gitInto(ctx, root, hash, args...); err != nil {
-			return "", err
+			return "", nil, err
+		}
+	}
+	// Tracked changes are named with their size and modification time: cheap, and enough to say
+	// which files a stage touched.
+	if changed, err := r.git(ctx, root, "diff", "--name-only", "-z", "HEAD", "--"); err == nil {
+		for _, name := range strings.Split(changed, "\x00") {
+			if name == "" || filepath.IsAbs(name) || !within(root, filepath.Join(root, name)) {
+				continue
+			}
+			if info, err := os.Lstat(filepath.Join(root, name)); err == nil {
+				paths[name] = fmt.Sprintf("tracked:%d:%d:%o", info.Size(), info.ModTime().UnixNano(), info.Mode())
+			} else {
+				paths[name] = "deleted"
+			}
 		}
 	}
 	output, err := r.git(ctx, root, "ls-files", "--others", "--exclude-standard", "-z")
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if output != "" && !strings.HasSuffix(output, "\x00") {
-		return "", errors.New("incomplete untracked-file listing")
+		return "", nil, errors.New("incomplete untracked-file listing")
 	}
 	names := strings.Split(output, "\x00")
 	names = names[:len(names)-1]
 	sort.Slice(names, func(i, j int) bool { return jsLess(names[i], names[j]) })
 	for _, name := range names {
-		if name == "" {
+		if name == "" || IsArtifact(artifacts, name) {
 			continue
 		}
 		if filepath.IsAbs(name) || !within(root, filepath.Join(root, name)) {
-			return "", errors.New("untracked path escapes workspace")
+			return "", nil, errors.New("untracked path escapes workspace")
 		}
 		path := filepath.Join(root, name)
 		resolved, err := filepath.EvalSymlinks(path)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		if !within(root, resolved) {
-			return "", errors.New("untracked path escapes workspace")
+			return "", nil, errors.New("untracked path escapes workspace")
 		}
 		content, err := readUntracked(path)
 		if err != nil {
-			return "", fmt.Errorf("untracked file %s: %w", name, err)
+			return "", nil, fmt.Errorf("untracked file %s: %w", name, err)
 		}
 		_, _ = hash.Write([]byte(name))
 		_, _ = hash.Write(content)
+		sum := sha256.Sum256(content)
+		paths[name] = "untracked:" + hex.EncodeToString(sum[:8])
 	}
-	return hex.EncodeToString(hash.Sum(nil)), nil
+	return hex.EncodeToString(hash.Sum(nil)), paths, nil
 }
 
 type FingerprintSnapshot struct {
 	Combined     string
 	Repositories map[string]string
+	// Paths holds, per repository, a signature of each changed path. It only explains a changed
+	// fingerprint; it is never compared in place of one.
+	Paths map[string]map[string]string
+}
+
+// ChangedPaths names the paths whose signatures differ between two snapshots, repository by
+// repository, sorted. Snapshots without path signatures name nothing.
+func ChangedPaths(before, after FingerprintSnapshot, limit int) (names []string, more int) {
+	all := []string{}
+	for repository, later := range after.Paths {
+		earlier := before.Paths[repository]
+		if earlier == nil && before.Paths == nil {
+			continue
+		}
+		for name, signature := range later {
+			if earlier[name] != signature {
+				all = append(all, name)
+			}
+		}
+		for name := range earlier {
+			if _, ok := later[name]; !ok {
+				all = append(all, name)
+			}
+		}
+	}
+	sort.Strings(all)
+	if len(all) > limit {
+		return all[:limit], len(all) - limit
+	}
+	return all, 0
 }
 
 // Snapshot hashes each workspace once and combines results in repository order.
@@ -425,7 +481,7 @@ func (r Runner) Snapshot(ctx context.Context, entries []Workspace) (FingerprintS
 	if len(entries) == 0 {
 		return FingerprintSnapshot{}, errors.New("at least one workspace is required")
 	}
-	snapshot := FingerprintSnapshot{Repositories: map[string]string{}}
+	snapshot := FingerprintSnapshot{Repositories: map[string]string{}, Paths: map[string]map[string]string{}}
 	var joined bytes.Buffer
 	joined.WriteByte('[')
 	for i, entry := range entries {
@@ -435,11 +491,12 @@ func (r Runner) Snapshot(ctx context.Context, entries []Workspace) (FingerprintS
 		if _, exists := snapshot.Repositories[entry.RepositoryID]; exists {
 			return FingerprintSnapshot{}, errors.New("duplicate repository ID")
 		}
-		fingerprint, err := r.singleFingerprint(ctx, entry)
+		fingerprint, paths, err := r.fingerprintWithPaths(ctx, entry)
 		if err != nil {
 			return FingerprintSnapshot{}, err
 		}
 		snapshot.Repositories[entry.RepositoryID] = fingerprint
+		snapshot.Paths[entry.RepositoryID] = paths
 		id, err := jsonString(entry.RepositoryID)
 		if err != nil {
 			return FingerprintSnapshot{}, err

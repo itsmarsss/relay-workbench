@@ -52,6 +52,11 @@ type RunResult struct {
 	Process           process.Result
 	Guard             workspace.GuardResult
 	ArtifactDirectory string
+	// SessionID is the provider conversation the agent used, when it announced one.
+	SessionID string
+	// FinalMessage is the tail of the agent's last message, kept for a person to read when its
+	// structured result could not be used.
+	FinalMessage string
 }
 
 func createDir(parent, name string) (string, os.FileInfo, error) {
@@ -114,6 +119,16 @@ func finalHandoff(raw json.RawMessage, stage string) (json.RawMessage, error) {
 		return nil, err
 	}
 	return append(json.RawMessage(nil), value...), nil
+}
+
+// agentFailure explains an agent run that failed and says whether waiting may fix it.
+func agentFailure(provider string, result process.Result, reported string) error {
+	message := reported
+	if message == "" {
+		message = fmt.Sprintf("%s exited %d: %s", provider, result.ExitCode, limited(result.Stderr, 2000))
+	}
+	transient, delay := ClassifyFailure(message + "\n" + tailUnits(result.Stderr, 4000))
+	return &AgentError{Provider: provider, ExitCode: result.ExitCode, Message: message, Transient: transient, RetryAfter: delay}
 }
 
 func HasApprovedApproach(task map[string]any) bool {
@@ -421,12 +436,16 @@ func Execute(ctx context.Context, request RunRequest) (RunResult, error) {
 			var harnessError string
 			var progress atomic.Int64
 			lastDigest := ""
+			session := ""
 			onLine := func(eventCtx context.Context, line, stream string) error {
 				if err := request.OnEvent(eventCtx, map[string]any{"type": "transcript", "stream": stream, "text": limited(line, 40000)}); err != nil {
 					return err
 				}
 				if stream != "stdout" {
 					return nil
+				}
+				if id := sessionFromLine(request.Provider, line); id != "" {
+					session = id
 				}
 				decoded := Decode(request.Provider, line)
 				if value, ok := decoded["final"].(json.RawMessage); ok {
@@ -510,15 +529,49 @@ func Execute(ctx context.Context, request RunRequest) (RunResult, error) {
 			if err != nil {
 				return err
 			}
+			result.SessionID = session
 			if result.Process.ExitCode != 0 || harnessError != "" {
-				if harnessError == "" {
-					harnessError = fmt.Sprintf("%s exited %d: %s", request.Provider, result.Process.ExitCode, limited(result.Process.Stderr, 2000))
-				}
-				return errors.New(harnessError)
+				return agentFailure(request.Provider, result.Process, harnessError)
 			}
 			result.Handoff, err = finalHandoff(final, executionStage)
 			if err != nil {
-				return err
+				// An agent that finished without its result in the schema is asked once, in the same
+				// conversation when the provider allows it, to restate the result. The guard around
+				// this run covers both turns, so a restatement cannot hide a workspace change.
+				previous := finalText(final)
+				result.FinalMessage = tailUnits(previous, 4000)
+				reason := err.Error()
+				if eventErr := request.OnEvent(runCtx, map[string]any{"type": "recovery", "source": "relay", "summary": "The agent's result did not match the structured handoff (" + reason + "); asking it once to restate its result."}); eventErr != nil {
+					return eventErr
+				}
+				restate, buildErr := buildRestate(request.Provider, request.Config, schemaPath, executionStage, session)
+				if buildErr != nil {
+					return buildErr
+				}
+				prompt := NoSelfCredit + "\n" + restatePrompt(executionStage, reason, previous, session != "")
+				final, harnessError = nil, ""
+				second, runErr := process.Run(runCtx, process.Options{WorkerExecutable: request.WorkerExecutable, WorkerArgs: request.WorkerArgs, Command: restate.Command, Args: restate.Args, Directory: cwd, Input: []byte(prompt), Environment: request.Environment, Timeout: request.Timeout, Progress: &process.ProgressPolicy{LastProgressUnixMillis: &progress}, MaxOutputBytes: 8 * 1024 * 1024, OnLine: onLine})
+				if ownershipErr := verifyArtifacts(); ownershipErr != nil {
+					return errors.Join(runErr, ownershipErr)
+				}
+				if logErr := writeNew(filepath.Join(attemptDir, "restate-stdout.jsonl"), []byte(second.Stdout)); logErr != nil {
+					return errors.Join(runErr, storageError(logErr))
+				}
+				if runErr != nil {
+					return runErr
+				}
+				if session != "" {
+					result.SessionID = session
+				}
+				if second.ExitCode != 0 || harnessError != "" {
+					return agentFailure(request.Provider, second, harnessError)
+				}
+				if text := finalText(final); strings.TrimSpace(text) != "" {
+					result.FinalMessage = tailUnits(text, 4000)
+				}
+				if result.Handoff, err = finalHandoff(final, executionStage); err != nil {
+					return &HandoffError{Reason: err.Error(), FinalMessage: result.FinalMessage, Restated: true}
+				}
 			}
 			if err = writeNew(filepath.Join(attemptDir, "handoff.json"), result.Handoff); err != nil {
 				return storageError(err)

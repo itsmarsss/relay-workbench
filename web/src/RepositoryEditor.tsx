@@ -10,6 +10,31 @@ import { Notice } from './Session';
 import { Modal } from './Modal';
 import { jsonArray, jsonObject } from './forms';
 import type { RelayConfig, RepositoryProfile } from './types';
+// Mirrors workspace.DefaultArtifactPatterns, which applies when a profile names none.
+const defaultArtifactPatterns = [
+  '__pycache__/',
+  '*.pyc',
+  '.pytest_cache/',
+  'node_modules/.cache/',
+  '/target/',
+  '.DS_Store',
+  '*.pyo',
+  '.mypy_cache/',
+  '.ruff_cache/',
+  '.hypothesis/',
+  '.tox/',
+  '.nox/',
+  '.coverage',
+  '.coverage.*',
+  '.eslintcache',
+  '*.tsbuildinfo',
+  '.parcel-cache/',
+  '.turbo/',
+  '.next/cache/',
+  '.gradle/',
+  'Thumbs.db',
+];
+
 export function RepositoryEditor({
   config,
   revision,
@@ -35,6 +60,12 @@ export function RepositoryEditor({
     [instructions, setInstructions] = useState(profile?.instructions || ''),
     [checks, setChecks] = useState(JSON.stringify(profile?.checks || [], null, 2)),
     [setup, setSetup] = useState(JSON.stringify(profile?.setup || [], null, 2)),
+    [artifacts, setArtifacts] = useState(() => {
+      const value = (profile as Record<string, unknown> | undefined)?.artifactPatterns;
+      return Array.isArray(value)
+        ? value.filter((item) => typeof item === 'string').join('\n')
+        : '';
+    }),
     [advanced, setAdvanced] = useState(
       JSON.stringify(
         {
@@ -256,6 +287,13 @@ export function RepositoryEditor({
             checks: commands(checks, 'Required checks'),
             setup: commands(setup, 'Setup commands'),
           } as RepositoryProfile;
+          const patterns = artifacts
+            .split('\n')
+            .map((line) => line.trim())
+            .filter(Boolean);
+          const record = next as Record<string, unknown>;
+          if (patterns.length) record.artifactPatterns = patterns;
+          else delete record.artifactPatterns;
           const updated = structuredClone(config);
           updated.repositories = exists
             ? updated.repositories.map((repo) => (repo.id === id ? next : repo))
@@ -526,6 +564,21 @@ export function RepositoryEditor({
               <p className="form-note">The agent discovers checks from repository guidance.</p>
             )}
             {commandList(setup, 'Setup commands', setSetup)}
+            <label className="field">
+              Build and cache files
+              <textarea
+                rows={3}
+                value={artifacts}
+                placeholder={defaultArtifactPatterns.join('\n')}
+                onChange={(event) => setArtifacts(event.target.value)}
+              />
+              <small className="form-note">
+                Untracked files that tools leave behind and that are never part of a change, one
+                .gitignore-style pattern per line. A check or a read-only stage that creates them
+                has not modified the workspace. Leave empty for Relay’s defaults (
+                {defaultArtifactPatterns.slice(0, 6).join(', ')}, …).
+              </small>
+            </label>
           </>
         )}
         {tab === 'guidance' && (

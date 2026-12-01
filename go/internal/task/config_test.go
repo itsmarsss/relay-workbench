@@ -71,6 +71,35 @@ func TestConfigurationAndDraftDoNotExecuteCommandText(t *testing.T) {
 		t.Fatal("command argument changed")
 	}
 }
+
+// A repository's build and cache patterns are kept when given, absent otherwise (Relay's
+// defaults), and copied into tasks created from it.
+func TestRepositoryBuildAndCachePatterns(t *testing.T) {
+	profile := map[string]any{"id": "one", "name": "Example", "path": "/example", "artifactPatterns": []any{"__pycache__/", " build/ "}}
+	config, err := ValidateConfig(map[string]any{"repositories": []any{profile}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	patterns := object(config["repositories"].([]any)[0])["artifactPatterns"].([]any)
+	if len(patterns) != 2 || patterns[1] != "build/" {
+		t.Fatalf("patterns: %#v", patterns)
+	}
+	task, err := NewTask(map[string]any{"title": "Test", "repositoryId": "one"}, config, nowForTest())
+	if err != nil || len(object(task["repository"])["artifactPatterns"].([]any)) != 2 {
+		t.Fatalf("task lost the patterns: %v", err)
+	}
+	delete(profile, "artifactPatterns")
+	if config, err = ValidateConfig(map[string]any{"repositories": []any{profile}}); err != nil || object(config["repositories"].([]any)[0])["artifactPatterns"] != nil {
+		t.Fatalf("defaults were written out: %v", err)
+	}
+	for _, bad := range []any{"__pycache__/", []any{"!keep"}, []any{"../outside"}, []any{"/"}, []any{"a\nb"}, []any{3}} {
+		profile["artifactPatterns"] = bad
+		if _, err = ValidateConfig(map[string]any{"repositories": []any{profile}}); err == nil {
+			t.Fatalf("invalid patterns accepted: %#v", bad)
+		}
+	}
+}
+
 func FuzzConfigurationNeverPanics(f *testing.F) {
 	f.Add([]byte(`{"repositories":[]}`))
 	f.Add([]byte(`{"repositories":[{"id":{},"developmentAccess":[]}]}`))

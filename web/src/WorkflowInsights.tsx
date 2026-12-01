@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Markdown } from './Markdown';
 import { Select, ProviderName } from './UI';
 import { Notice, useResource } from './Session';
-import { asObject, asText, externalURL } from './task-data';
+import { asObject, asText, currentWaiver, externalURL } from './task-data';
 import type { FullTask } from './TaskExtras';
 import { ago, stageNames } from './presentation';
 import type { RelayConfig, TaskView } from './types';
@@ -91,6 +91,7 @@ export function TaskResult({ task, onTab }: { task: FullTask; onTab?: (tab: Task
   const sinceUpdate = (run: Record<string, unknown> | null | undefined) =>
     Number.isFinite(updatedAt) &&
     !(Date.parse(asText(run?.finishedAt) || asText(run?.startedAt)) > updatedAt);
+  const waiver = currentWaiver(task);
   const gates: [string, boolean, string, boolean][] = [
     ['Verified', !!task.verifiedFingerprint, asText(verify?.status), sinceUpdate(verify)],
     ['Reviewed', !!task.reviewedFingerprint, asText(review?.status), sinceUpdate(review)],
@@ -111,25 +112,34 @@ export function TaskResult({ task, onTab }: { task: FullTask; onTab?: (tab: Task
           <Markdown text={asText(handoff.summary)} />
           {(!!verify || !!review || delivered) && (
             <div className="result-evidence">
-              {gates.map(([label, met, status, stale]) => (
-                <span
-                  key={label}
-                  className={met && !stale ? 'gate is-met' : stale ? 'gate is-stale' : 'gate'}
-                  title={
-                    stale
-                      ? 'Update branch merged new commits after this ran; the pull request’s CI checks the merge'
-                      : undefined
-                  }
-                >
-                  {met && stale
-                    ? `${label} · not re-run since update`
-                    : met
+              {gates.map(([label, met, status, stale]) =>
+                // A waived check did not pass: say what a person decided instead of "Verified".
+                label === 'Verified' && met && waiver && !stale ? (
+                  <span key={label} className="gate is-waived" title={waiver.note || undefined}>
+                    {waiver.type === 'verification_waiver'
+                      ? `Waived as environmental${waiver.note ? `: ${waiver.note.length > 160 ? waiver.note.slice(0, 159) + '…' : waiver.note}` : ''}`
+                      : 'Verified with an accepted equivalent check'}
+                  </span>
+                ) : (
+                  <span
+                    key={label}
+                    className={met && !stale ? 'gate is-met' : stale ? 'gate is-stale' : 'gate'}
+                    title={
+                      stale
+                        ? 'Update branch merged new commits after this ran; the pull request’s CI checks the merge'
+                        : undefined
+                    }
+                  >
+                    {met && stale
+                      ? `${label} · not re-run since update`
+                      : met
                       ? `${label} · current files`
                       : status === 'complete'
                         ? `${label} earlier · re-run needed`
                         : `${label} · ${status ? status.replaceAll('_', ' ') : 'not yet'}`}
-                </span>
-              ))}
+                  </span>
+                ),
+              )}
               {!!checks.length && (
                 <span className={failing ? 'gate is-failing' : 'gate is-met'}>
                   {failing

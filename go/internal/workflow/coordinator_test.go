@@ -305,7 +305,7 @@ func TestCoordinatorRetriesFailedSetupOnResume(t *testing.T) {
 	}
 	waitCoordinator(t, c, id)
 	value = coordinatorTask(t, db, id)
-	if value["status"] != "blocked" || value["setupRunning"] != nil || text(value["setupFailed"]) != "setup for repo exited 3" || len(array(value["attempts"])) != 0 {
+	if value["status"] != "blocked" || value["setupRunning"] != nil || !strings.HasPrefix(text(value["setupFailed"]), "Setup for Fixture failed: `/bin/sh -c ") || !strings.HasSuffix(text(value["setupFailed"]), "` exited 3") || object(value["setupFailure"])["repository"] != "Fixture" || len(array(value["attempts"])) != 0 {
 		t.Fatalf("failed setup was not recorded as retryable: %#v", value)
 	}
 	root := text(value["workspaceRoot"])

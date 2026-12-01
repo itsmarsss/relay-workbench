@@ -170,7 +170,9 @@ func run(args []string) (result error) {
 		err = <-done
 	}
 	select {
-	case <-signals:
+	case received := <-signals:
+		log.Printf("Received %s, shutting down", signalName(received))
+		stoppedBySignal = true
 		stop()
 	case <-restart:
 		log.Printf("Restarting into an update")
@@ -184,9 +186,23 @@ func run(args []string) (result error) {
 	return nil
 }
 
+// signalName names a shutdown signal the way an operator sends it (SIGTERM, SIGINT).
+func signalName(received os.Signal) string {
+	switch received {
+	case os.Interrupt:
+		return "SIGINT"
+	case syscall.SIGTERM:
+		return "SIGTERM"
+	}
+	return received.String()
+}
+
 // restartRequested is set when an update is installed: once everything has shut down cleanly,
 // the process replaces itself with the new build, keeping its arguments and environment.
 var restartRequested bool
+
+// stoppedBySignal reports a shutdown an operator asked for, logged once workflows have stopped.
+var stoppedBySignal bool
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "--internal-terminal-worker" {
@@ -214,6 +230,10 @@ func main() {
 	if err := run(os.Args[1:]); err != nil {
 		log.Print(err)
 		os.Exit(1)
+	}
+	if stoppedBySignal {
+		// run's deferred cleanup has stopped every workflow and recorded what it interrupted.
+		log.Printf("Shutdown complete")
 	}
 	if restartRequested {
 		binary, err := os.Executable()
