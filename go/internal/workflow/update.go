@@ -376,7 +376,7 @@ func (c *Coordinator) branchUpdateSteps(ctx context.Context, id, repositoryID, a
 		return branchUpdateOutcome{}, err
 	}
 	note("Merging " + remote + "/" + mainline + " into " + branch + ".")
-	conflicts, err := git.MergeCommit(ctx, root, mainCommit, "Merge "+remote+"/"+mainline+" into "+branch)
+	conflicts, err := git.MergeCommit(ctx, root, mainCommit, "Merge "+remote+"/"+mainline+" into "+pushed)
 	if err != nil {
 		return branchUpdateOutcome{}, err
 	}
