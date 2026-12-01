@@ -564,12 +564,18 @@ console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_messag
     .getByRole('button', { name: 'Return control', exact: true })
     .click();
   await until(
-    async () => (await (await fetch(`${base}/api/tasks/${second.id}`)).json()).status === 'paused',
+    async () =>
+      (await (await fetch(`${base}/api/tasks/${second.id}`)).json()).status === 'awaiting_plan',
     'manual release',
   );
+  // Control was taken at the plan gate with no approach approved, so it comes back to that
+  // same decision, plan intact, instead of rerunning investigation.
+  const returned = await (await fetch(`${base}/api/tasks/${second.id}`)).json();
+  assert.equal(returned.stage, resumed.stage);
+  assert.equal(returned.attempts.length, resumed.attempts.length);
   assert.equal(await readFile(join(resumed.workspaceRoot, 'manual.txt'), 'utf8'), 'terminal-ok');
 
-  // Your own terminal beside a paused task: the task keeps its state and no stage starts while
+  // Your own terminal beside a task waiting at its plan gate: the task keeps its state and no stage starts while
   // it is open.
   await page.getByRole('button', { name: 'New terminal', exact: true }).click();
   await page
@@ -591,7 +597,7 @@ console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_messag
     }
   }, 'agent terminal input');
   const beside = await (await fetch(`${base}/api/tasks/${second.id}`)).json();
-  assert.equal(beside.status, 'paused');
+  assert.equal(beside.status, 'awaiting_plan');
   const refused = await fetch(`${base}/api/tasks/${second.id}/resume`, {
     method: 'POST',
     headers,
