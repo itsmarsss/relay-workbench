@@ -1597,13 +1597,12 @@ func (c *Coordinator) setup(ctx context.Context, id string, guard storage.Guard,
 			if err != nil {
 				return err
 			}
-			if executable := text(command["command"]); filepath.IsAbs(executable) {
-				if _, statErr := os.Stat(executable); statErr != nil {
-					return setupFailure(repoID, executable, 127)
-				}
+			executable, found := movedCommand(text(command["command"]))
+			if !found {
+				return setupFailure(repoID, executable, 127)
 			}
 			_, err = workspace.GuardedRun(ctx, lease, id, workspaces, workspace.WriteOne, repoID, guard, inspector, func(runCtx context.Context) error {
-				result, runErr := process.Run(runCtx, process.Options{WorkerExecutable: c.worker, WorkerArgs: c.args, Command: text(command["command"]), Args: args, Directory: cwd, Environment: env, Timeout: timeout, MaxOutputBytes: 8 * 1024 * 1024, OnLine: func(eventCtx context.Context, line, stream string) error {
+				result, runErr := process.Run(runCtx, process.Options{WorkerExecutable: c.worker, WorkerArgs: c.args, Command: executable, Args: args, Directory: cwd, Environment: env, Timeout: timeout, MaxOutputBytes: 8 * 1024 * 1024, OnLine: func(eventCtx context.Context, line, stream string) error {
 					if err := eventCtx.Err(); err != nil {
 						return err
 					}
@@ -1637,6 +1636,23 @@ func (c *Coordinator) setup(ctx context.Context, id string, guard storage.Guard,
 		}
 	}
 	return nil
+}
+
+// movedCommand returns the program to run for a recorded command. Tasks keep the command their
+// repository had when they were created, and a versioned install path (a toolchain store, say)
+// can disappear in an update; the program of the same name on PATH then stands in for it. It
+// reports false when neither exists. Bare names are left for the process to resolve.
+func movedCommand(command string) (string, bool) {
+	if !filepath.IsAbs(command) {
+		return command, true
+	}
+	if _, err := os.Stat(command); err == nil {
+		return command, true
+	}
+	if replacement, err := exec.LookPath(filepath.Base(command)); err == nil {
+		return replacement, true
+	}
+	return command, false
 }
 
 // setupFailure explains a failed setup command. A command that could not be found (exit 127) is
