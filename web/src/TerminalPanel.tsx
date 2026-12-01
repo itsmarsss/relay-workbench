@@ -377,6 +377,17 @@ function AgentLive({ taskId, attemptId }: { taskId: string; attemptId: string })
   );
 }
 const lastAgentKey = 'relay-terminal-agent';
+const openAgentKey = 'relay-open-agent',
+  openAgentEvent = 'relay-open-agent';
+// The one way into a task's own terminal: show the Terminal tab and, unless a terminal is
+// already open there, ask how to open one. Kept in session storage too, for a panel that
+// mounts after the request.
+export function requestAgentTerminal(taskId: string) {
+  try {
+    sessionStorage.setItem(openAgentKey, taskId);
+  } catch {}
+  window.dispatchEvent(new CustomEvent(openAgentEvent, { detail: taskId }));
+}
 // The agent (or "shell") last opened in a terminal; null before the first time.
 function lastAgent(): string | null {
   try {
@@ -422,8 +433,12 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
   // Under manual control with no terminal left (it closed, failed, or Relay restarted), another
   // one can be opened without handing control back first.
   const lost = task?.status === 'manual' && live.data?.available === false;
+  // Not while the person's own agent terminal is open: Relay refuses that (close it first).
   const canTakeover =
-    task && asText(task.workspaceRoot) && (lost || !['draft', 'manual'].includes(task.status));
+    task &&
+    asText(task.workspaceRoot) &&
+    !live.data?.agent &&
+    (lost || !['draft', 'manual'].includes(task.status));
   // Your own agent opens beside a task that is not running; its state is left alone.
   const canOpenAgent =
     !!task &&
@@ -452,31 +467,52 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
     setOpening('');
     void live.refresh();
   }
-  // "Claude" in the task header lands here and asks for the agent terminal straight away.
+  // "Agent terminal" in the task header lands here: every click, not only the first, is a
+  // request. With a terminal already open it simply shows that terminal; otherwise it asks how
+  // to open one.
+  const [requests, setRequests] = useState(0);
+  useEffect(() => {
+    const onRequest = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === taskId) setRequests((value) => value + 1);
+    };
+    window.addEventListener(openAgentEvent, onRequest);
+    return () => window.removeEventListener(openAgentEvent, onRequest);
+  }, [taskId]);
   useEffect(() => {
     let wanted = '';
     try {
-      wanted = sessionStorage.getItem('relay-open-agent') || '';
+      wanted = sessionStorage.getItem(openAgentKey) || '';
     } catch {}
     if (wanted !== taskId || !task || live.loading) return;
     try {
-      sessionStorage.removeItem('relay-open-agent');
+      sessionStorage.removeItem(openAgentKey);
     } catch {}
-    if (canOpenAgent) {
-      const remembered = lastAgent();
-      setProvider(
-        remembered === 'shell'
-          ? ''
-          : remembered && agents.includes(remembered)
-            ? remembered
-            : agents[0] || '',
-      );
-      setModel('');
-      setEffort('');
-      setMode('agent');
-      setOpening('control');
+    mutation.clearError();
+    if (terminal) {
+      setOpening('');
+      return;
     }
-  }, [taskId, !!task, live.loading, canOpenAgent]);
+    if (!canOpenAgent) {
+      // Nothing to open beside: under manual control with the terminal gone, open it again.
+      if (canTakeover) {
+        setMode('control');
+        setOpening('control');
+      }
+      return;
+    }
+    const remembered = lastAgent();
+    setProvider(
+      remembered === 'shell'
+        ? ''
+        : remembered && agents.includes(remembered)
+          ? remembered
+          : agents[0] || '',
+    );
+    setModel('');
+    setEffort('');
+    setMode('agent');
+    setOpening('control');
+  }, [taskId, !!task, live.loading, canOpenAgent, requests]);
   async function windowAction(body: Record<string, unknown>) {
     await mutation.run(`/api/tasks/${taskId}/terminal-window`, {
       session: terminal?.session,

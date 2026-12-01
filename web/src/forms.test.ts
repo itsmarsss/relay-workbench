@@ -74,6 +74,7 @@ test('JSON form options reject arrays and invalid syntax', () => {
 test('task routes retain selected tab and reject malformed IDs', () => {
   const id = '550e8400-e29b-41d4-a716-446655440000';
   assert.deepEqual(parseRoute(`#task/${id}/terminals`), { kind: 'task', id, tab: 'terminals' });
+  assert.deepEqual(parseRoute(`#task/${id}/terminal`), { kind: 'task', id, tab: 'terminals' });
   assert.deepEqual(parseRoute(`#task/${id}/unknown`), { kind: 'task', id, tab: 'overview' });
   assert.deepEqual(parseRoute('#task/not-a-task/diff'), { kind: 'deck' });
   assert.deepEqual(parseRoute('#repositories'), { kind: 'repositories' });
