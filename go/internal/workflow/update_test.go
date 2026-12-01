@@ -9,8 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"relay.local/relay/internal/store"
+	"relay.local/relay/internal/task"
 	"relay.local/relay/internal/workspace"
 )
 
@@ -269,6 +271,63 @@ func TestOperatorReservationWaitsForNothingWithoutAWorkspace(t *testing.T) {
 	saved(t, db, value)
 	if _, err = c.ReserveWorkspace(context.Background(), id); err == nil {
 		t.Fatal("an operator was let into a running task")
+	}
+}
+
+// An operator chat turn holds only its task's checkout: the task's own jobs wait for it, while
+// another task in the same repository still gets the repository's writer lease.
+func TestOperatorTurnHoldsOnlyItsTaskCheckout(t *testing.T) {
+	c, db, id, _ := coordinatorFixture(t, "cat >/dev/null\nprintf '%s\\n' '"+stageFinal()+"'")
+	if _, err := c.Start(id); err != nil {
+		t.Fatal(err)
+	}
+	waitCoordinator(t, c, id)
+	created, err := (task.ConfigurationService{Store: db}).CreateTask(map[string]any{"title": "Neighbour", "repositoryId": "repo", "routing": map[string]any{"investigate": "codex", "plan": "codex"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := text(created["id"])
+	if _, err = c.Start(other); err != nil {
+		t.Fatal(err)
+	}
+	waitCoordinator(t, c, other)
+	release, err := c.ReserveWorkspace(context.Background(), id)
+	if err != nil {
+		t.Fatalf("operator could not hold its task: %v", err)
+	}
+	quick, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	lease, _, err := c.reserveRepositories(quick, other)
+	cancel()
+	if err != nil {
+		t.Fatalf("an operator turn blocked another task in the repository: %v", err)
+	}
+	lease.Release()
+	short, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	if _, _, err = c.reserveRepositories(short, id); err == nil {
+		t.Fatal("the task's own job ran under its operator turn")
+	}
+	cancel()
+	waited := make(chan error, 1)
+	go func() {
+		lease, _, err := c.reserveRepositories(context.Background(), id)
+		if err == nil {
+			lease.Release()
+		}
+		waited <- err
+	}()
+	time.Sleep(100 * time.Millisecond)
+	release()
+	release() // releasing twice is harmless
+	select {
+	case err = <-waited:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the task's job did not run once the operator turn ended")
+	}
+	if _, err = c.ReserveWorkspace(context.Background(), id); err != nil {
+		t.Fatalf("a second turn could not hold the task: %v", err)
 	}
 }
 

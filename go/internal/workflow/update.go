@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"relay.local/relay/internal/harness"
@@ -595,9 +596,10 @@ func member(value string, choices ...string) bool {
 	return false
 }
 
-// ReserveWorkspace holds a task's repositories for one operator turn: Relay starts no stage in
-// them until the returned release runs. It refuses while Relay itself is working there; a pull
-// request check, which only reads, is waited out.
+// ReserveWorkspace holds a task's checkout for one operator turn, as an agent terminal does: Relay
+// starts no job of this task until the returned release runs (its jobs wait), while other tasks in
+// the same repository keep their writer lease and run. It refuses while Relay itself is working
+// on the task; a pull request check, which only reads, is waited out.
 func (c *Coordinator) ReserveWorkspace(ctx context.Context, id string) (func(), error) {
 	c.mu.Lock()
 	job := c.jobs[id]
@@ -621,12 +623,54 @@ func (c *Coordinator) ReserveWorkspace(ctx context.Context, id string) (func(), 
 	if value["demo"] == true {
 		return func() {}, nil
 	}
-	if _, err := stageWorkspaces(value); err != nil {
+	entries, err := stageWorkspaces(value)
+	if err != nil {
 		return func() {}, nil
 	}
-	lease, _, err := c.reserveRepositories(ctx, id)
-	if err != nil {
-		return nil, err
+	roots := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		roots = append(roots, entry.root)
 	}
-	return func() { lease.Release(); c.mu.Lock(); c.notifyLocked(); c.mu.Unlock() }, nil
+	for {
+		c.mu.Lock()
+		if c.closed {
+			c.mu.Unlock()
+			return nil, errors.New("Relay is shutting down")
+		}
+		if job := c.jobs[id]; job != nil && job.kind != "monitor" {
+			c.mu.Unlock()
+			return nil, errors.New("Relay is running work on this task; pause it before the operator edits its workspace")
+		}
+		lease, err := c.registry.Acquire(id, roots)
+		if err == nil {
+			if c.operators == nil {
+				c.operators = map[string]int{}
+			}
+			c.operators[id]++
+			c.mu.Unlock()
+			var once sync.Once
+			return func() {
+				once.Do(func() {
+					lease.Release()
+					c.mu.Lock()
+					if c.operators[id]--; c.operators[id] <= 0 {
+						delete(c.operators, id)
+					}
+					c.notifyLocked()
+					c.mu.Unlock()
+				})
+			}, nil
+		}
+		changed := c.changed
+		c.mu.Unlock()
+		if !errors.Is(err, workspace.ErrWorkspaceBusy) {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-changed:
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
 }

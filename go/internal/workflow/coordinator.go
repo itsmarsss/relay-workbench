@@ -37,17 +37,20 @@ var errTaskNoLongerActive = errors.New("task no longer active")
 
 // Coordinator supervises workflow and publication jobs in isolated workspaces.
 type Coordinator struct {
-	store       *store.Store
-	worker      string
-	args        []string
-	env         map[string]string
-	area        *workspace.WorktreeArea
-	registry    *workspace.Registry
-	repos       *workspace.Registry
-	checks      chan struct{}
-	stages      *StageRunner
-	mu          sync.Mutex
-	jobs        map[string]*coordinatorJob
+	store    *store.Store
+	worker   string
+	args     []string
+	env      map[string]string
+	area     *workspace.WorktreeArea
+	registry *workspace.Registry
+	repos    *workspace.Registry
+	checks   chan struct{}
+	stages   *StageRunner
+	mu       sync.Mutex
+	jobs     map[string]*coordinatorJob
+	// operators counts the operator chat turns holding each task's checkout (ReserveWorkspace);
+	// the task's own jobs wait for them, other tasks do not.
+	operators   map[string]int
 	scans       chan struct{}
 	active      int
 	watching    int
@@ -1158,7 +1161,11 @@ func (c *Coordinator) reserveRepositories(ctx context.Context, id string) (*work
 			c.mu.Unlock()
 			return nil, nil, errors.New("Relay is shutting down")
 		}
-		lease, err := c.repos.Acquire(id, roots)
+		var lease *workspace.Lease
+		err := workspace.ErrWorkspaceBusy
+		if c.operators[id] == 0 {
+			lease, err = c.repos.Acquire(id, roots)
+		}
 		if err == nil {
 			c.mu.Unlock()
 			return lease, roots, nil
