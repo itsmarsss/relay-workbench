@@ -25,6 +25,7 @@ The first state directory must be absent or empty. Thereafter its marker and exc
 - Persistent workspace and task chats, streamed text/tools, task mentions, source/Git/GitHub reads, approved memory, task/settings/storage proposals and exact human approval.
 - Git checkpoints, staged/unstaged/untracked restoration into fresh continuation worktrees, alternate saved approach/debugger decisions, execution branches and history.
 - React board/list, task deck with tabs/splits, rich Markdown/images, inline revision-bound diff comments, activity pagination, inbox, settings, themes, low motion and searchable controls.
+- `relay-go mcp [--url http://127.0.0.1:4310]`: a stdio MCP server (`internal/agentmcp`) for outside agents. It only calls the HTTP API with the session token from `/api/bootstrap`, resolves 8-character task id prefixes, fills `taskRevision` and retries once on a generic task-changed conflict; approval, acceptance, blocker and publication conflicts are returned, never retried.
 - Live elapsed/progress indicators, observational routing evidence, opt-in desktop decision notifications, structured repository command editors and multi-repository delivery summaries.
 
 A task's board override only changes its displayed column. It never grants implementation or final acceptance. Auto mode is a recorded, task-scoped human delegation. Failed checks, missing structured handoffs, unresolved reviews and modified accepted source block progression.

@@ -154,6 +154,39 @@ branch checked out, and it rolls back if the update doesn't build. Turn it off, 
 under **Settings → Updates**. Reading CI results for a private repository uses your `gh` login or
 `GITHUB_TOKEN`.
 
+### Managing Relay from another agent (MCP)
+
+`relay-go mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server on stdio.
+It lets Claude Code, Codex or any other MCP client manage the board the way you do in the web
+app: read the board and tasks, create, edit, start, pause, resume and delete tasks, send
+direction, request changes, ask for another approach, approve plans, resolve blockers, accept,
+publish draft pull requests, update branches, link pull requests, change monitoring and feedback,
+follow up, clean up, move and order cards, and read or change settings and storage. Every action
+goes through Relay's HTTP API, with the same validation, revision checks and gates as the web
+app. It can't do anything the web app can't: no merging and no force pushes.
+
+Relay must be running. Register the server with your agent, using the path of your build:
+
+```sh
+claude mcp add relay -- /path/to/relay/.relay/bin/relay-go mcp
+codex mcp add relay -- /path/to/relay/.relay/bin/relay-go mcp
+```
+
+Or, in Codex's `config.toml`:
+
+```toml
+[mcp_servers.relay]
+command = "/path/to/relay/.relay/bin/relay-go"
+args = ["mcp"]
+```
+
+**Settings → Connect an agent** shows these commands with the path of the running binary. Pass
+`--url http://127.0.0.1:PORT` when Relay serves on a port other than 4310; use the `127.0.0.1`
+address, since Relay accepts no other host name. Start with the `board` tool. Tools accept the
+first 8 characters of a task id and read the task's revision for you. A connected agent can
+approve plans and accept results on your behalf, so connect only agents you trust and tell them
+when those decisions are theirs to make.
+
 ## Architecture
 
 ```mermaid

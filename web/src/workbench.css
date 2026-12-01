@@ -4787,6 +4787,19 @@ input[type='radio']:hover:not(:checked):not(:disabled) {
 .update-status[data-state='failed'] {
   color: var(--danger);
 }
+.connect-command {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+.connect-command + .connect-command {
+  margin-top: 6px;
+}
+.connect-command code {
+  overflow-wrap: anywhere;
+}
 
 /* First run: three steps to real work. */
 .getting-started ol {
