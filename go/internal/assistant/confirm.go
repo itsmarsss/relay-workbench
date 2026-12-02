@@ -38,7 +38,7 @@ func stricter(a, b verdict) verdict {
 	return a
 }
 
-// confirmRule is one configured command prefix ("dt pr create") or tool pattern
+// confirmRule is one configured command prefix ("deploytool ship") or tool pattern
 // ("mcp__chat__send_*"). A leading "!" blocks it instead of asking.
 type confirmRule struct {
 	words []string
