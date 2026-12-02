@@ -339,6 +339,7 @@ func (s *Store) InsertTask(task json.RawMessage, event json.RawMessage) (json.Ra
 	return s.save(task, event, true)
 }
 func (s *Store) save(task json.RawMessage, event json.RawMessage, createOnly bool) (json.RawMessage, error) {
+	task = alignSingleRepository(task)
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(task, &fields) != nil || fields == nil {
 		return nil, errors.New("invalid task")

@@ -43,6 +43,7 @@ func (s *Store) CompareAndSwapWithMeta(id string, expected, next, event json.Raw
 
 // CompareAndSwapMetadata commits a task, event and metadata together.
 func (s *Store) CompareAndSwapMetadata(id string, expected, next, event json.RawMessage, guards map[string]MetaSnapshot, writes map[string]string) (json.RawMessage, error) {
+	next = alignSingleRepository(next)
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(next, &fields) != nil || fields == nil {
 		return nil, errors.New("invalid task")
