@@ -28,11 +28,15 @@ type pendingChats interface {
 // reviewed files have the same diff.
 var diffSummaries sync.Map
 
-func (s *Server) finalDiff(ctx context.Context, id, fingerprint string) map[string]any {
+func (s *Server) finalDiff(ctx context.Context, id, fingerprint string, repositoryID ...string) map[string]any {
 	if s.workflow == nil || fingerprint == "" {
 		return nil
 	}
-	key := id + "|" + fingerprint
+	repository := ""
+	if len(repositoryID) > 0 {
+		repository = repositoryID[0]
+	}
+	key := id + "|" + fingerprint + "|" + repository
 	if cached, ok := diffSummaries.Load(key); ok {
 		return cached.(map[string]any)
 	}
@@ -42,9 +46,18 @@ func (s *Server) finalDiff(ctx context.Context, id, fingerprint string) map[stri
 	if err != nil {
 		return nil
 	}
-	summary := assistant.DiffSummary(diff, "")
+	summary := assistant.DiffSummary(diff, repository)
 	diffSummaries.Store(key, summary)
 	return summary
+}
+
+// unchanged reports a diff summary that lists no changed or untracked files.
+func unchanged(diff map[string]any) bool {
+	if diff == nil {
+		return false
+	}
+	files, _ := diff["files"].([]any)
+	return len(files) == 0 && text(diff["summary"]) == ""
 }
 
 func stamp(values ...any) string {
@@ -202,12 +215,18 @@ func (s *Server) inboxItems(ctx context.Context) ([]map[string]any, error) {
 				if text(publication["url"]) != "" || text(object(entry["pullRequestLink"])["url"]) != "" || delivery == "running" || delivery == "queued" || text(entry["acceptedFingerprint"]) == "" {
 					continue
 				}
+				diff := s.finalDiff(ctx, id, text(entry["acceptedFingerprint"]), repositoryID)
+				// A repository the task never changed has nothing to publish. When the diff cannot
+				// be read, the card stays so nothing waiting is hidden.
+				if len(entries(task)) > 1 && unchanged(diff) {
+					continue
+				}
 				row := base("publish")
 				row["id"] = "publish:" + id + ":" + repositoryID
 				row["repositoryId"], row["repository"], row["branch"] = repositoryID, object(entry["repository"])["name"], entry["branch"]
 				row["summary"] = stamp(object(entry["delivery"])["error"], task["latestSummary"])
 				row["stage"] = nil
-				row["diff"] = s.finalDiff(ctx, id, text(entry["acceptedFingerprint"]))
+				row["diff"] = diff
 				for _, approval := range list(task["approvals"]) {
 					if a := object(approval); text(a["type"]) == "final" {
 						row["at"] = stamp(a["at"], task["updatedAt"])

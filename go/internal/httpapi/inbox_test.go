@@ -116,3 +116,48 @@ func TestInboxGroupedConfirmationIsTheCardForItsTasks(t *testing.T) {
 		t.Fatalf("grouped confirmation: %s", w.Body.String())
 	}
 }
+
+type diffCoordinator struct {
+	fakeCoordinator
+	diff map[string]any
+}
+
+func (c *diffCoordinator) Diff(context.Context, string) (map[string]any, error) { return c.diff, nil }
+
+// A task over several repositories offers Publish only for a repository it changed.
+func TestInboxOffersPublishOnlyForChangedRepositories(t *testing.T) {
+	app, db := setup(t)
+	app.SetCoordinator(&diffCoordinator{diff: map[string]any{"repositories": []any{
+		map[string]any{"repositoryId": "changed", "name": "changed", "diff": map[string]any{"stat": " a.go | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)\n"}},
+		map[string]any{"repositoryId": "untouched", "name": "untouched", "diff": map[string]any{"stat": ""}},
+	}}})
+	approvals := []any{map[string]any{"type": "approach", "option": map[string]any{"id": "a"}}, map[string]any{"type": "final", "fingerprint": "fp", "at": "2026-01-01T00:00:04Z"}}
+	entry := func(id string, published bool) map[string]any {
+		row := map[string]any{"repository": map[string]any{"id": id, "name": id}, "acceptedFingerprint": "fp-" + id, "branch": "relay/" + id}
+		if published {
+			row["publication"] = map[string]any{"url": "https://example.test/pull/1", "state": "open"}
+		}
+		return row
+	}
+	task := map[string]any{"id": "99999999-9999-4999-8999-999999999999", "title": "Multi", "status": "completed", "repository": map[string]any{"id": "published", "name": "published"},
+		"chosenApproach": map[string]any{"id": "a"}, "approvals": approvals, "reviewedFingerprint": "fp", "verifiedFingerprint": "fp", "acceptedFingerprint": "fp",
+		"repositories": []any{entry("published", true), entry("untouched", false), entry("changed", false)}}
+	raw, _ := json.Marshal(task)
+	if err := db.Save(raw, json.RawMessage(`{"type":"test"}`)); err != nil {
+		t.Fatal(err)
+	}
+	w := request(app, "GET", "/api/inbox", "127.0.0.1:4311", "", "")
+	var body struct{ Items []map[string]any }
+	if json.Unmarshal(w.Body.Bytes(), &body) != nil {
+		t.Fatalf("inbox: %s", w.Body.String())
+	}
+	publishing := []string{}
+	for _, item := range body.Items {
+		if item["kind"] == "publish" {
+			publishing = append(publishing, text(item["repositoryId"]))
+		}
+	}
+	if len(publishing) != 1 || publishing[0] != "changed" {
+		t.Fatalf("publish cards for %v, want only the changed repository: %s", publishing, w.Body.String())
+	}
+}
