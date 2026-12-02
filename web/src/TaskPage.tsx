@@ -27,6 +27,8 @@ import {
   type FullTask,
 } from './TaskExtras';
 import { PublishSheet } from './PublishSheet';
+import { PushUpdateSheet } from './PushUpdateSheet';
+import { pushUpdatePending } from './publish';
 import { NotifyOffer } from './Notifications';
 import { motion } from 'motion/react';
 import { Markdown } from './Markdown';
@@ -272,6 +274,7 @@ export function TaskPage({
     [changes, setChanges] = useState<string | null>(null),
     // The publish sheet and the cleanup dialog the banner opens.
     [publishing, setPublishing] = useState(false),
+    [pushing, setPushing] = useState(false),
     [cleaning, setCleaning] = useState(false);
   const planRevision = task ? latestPlan(task)?.attemptId : undefined;
   // When the task is waiting on a decision, the keyboard starts on it (Enter or Space decides),
@@ -538,6 +541,11 @@ export function TaskPage({
     !asText(asObject(task.publication)?.url) &&
     !asText(asObject(task.pullRequestLink)?.url) &&
     !['running', 'queued'].includes(asText(asObject(task.delivery)?.status));
+  // Accepted again after its pull request opened: the update waits to be pushed to it.
+  const updatePending =
+    !task.demo &&
+    single &&
+    pushUpdatePending(task as Record<string, unknown>, task as Record<string, unknown>);
   const primaryAction =
     task.status === 'manual' ? (
       <button className="primary" disabled={busy} onClick={() => void returnControl()}>
@@ -546,6 +554,17 @@ export function TaskPage({
     ) : unpublished && implementationPreview ? (
       <button className="primary" disabled={busy} onClick={publish}>
         Review and publish…
+      </button>
+    ) : updatePending && implementationPreview ? (
+      <button
+        className="primary"
+        disabled={busy}
+        onClick={() => {
+          setActionError('');
+          setPushing(true);
+        }}
+      >
+        Review and push update…
       </button>
     ) : allMerged(task as FullTask) && canCleanUp(task as FullTask) ? (
       <button className="primary" onClick={() => setCleaning(true)}>
@@ -1065,6 +1084,13 @@ export function TaskPage({
           taskId={task.id}
           repositoryId={asText(asObject(task.repository)?.id)}
           onClose={() => setPublishing(false)}
+        />
+      )}
+      {pushing && (
+        <PushUpdateSheet
+          taskId={task.id}
+          repositoryId={asText(asObject(task.repository)?.id)}
+          onClose={() => setPushing(false)}
         />
       )}
       {cleaning && <CleanupDialog task={task as FullTask} onClose={() => setCleaning(false)} />}

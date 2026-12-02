@@ -40,3 +40,19 @@ func TestGitStateAndAncestryInspectWithoutChangingWork(t *testing.T) {
 		t.Fatal("missing commit was treated as a normal ancestry result")
 	}
 }
+
+func TestCleanStatusIgnoresOnlyUntrackedArtefacts(t *testing.T) {
+	for status, want := range map[string]bool{
+		"": true,
+		"?? __pycache__/a.pyc\x00?? .DS_Store\x00": true,
+		"?? node_modules/.cache/x\x00":             true,
+		"?? notes.txt\x00":                         false,
+		" M __pycache__/tracked.pyc\x00":           false,
+		"?? __pycache__/a.pyc\x00 M file.txt\x00":  false,
+		"R  new.txt\x00old.txt\x00":                false,
+	} {
+		if got := cleanStatus(status, DefaultArtifactPatterns); got != want {
+			t.Errorf("%q: clean %v, want %v", status, got, want)
+		}
+	}
+}

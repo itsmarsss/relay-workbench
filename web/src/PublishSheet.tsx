@@ -64,30 +64,7 @@ export function PublishPreviewSummary({
             : "The publication agent, following the repository's instructions, told to use exactly these values."}
         </dd>
       </dl>
-      {!!preview.diff?.paths.length && (
-        <details className="publish-files">
-          <summary>Files · {preview.diff.files}</summary>
-          <ul>
-            {preview.diff.paths.map((file) => (
-              <li key={file.path}>
-                <code>{file.path}</code>
-                <span className="diff-counts">
-                  {file.binary ? (
-                    <span className="muted">binary</span>
-                  ) : (
-                    <>
-                      {file.additions > 0 && <span className="diff-plus">+{file.additions}</span>}
-                      {file.deletions > 0 && <span className="diff-minus">−{file.deletions}</span>}
-                    </>
-                  )}
-                  {file.untracked && <span className="muted"> new file</span>}
-                </span>
-              </li>
-            ))}
-            {preview.diff.truncated && <li className="muted">More files not listed.</li>}
-          </ul>
-        </details>
-      )}
+      <ChangedFiles diff={preview.diff} />
       {commits.length > 0 && (
         <details className="publish-files">
           <summary>Commits already on the branch · {preview.commitCount}</summary>
@@ -101,6 +78,36 @@ export function PublishPreviewSummary({
         </details>
       )}
     </section>
+  );
+}
+
+// The files a push or publication carries, with their line counts. Build and cache artefacts are
+// never listed: nothing commits them.
+export function ChangedFiles({ diff }: { diff: PublishPreview['diff'] }) {
+  if (!diff?.paths.length) return null;
+  return (
+    <details className="publish-files">
+      <summary>Files · {diff.files}</summary>
+      <ul>
+        {diff.paths.map((file) => (
+          <li key={file.path}>
+            <code>{file.path}</code>
+            <span className="diff-counts">
+              {file.binary ? (
+                <span className="muted">binary</span>
+              ) : (
+                <>
+                  {file.additions > 0 && <span className="diff-plus">+{file.additions}</span>}
+                  {file.deletions > 0 && <span className="diff-minus">−{file.deletions}</span>}
+                </>
+              )}
+              {file.untracked && <span className="muted"> new file</span>}
+            </span>
+          </li>
+        ))}
+        {diff.truncated && <li className="muted">More files not listed.</li>}
+      </ul>
+    </details>
   );
 }
 

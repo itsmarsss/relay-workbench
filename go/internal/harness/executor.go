@@ -202,7 +202,10 @@ func hasPullRequest(task map[string]any, repositoryID string) bool {
 	return false
 }
 
-func auxiliaryRecord(task map[string]any, repositoryID, stage string) map[string]any {
+// auxiliaryRecord is the task record an auxiliary run belongs to. A publication agent runs either
+// for the publication itself (delivery) or for pushing a re-accepted update to its pull request
+// (pushUpdate); the attempt id says which.
+func auxiliaryRecord(task map[string]any, repositoryID, stage, attemptID string) map[string]any {
 	if stage == "followup" {
 		runs, _ := task["deliveryRuns"].([]any)
 		for _, item := range runs {
@@ -228,6 +231,8 @@ func auxiliaryRecord(task map[string]any, repositoryID, stage string) map[string
 			key = "publicationMonitor"
 		} else if stage == "update" {
 			key = "branchUpdate"
+		} else if push, _ := entry["pushUpdate"].(map[string]any); stage == "publish" && attemptID != "" && push["id"] == attemptID {
+			key = "pushUpdate"
 		}
 		record, _ := entry[key].(map[string]any)
 		return record
@@ -316,7 +321,7 @@ func Execute(ctx context.Context, request RunRequest) (RunResult, error) {
 		if request.Debug || (request.Stage != "publish" && request.Stage != "monitor" && request.Stage != "followup" && !updating) || (!HasFinalApproval(task) && !watching && !updating) {
 			return RunResult{}, errors.New("publication requires an accepted, verified task")
 		}
-		record := auxiliaryRecord(task, request.ActiveRepositoryID, request.Stage)
+		record := auxiliaryRecord(task, request.ActiveRepositoryID, request.Stage, request.AttemptID)
 		id, _ := record["id"].(string)
 		if id == "" {
 			id, _ = record["attemptId"].(string)
@@ -344,7 +349,7 @@ func Execute(ctx context.Context, request RunRequest) (RunResult, error) {
 			return RunResult{}, errors.New("debugger has not been scheduled")
 		}
 	} else if request.Auxiliary {
-		if auxiliaryRecord(task, request.ActiveRepositoryID, request.Stage)["harness"] != request.Provider {
+		if auxiliaryRecord(task, request.ActiveRepositoryID, request.Stage, request.AttemptID)["harness"] != request.Provider {
 			return RunResult{}, errors.New("selected harness does not match the scheduled agent")
 		}
 	} else if routing[routeStage] != request.Provider {

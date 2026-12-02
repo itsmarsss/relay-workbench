@@ -24,6 +24,8 @@ func busyLocked(job *coordinatorJob) error {
 		return busyError{"Relay is updating this branch; wait for it to finish"}
 	case "publish":
 		return busyError{"Relay is publishing this task; wait for it to finish"}
+	case "push-update":
+		return busyError{"Relay is pushing an update to this task's pull request; wait for it to finish"}
 	case "followup":
 		return busyError{"a follow-up is running on this task; wait for it or pause it first"}
 	case "accept":

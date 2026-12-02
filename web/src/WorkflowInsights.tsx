@@ -133,10 +133,10 @@ export function TaskResult({ task, onTab }: { task: FullTask; onTab?: (tab: Task
                     {met && stale
                       ? `${label} · not re-run since update`
                       : met
-                      ? `${label} · current files`
-                      : status === 'complete'
-                        ? `${label} earlier · re-run needed`
-                        : `${label} · ${status ? status.replaceAll('_', ' ') : 'not yet'}`}
+                        ? `${label} · current files`
+                        : status === 'complete'
+                          ? `${label} earlier · re-run needed`
+                          : `${label} · ${status ? status.replaceAll('_', ' ') : 'not yet'}`}
                   </span>
                 ),
               )}

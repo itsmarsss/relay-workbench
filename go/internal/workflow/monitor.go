@@ -218,7 +218,7 @@ func (c *Coordinator) recordObservation(id, repositoryID, attemptID, watchedURL 
 		target["feedback"] = items
 		own := text(object(target["publication"])["url"]) == watchedURL
 		if own {
-			target["publication"] = observed
+			target["publication"] = keepUpdates(target["publication"], observed)
 		} else {
 			// A linked pull request keeps being a link: what was observed is recorded on it,
 			// and nothing about the task's own publication or gates changes.
@@ -450,7 +450,7 @@ func (c *Coordinator) runMonitor(ctx context.Context, id, repositoryID, attemptI
 					if text(object(target["publication"])["url"]) != watchedURL {
 						return errors.New("pull request changed")
 					}
-					target["publication"] = observed
+					target["publication"] = keepUpdates(target["publication"], observed)
 				} else {
 					// A linked pull request keeps being a link: what was observed is recorded on it,
 					// and nothing about the task's own publication or gates changes.

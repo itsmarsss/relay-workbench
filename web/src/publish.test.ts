@@ -7,7 +7,11 @@ import {
   planProblem,
   publishBody,
   publishPreviewPath,
+  pushUpdateBody,
+  pushUpdatePending,
+  pushUpdatePreviewPath,
   type PublishPlan,
+  type PushUpdatePreview,
   type PublishPreview,
 } from './publish.ts';
 
@@ -61,4 +65,95 @@ test('summaries and edits', () => {
     'title',
     'draft',
   ]);
+});
+
+const accepted = () => ({
+  status: 'completed',
+  reviewedFingerprint: 'fp',
+  verifiedFingerprint: 'fp',
+  acceptedFingerprint: 'a2',
+  pushedFingerprint: 'a1',
+  approvals: [
+    { type: 'approach' },
+    { type: 'final', fingerprint: 'fp', at: '2026-01-02T00:00:00.000Z' },
+  ],
+  publication: { url: 'https://x/pull/1', state: 'open' },
+});
+
+test('an update is pending only for work accepted since the last push', () => {
+  const task: Record<string, unknown> = accepted();
+  assert.equal(pushUpdatePending(task, task), true);
+  assert.equal(
+    pushUpdatePending({ ...task, pushedFingerprint: 'a2' }, { ...task, pushedFingerprint: 'a2' }),
+    false,
+  );
+  const paused = { ...task, status: 'paused' };
+  assert.equal(pushUpdatePending(paused, paused), false, 'not accepted');
+  const merged = { ...task, publication: { url: 'https://x/pull/1', state: 'merged' } };
+  assert.equal(pushUpdatePending(merged, merged), false);
+  const running = { ...task, pushUpdate: { status: 'running' } };
+  assert.equal(pushUpdatePending(running, running), false);
+  const reviewing = { ...task, branchUpdate: { status: 'review' } };
+  assert.equal(pushUpdatePending(reviewing, reviewing), false);
+  // Before pushes were recorded: an acceptance newer than the publication.
+  const legacy: Record<string, unknown> = {
+    ...task,
+    pushedFingerprint: undefined,
+    delivery: { status: 'complete', finishedAt: '2026-01-01T00:00:00.000Z' },
+  };
+  assert.equal(pushUpdatePending(legacy, legacy), true);
+  legacy.delivery = { status: 'complete', finishedAt: '2026-01-03T00:00:00.000Z' };
+  assert.equal(pushUpdatePending(legacy, legacy), false);
+  const linked: Record<string, unknown> = {
+    ...task,
+    publication: undefined,
+    pushedFingerprint: undefined,
+    pullRequestLink: {
+      url: 'https://x/pull/2',
+      state: 'open',
+      linkedAt: '2026-01-01T00:00:00.000Z',
+    },
+  };
+  assert.equal(pushUpdatePending(linked, linked), true);
+});
+
+test('a push sends the reviewed branch and commit, and the description only when ticked', () => {
+  assert.equal(
+    pushUpdatePreviewPath('id', 'a b', 'team/x'),
+    '/api/tasks/id/push-update-preview?repositoryId=a%20b&remoteBranch=team%2Fx',
+  );
+  const preview = {
+    taskRevision: 'r',
+    repository: { id: 'repo', name: 'repo' },
+    remoteBranch: 'team/x',
+    remoteHead: 'b'.repeat(40),
+    uncommitted: true,
+    defaults: {
+      remoteBranch: 'team/x',
+      remoteHead: 'b'.repeat(40),
+      commitMessage: 'Drafted',
+      updateDescription: false,
+      body: 'Drafted body',
+    },
+  } as PushUpdatePreview;
+  const plan = { ...preview.defaults, commitMessage: ' Mine ', body: 'Edited' };
+  assert.deepEqual(pushUpdateBody(preview, plan), {
+    taskRevision: 'r',
+    repositoryId: 'repo',
+    confirmed: {
+      remoteBranch: 'team/x',
+      remoteHead: 'b'.repeat(40),
+      commitMessage: 'Mine',
+      updateDescription: false,
+      body: '',
+    },
+  });
+  assert.equal(
+    pushUpdateBody(preview, { ...plan, updateDescription: true }).confirmed.body,
+    'Edited',
+  );
+  assert.equal(
+    pushUpdateBody({ ...preview, uncommitted: false }, plan).confirmed.commitMessage,
+    'Drafted',
+  );
 });

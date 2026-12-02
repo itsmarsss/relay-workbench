@@ -37,3 +37,45 @@ func TestPublishSendsThePreviewedPlanWithChanges(t *testing.T) {
 		t.Fatalf("confirmed plan: %#v", sent[0].Body)
 	}
 }
+
+func TestPushAcceptedUpdateSendsThePreviewedPlan(t *testing.T) {
+	head := strings.Repeat("b", 40)
+	plan := map[string]any{"remoteBranch": "team/first", "remoteHead": head, "commitMessage": "Address review feedback: tests", "updateDescription": false, "body": "Drafted"}
+	blockers := []any{}
+	fake, s := newFake(t, func(r *http.Request, body map[string]any) (int, any) {
+		switch {
+		case r.Method == "GET" && r.URL.Path == "/api/tasks/"+idA:
+			return 200, map[string]any{"id": idA, "title": "First", "status": "completed", "taskRevision": strings.Repeat("1", 64), "repository": map[string]any{"id": "repo"}}
+		case r.Method == "GET" && r.URL.Path == "/api/tasks/"+idA+"/push-update-preview":
+			return 200, map[string]any{"plan": plan, "remote": "origin", "remoteBranch": "team/first", "ahead": 0, "uncommitted": true, "blockers": blockers}
+		case r.Method == "POST" && r.URL.Path == "/api/tasks/"+idA+"/push-update":
+			return 200, map[string]any{"id": idA, "title": "First", "status": "completed"}
+		}
+		return 404, map[string]string{"error": "unexpected " + r.Method + " " + r.URL.Path}
+	})
+	if _, summary, failed := callTool(t, s, "push_update_preview", map[string]any{"taskId": idA}); failed || !strings.Contains(summary, "origin/team/first") {
+		t.Fatalf("preview: %s", summary)
+	}
+	if len(fake.sent("POST", "/")) != 0 {
+		t.Fatal("the preview changed something")
+	}
+	if _, message, failed := callTool(t, s, "push_accepted_update", map[string]any{"taskId": idA, "updateDescription": true, "body": "New description"}); failed {
+		t.Fatal(message)
+	}
+	sent := fake.sent("POST", "/api/tasks/"+idA+"/push-update")
+	if len(sent) != 1 {
+		t.Fatalf("push requests: %d", len(sent))
+	}
+	confirmed := object(sent[0].Body["confirmed"])
+	if confirmed["remoteHead"] != head || confirmed["remoteBranch"] != "team/first" || confirmed["updateDescription"] != true || confirmed["body"] != "New description" || confirmed["commitMessage"] != "Address review feedback: tests" || sent[0].Body["repositoryId"] != "repo" {
+		t.Fatalf("confirmed plan: %#v", sent[0].Body)
+	}
+	// A preview that is not ready is not pushed.
+	blockers = []any{"Update the branch first."}
+	if _, message, failed := callTool(t, s, "push_accepted_update", map[string]any{"taskId": idA}); !failed || !strings.Contains(message, "Update the branch first") {
+		t.Fatalf("blocked push: %s", message)
+	}
+	if len(fake.sent("POST", "/api/tasks/"+idA+"/push-update")) != 1 {
+		t.Fatal("a blocked push reached Relay")
+	}
+}

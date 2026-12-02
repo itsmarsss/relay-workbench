@@ -184,7 +184,7 @@ func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
 		}
 		return true
 	}
-	if strings.HasPrefix(path, "/api/tasks/") && r.Method == "GET" && (strings.HasSuffix(path, "/publish-preview") || strings.HasSuffix(path, "/branch-update-diff")) {
+	if strings.HasPrefix(path, "/api/tasks/") && r.Method == "GET" && (strings.HasSuffix(path, "/publish-preview") || strings.HasSuffix(path, "/push-update-preview") || strings.HasSuffix(path, "/branch-update-diff")) {
 		parts := strings.Split(strings.TrimPrefix(path, "/api/tasks/"), "/")
 		if len(parts) != 2 || !taskID.MatchString(parts[0]) {
 			respond(w, 400, map[string]string{"error": "Invalid task ID"})
@@ -211,6 +211,20 @@ func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
 				return true
 			}
 			value, err = previewer.PublishPreview(r.Context(), parts[0], repositoryID)
+		} else if parts[1] == "push-update-preview" {
+			previewer, ok := s.workflow.(interface {
+				PushUpdatePreview(context.Context, string, string, string) (map[string]any, error)
+			})
+			if !ok {
+				respond(w, 503, map[string]string{"error": "Push preview unavailable"})
+				return true
+			}
+			branch := r.URL.Query().Get("remoteBranch")
+			if len(branch) > 200 {
+				respond(w, 400, map[string]string{"error": "Invalid branch"})
+				return true
+			}
+			value, err = previewer.PushUpdatePreview(r.Context(), parts[0], repositoryID, branch)
 		} else {
 			differ, ok := s.workflow.(interface {
 				BranchUpdateDiff(context.Context, string, string) (map[string]any, error)
@@ -244,7 +258,7 @@ func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
 			}
 		} else if len(parts) == 2 && r.Method == "POST" {
 			switch parts[1] {
-			case "automation", "checkpoint", "status-override", "message", "request-changes", "replan", "review-comment", "monitor", "publication", "feedback", "followup", "recreate", "cleanup", "pull-request", "update-branch", "ready":
+			case "automation", "checkpoint", "status-override", "message", "request-changes", "replan", "review-comment", "monitor", "publication", "feedback", "followup", "recreate", "cleanup", "pull-request", "update-branch", "ready", "push-update":
 				operation = parts[1]
 			}
 		}
@@ -263,7 +277,17 @@ func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
 				respond(w, 400, map[string]string{"error": "Invalid task action"})
 				return true
 			}
-			value, err := control.Control(r.Context(), parts[0], operation, body)
+			if operation == "push-update" && body["confirmed"] == nil {
+				// What is pushed is what the person saw in the push preview and confirmed.
+				respond(w, 400, map[string]string{"error": "Review the push preview and confirm what will be pushed"})
+				return true
+			}
+			ctx := r.Context()
+			if operation == "push-update" {
+				// The person's decision: their page closing mid-way does not abandon it.
+				ctx = context.WithoutCancel(ctx)
+			}
+			value, err := control.Control(ctx, parts[0], operation, body)
 			if err == nil && (operation == "request-changes" || operation == "replan") {
 				value, err = s.workflow.Resume(parts[0])
 			}

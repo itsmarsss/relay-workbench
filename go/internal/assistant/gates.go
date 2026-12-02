@@ -27,7 +27,7 @@ import (
 
 // Gate is what a decision is pinned to.
 type Gate struct {
-	// Kind: plan, final, blocker, publish, task (the whole task, for edits) or none.
+	// Kind: plan, final, blocker, publish, push-update, task (the whole task, for edits) or none.
 	Kind          string `json:"kind"`
 	PlanAttemptID string `json:"planAttemptId,omitempty"`
 	OptionID      string `json:"optionId,omitempty"`
@@ -64,6 +64,7 @@ var taskOperations = map[string]opSpec{
 	"approve":         {summary: "Approve a plan option so implementation starts. Omit optionId to take the planner's recommendation.", gate: "plan", fields: []field{{name: "optionId", kind: "string", description: "Plan option id from get_task; omit for the recommended option."}, noteField}},
 	"accept":          {summary: "Accept the verified, reviewed result (final approval). Takes no fields.", gate: "final"},
 	"publish":         {summary: "Publish the accepted result as a draft pull request.", gate: "publish", fields: []field{repoField}},
+	"push-update":     {summary: "Push the result accepted again after its pull request opened to that pull request's branch (never forced), with the drafted commit message; the description is left as it is.", gate: "push-update", fields: []field{repoField}},
 	"resolve":         {summary: "Decide a blocker the debugger described.", gate: "blocker", fields: []field{{name: "resolution", kind: "string", required: true, enum: []string{"retry", "replan", "pause", "environmental"}, description: "retry with a debugging option, replan, pause, or environmental (verification failure not caused by the change; needs a note)."}, {name: "optionId", kind: "string", description: "Debugging option id for retry; omit to retry without one."}, noteField}},
 	"message":         {summary: "Send direction to the task's agents.", gate: "none", fields: []field{messageField}},
 	"request-changes": {summary: "Send a result back to implementation with direction.", gate: "none", fields: []field{messageField}},
@@ -152,6 +153,10 @@ func validateBody(operation string, body map[string]any) error {
 		allowed = "allowed fields: " + strings.Join(names, ", ")
 	}
 	for key, value := range body {
+		if key == "confirmed" && operation == "push-update" {
+			// Relay pins what the person is shown; whatever was sent is replaced.
+			continue
+		}
 		if key == "planAttemptId" || key == "decisionId" || key == "taskRevision" {
 			return fmt.Errorf("%s: do not send %s; Relay fills it in from the task's current state", operation, key)
 		}
@@ -316,6 +321,28 @@ func resolveGate(value map[string]any, raw []byte, operation string, request map
 		}
 		body["repositoryId"] = repositoryID
 		gate.RepositoryID, gate.Fingerprint = repositoryID, text(entry["acceptedFingerprint"])
+	case "push-update":
+		if !harness.HasFinalApproval(value) {
+			return nil, gate, fmt.Errorf("push-update: the task is %s; accept its result before pushing it", statusWord(status))
+		}
+		ids := repositoryIDs(value)
+		repositoryID := text(body["repositoryId"])
+		if repositoryID == "" {
+			if len(ids) != 1 {
+				return nil, gate, fmt.Errorf("push-update: the task has %d repositories (%s); pass repositoryId", len(ids), strings.Join(ids, ", "))
+			}
+			repositoryID = ids[0]
+		}
+		entry := entryFor(value, repositoryID)
+		if entry == nil {
+			return nil, gate, fmt.Errorf("push-update: the task has no repository %q; its repositories are: %s", repositoryID, strings.Join(ids, ", "))
+		}
+		if err := pushable(value, entry); err != nil {
+			return nil, gate, fmt.Errorf("push-update: %v", err)
+		}
+		delete(body, "confirmed")
+		body["repositoryId"] = repositoryID
+		gate.RepositoryID, gate.Fingerprint = repositoryID, text(entry["acceptedFingerprint"])
 	case "resolve":
 		decision := obj(value["blockerDecision"])
 		if status != "blocked" || decision == nil || decision["resolved"] == true {
@@ -385,6 +412,21 @@ func publishable(entry map[string]any) error {
 	return nil
 }
 
+// pushable says whether an accepted repository's update can be pushed to its pull request now.
+func pushable(value, entry map[string]any) error {
+	url := text(obj(entry["publication"])["url"])
+	if url == "" {
+		url = text(obj(entry["pullRequestLink"])["url"])
+	}
+	if url == "" {
+		return errors.New("this repository has no pull request yet; publish it instead")
+	}
+	if !workflow.PushUpdatePending(value, entry) {
+		return errors.New("there is no accepted update waiting: the pull request already has the accepted result, or a push or branch update is running")
+	}
+	return nil
+}
+
 // checkGate says whether a pinned decision still applies to the task, and if not, exactly why.
 func checkGate(value map[string]any, raw []byte, gate Gate) error {
 	status := text(value["status"])
@@ -427,6 +469,18 @@ func checkGate(value map[string]any, raw []byte, gate Gate) error {
 			return errors.New("the accepted result changed since this was proposed; refresh to review it")
 		}
 		return publishable(entry)
+	case "push-update":
+		if !harness.HasFinalApproval(value) {
+			return fmt.Errorf("the task is no longer accepted (it is %s)", statusWord(status))
+		}
+		entry := entryFor(value, gate.RepositoryID)
+		if entry == nil {
+			return errors.New("the repository is no longer part of this task")
+		}
+		if text(entry["acceptedFingerprint"]) != gate.Fingerprint {
+			return errors.New("the accepted result changed since this was shown; refresh to review it")
+		}
+		return pushable(value, entry)
 	case "task":
 		if store.TaskRevision(raw) != gate.TaskRevision {
 			return errors.New("the task changed since this was proposed; refresh to review its current state")
@@ -560,6 +614,8 @@ func (s *Service) effect(ctx context.Context, value map[string]any, operation st
 			out["ticket"] = ticket
 		}
 		out["diff"] = s.diffSummary(ctx, value, repositoryID)
+	case "push-update":
+		s.pushUpdateEffect(ctx, value, body, out)
 	case "resolve":
 		decision := obj(value["blockerDecision"])
 		out["blocker"] = clip(decision["summary"], 1500)
@@ -694,4 +750,51 @@ func DiffSummary(diff map[string]any, repositoryID string) map[string]any {
 		}
 	}
 	return map[string]any{"files": files, "summary": strings.Join(totals, "; ")}
+}
+
+// pushUpdateEffect shows what pushing the accepted update sends, and pins exactly that plan in
+// the body that runs: the remote branch at the commit shown, and the drafted commit message.
+func (s *Service) pushUpdateEffect(ctx context.Context, value, body, out map[string]any) {
+	repositoryID := text(body["repositoryId"])
+	entry := entryFor(value, repositoryID)
+	out["repository"] = text(obj(entry["repository"])["name"])
+	out["branch"] = workflow.PushUpdateBranch(entry)
+	previewer, ok := s.Actions.(interface {
+		PushUpdatePreview(context.Context, string, string, string) (map[string]any, error)
+	})
+	if !ok {
+		out["blockers"] = []string{"The push preview is unavailable."}
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	preview, err := previewer.PushUpdatePreview(ctx, text(value["id"]), repositoryID, "")
+	if err != nil {
+		out["blockers"] = []string{clip(err.Error(), 300)}
+		return
+	}
+	plan := obj(preview["plan"])
+	out["branch"], out["remote"], out["remoteHead"] = preview["remoteBranch"], preview["remote"], preview["remoteHead"]
+	out["ahead"], out["uncommitted"], out["pullRequest"] = preview["ahead"], preview["uncommitted"], obj(preview["pullRequest"])["url"]
+	out["commitMessage"] = plan["commitMessage"]
+	blockers, _ := preview["blockers"].([]string)
+	if diff, err := json.Marshal(preview["diff"]); err == nil {
+		var stats struct{ Files, Additions, Deletions int }
+		if json.Unmarshal(diff, &stats) == nil && stats.Files > 0 {
+			out["diff"] = map[string]any{"summary": fmt.Sprintf("%d %s · +%d −%d", stats.Files, map[bool]string{true: "file", false: "files"}[stats.Files == 1], stats.Additions, stats.Deletions)}
+		}
+	}
+	if preview["remoteBranchEditable"] == true {
+		blockers = append(blockers, "Confirm the pull request's branch in the push sheet on the task page.")
+	}
+	if len(blockers) > 0 {
+		out["blockers"] = blockers
+		return
+	}
+	confirmed := map[string]any{}
+	for _, key := range []string{"remoteBranch", "remoteHead", "commitMessage", "body"} {
+		confirmed[key] = text(plan[key])
+	}
+	confirmed["updateDescription"] = false
+	body["confirmed"] = confirmed
 }

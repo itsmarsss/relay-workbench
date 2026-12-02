@@ -248,15 +248,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
-			if waiting := s.waitingFor(summary["id"].(string)); waiting != nil {
-				summary["waitingFor"] = waiting
-			}
 			result = append(result, summary)
 			return nil
 		})
 		if err != nil {
 			respond(w, 500, map[string]string{"error": "Could not read tasks"})
 			return
+		}
+		// Asked after the visit: the coordinator takes its own lock and then the store's, so asking
+		// it while the store is locked deadlocks against a workflow action.
+		for _, summary := range result {
+			if waiting := s.waitingFor(summary["id"].(string)); waiting != nil {
+				summary["waitingFor"] = waiting
+			}
 		}
 		respond(w, 200, result)
 		return

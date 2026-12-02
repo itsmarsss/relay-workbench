@@ -81,7 +81,7 @@ func (c *Coordinator) ForkCheckpoint(ctx context.Context, sourceID string, body 
 	}
 	value["round"], value["repositoryCursor"] = float64(0), float64(0)
 	for _, entry := range append([]map[string]any{value}, taskRepositoriesForFork(value)...) {
-		for _, key := range []string{"workspaceRoot", "workspace", "branch", "baseCommit", "workspaceHead", "workspaceDraft", "setupCompleted", "acceptedFingerprint", "publication", "delivery", "publicationMonitor", "feedback", "feedbackAutomation", "feedbackHandled", "publishPlan", "remoteBranch", "branchUpdate"} {
+		for _, key := range []string{"workspaceRoot", "workspace", "branch", "baseCommit", "workspaceHead", "workspaceDraft", "setupCompleted", "acceptedFingerprint", "publication", "delivery", "publicationMonitor", "feedback", "feedbackAutomation", "feedbackHandled", "publishPlan", "remoteBranch", "branchUpdate", "pushUpdate", "pushedFingerprint"} {
 			delete(entry, key)
 		}
 		if profile := object(entry["repository"]); profile["strategy"] == "attach" {

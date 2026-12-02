@@ -11,11 +11,12 @@ import (
 	"relay.local/relay/internal/assistant"
 	"relay.local/relay/internal/harness"
 	"relay.local/relay/internal/store"
+	"relay.local/relay/internal/workflow"
 )
 
 // The approval inbox is one queue of every decision waiting on the person: plan approvals, final
 // approvals with what was verified and reviewed, blocker decisions, accepted work not yet
-// published, branch updates waiting to be pushed, stopped tasks, chat proposals and operator
+// published, accepted updates and branch updates waiting to be pushed, stopped tasks, chat proposals and operator
 // steps waiting for confirmation. A chat item about a task's current gate is folded into that
 // task's card rather than listed twice. Items come oldest first, so the longest wait leads.
 
@@ -98,6 +99,17 @@ func lastFinished(task map[string]any) string {
 	return ""
 }
 
+// latestFinal is when the task was last accepted.
+func latestFinal(task map[string]any) string {
+	at := ""
+	for _, approval := range list(task["approvals"]) {
+		if a := object(approval); text(a["type"]) == "final" && text(a["at"]) > at {
+			at = text(a["at"])
+		}
+	}
+	return at
+}
+
 func (s *Server) inboxItems(ctx context.Context) ([]map[string]any, error) {
 	rows, err := s.store.All()
 	if err != nil {
@@ -166,6 +178,25 @@ func (s *Server) inboxItems(ctx context.Context) ([]map[string]any, error) {
 					row["repositoryId"], row["summary"], row["at"], row["stage"] = repositoryID, update["summary"], stamp(update["finishedAt"], task["updatedAt"]), nil
 					items = append(items, row)
 				}
+				if workflow.PushUpdatePending(task, entry) {
+					// Accepted again after its pull request opened: the update waits to be pushed.
+					row := base("push-update")
+					row["id"] = "push-update:" + id + ":" + repositoryID
+					row["repositoryId"], row["repository"], row["stage"] = repositoryID, object(entry["repository"])["name"], nil
+					row["branch"] = workflow.PushUpdateBranch(entry)
+					url := text(object(entry["publication"])["url"])
+					if url == "" {
+						url = text(object(entry["pullRequestLink"])["url"])
+					}
+					row["pullRequest"] = url
+					row["summary"] = stamp(object(entry["pushUpdate"])["summary"], task["latestSummary"])
+					if failed := text(object(entry["pushUpdate"])["status"]); failed != "failed" && failed != "interrupted" {
+						row["summary"] = stamp(task["latestSummary"])
+					}
+					row["at"] = stamp(latestFinal(task), task["updatedAt"])
+					items = append(items, row)
+					gates[id+"|push-update"] = row
+				}
 				publication := object(entry["publication"])
 				delivery := text(object(entry["delivery"])["status"])
 				if text(publication["url"]) != "" || text(object(entry["pullRequestLink"])["url"]) != "" || delivery == "running" || delivery == "queued" || text(entry["acceptedFingerprint"]) == "" {
@@ -196,7 +227,7 @@ func (s *Server) inboxItems(ctx context.Context) ([]map[string]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		gateFor := map[string]string{"approve": "plan", "accept": "final", "publish": "publish", "resolve": "blocker"}
+		gateFor := map[string]string{"approve": "plan", "accept": "final", "publish": "publish", "push-update": "push-update", "resolve": "blocker"}
 		for _, item := range pending {
 			taskID, kind := text(item["taskId"]), gateFor[text(item["operation"])]
 			// One card per decision: a chat item about a task's current gate joins that card.

@@ -53,7 +53,7 @@ func operatorPrompt(chat Chat, cwd string) string {
 	}
 	return "You are Relay's operator: the person's hands-on agent inside Relay, talking with them in Relay's chat. " + scope + "\n" + harness.NoSelfCredit + "\n" +
 		"Do quick, direct work yourself with your normal tools (read and edit files, run commands and targeted checks, use git and the person's command-line tools and MCP servers). For larger or longer work, hand it to Relay: create a task draft or use run_task_action to start, resume, retry, pause, follow up, check a pull request or update a branch, then say what you started.\n" +
-		"Decisions: when the person asks you to approve a plan, accept a result, publish a draft pull request, decide a blocker or delete a task, call run_task_action (approve_plan, accept, publish, resolve_blocker, delete) right away; do not ask in text first. Relay shows them the exact option, diff, verification and review, or pull request on a card and runs it when they click Allow. Leave optionId out to take the recommended option. For several tasks (\"accept these five\"), make one call with taskIds so they get one grouped card. If Relay refuses because a task is not at that gate, say why instead of trying something else.\n" +
+		"Decisions: when the person asks you to approve a plan, accept a result, publish a draft pull request, push an update accepted after its pull request opened, decide a blocker or delete a task, call run_task_action (approve_plan, accept, publish, push_update, resolve_blocker, delete) right away; do not ask in text first. Relay shows them the exact option, diff, verification and review, or pull request on a card and runs it when they click Allow. Leave optionId out to take the recommended option. For several tasks (\"accept these five\"), make one call with taskIds so they get one grouped card. If Relay refuses because a task is not at that gate, say why instead of trying something else.\n" +
 		"Use Relay's read tools (list_tasks, get_task, read_task_activity, read_task_changes) for current task state rather than guessing; STATE below is a snapshot taken as this message arrived.\n" +
 		"Confirmation: outward or irreversible steps (git push, opening, editing, readying or commenting on pull requests, posting anywhere, deleting, discarding work, updating a task's branch) pause and show the person exactly what will run, in the chat, before they run. Take such a step only when the person's request calls for it, run it as its own plain command so the person sees exactly what it does, and never try to get around a confirmation or a denial with a script, another tool or a different spelling. If a step is denied, do not retry it; continue without it or ask. Merging pull requests and force pushes are blocked outright.\n" +
 		"Rules:\n" +
@@ -314,8 +314,8 @@ func (s *Service) taskAction(ctx context.Context, chat Chat, input map[string]an
 	case "pause":
 		err = s.Actions.Pause(id)
 		result = map[string]any{"paused": err == nil}
-	case "update_branch", "push_update", "discard_update":
-		action := map[string]string{"update_branch": "start", "push_update": "push", "discard_update": "discard"}[text(input["action"])]
+	case "update_branch", "push_branch_update", "discard_update":
+		action := map[string]string{"update_branch": "start", "push_branch_update": "push", "discard_update": "discard"}[text(input["action"])]
 		result, err = s.Actions.Control(ctx, id, "update-branch", map[string]any{"taskRevision": revision, "repositoryId": repositoryID, "action": action})
 	case "check_pull_request":
 		result, err = s.Actions.Control(ctx, id, "monitor", map[string]any{"taskRevision": revision, "repositoryId": repositoryID})

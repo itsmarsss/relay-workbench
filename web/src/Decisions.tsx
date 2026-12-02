@@ -115,6 +115,48 @@ export function EffectView({
           <DiffLines diff={e.diff} />
         </div>
       );
+    case 'push-update':
+      return (
+        <div className="decision-effect">
+          <dl className="decision-facts">
+            {e.repository && (
+              <>
+                <dt>Repository</dt>
+                <dd>{e.repository}</dd>
+              </>
+            )}
+            <dt>Pushes to</dt>
+            <dd>
+              <code>
+                {e.remote || 'origin'}/{e.branch || '…'}
+              </code>
+              {e.remoteHead && <span className="muted"> at {e.remoteHead.slice(0, 12)}</span>}
+            </dd>
+            <dt>Adds</dt>
+            <dd>
+              {e.uncommitted
+                ? 'A new commit with the accepted changes'
+                : `${e.ahead || 0} ${e.ahead === 1 ? 'commit' : 'commits'}`}
+              {e.diff?.summary ? ` · ${e.diff.summary}` : ''}
+            </dd>
+            {e.uncommitted && e.commitMessage && (
+              <>
+                <dt>Commit message</dt>
+                <dd>
+                  <code>{e.commitMessage.split('\n')[0]}</code>
+                </dd>
+              </>
+            )}
+            <dt>Description</dt>
+            <dd>Left as it is. Never forced; no comments are posted.</dd>
+          </dl>
+          {e.blockers?.map((text) => (
+            <p key={text} className="form-note publish-warning">
+              {text}
+            </p>
+          ))}
+        </div>
+      );
     case 'resolve':
       return (
         <div className="decision-effect">

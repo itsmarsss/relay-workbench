@@ -365,7 +365,7 @@ func (c *Coordinator) branchUpdateSteps(ctx context.Context, id, repositoryID, a
 		summary := "Already up to date with " + remote + "/" + mainline + "."
 		if pulled {
 			summary = "Pulled the pull request's newer commits; already up to date with " + remote + "/" + mainline + "."
-			if err = c.recordBranchHead(ctx, git, id, repositoryID, value, active, workspaces, head, "", revalidate); err != nil {
+			if err = c.recordBranchHead(ctx, git, id, repositoryID, value, active, workspaces, head, "", true, revalidate); err != nil {
 				return branchUpdateOutcome{}, err
 			}
 		}
@@ -386,7 +386,7 @@ func (c *Coordinator) branchUpdateSteps(ctx context.Context, id, repositoryID, a
 			return branchUpdateOutcome{}, err
 		}
 		fields["commit"] = merged
-		if err = c.recordBranchHead(ctx, git, id, repositoryID, value, active, workspaces, merged, mainCommit, revalidate); err != nil {
+		if err = c.recordBranchHead(ctx, git, id, repositoryID, value, active, workspaces, merged, mainCommit, false, revalidate); err != nil {
 			return branchUpdateOutcome{}, err
 		}
 		if !hasPR {
@@ -428,7 +428,7 @@ func (c *Coordinator) branchUpdateSteps(ctx context.Context, id, repositoryID, a
 		return branchUpdateOutcome{fields: fields}, err
 	}
 	fields["commit"] = merged
-	if err = c.recordBranchHead(ctx, git, id, repositoryID, value, active, workspaces, merged, mainCommit, revalidate); err != nil {
+	if err = c.recordBranchHead(ctx, git, id, repositoryID, value, active, workspaces, merged, mainCommit, false, revalidate); err != nil {
 		return branchUpdateOutcome{fields: fields}, err
 	}
 	if !hasPR {
@@ -455,7 +455,7 @@ func limitList(values []string, limit int) []string {
 // recordBranchHead moves Relay's record of the branch to its new head. A merged mainline also
 // moves the base the task's changes are measured from. For an accepted task the accepted
 // workspace moves with it, so follow-ups and monitoring keep working on the updated branch.
-func (c *Coordinator) recordBranchHead(ctx context.Context, git workspace.Runner, id, repositoryID string, value map[string]any, active stageWorkspace, workspaces []workspace.Workspace, head, base string, revalidate func() error) error {
+func (c *Coordinator) recordBranchHead(ctx context.Context, git workspace.Runner, id, repositoryID string, value map[string]any, active stageWorkspace, workspaces []workspace.Workspace, head, base string, pushed bool, revalidate func() error) error {
 	snapshot, err := git.Snapshot(ctx, workspaces)
 	if err != nil {
 		return err
@@ -482,6 +482,10 @@ func (c *Coordinator) recordBranchHead(ctx context.Context, git workspace.Runner
 				target["baseCommit"] = base
 			}
 			if accepted && text(target["acceptedFingerprint"]) != "" {
+				// The remote has exactly this branch now: an accepted result it already had stays pushed.
+				if pushed && text(target["pushedFingerprint"]) == text(target["acceptedFingerprint"]) {
+					target["pushedFingerprint"] = snapshot.Repositories[repositoryID]
+				}
 				target["acceptedFingerprint"] = snapshot.Repositories[repositoryID]
 			}
 			if delivery := object(target["delivery"]); delivery != nil && delivery["status"] == "complete" {
@@ -525,7 +529,7 @@ func (c *Coordinator) pushBranchUpdate(ctx context.Context, git workspace.Runner
 			fields[key] = record[key]
 		}
 	}
-	if err = c.recordBranchHead(ctx, git, id, repositoryID, value, active, workspaces, head, base, revalidate); err != nil {
+	if err = c.recordBranchHead(ctx, git, id, repositoryID, value, active, workspaces, head, base, true, revalidate); err != nil {
 		return branchUpdateOutcome{fields: fields}, fmt.Errorf("pushed %s, but could not record it: %w", head[:12], err)
 	}
 	return branchUpdateOutcome{status: "complete", summary: "Pushed " + head[:12] + " to " + remote + "/" + branch + ". CI checks the result.", fields: fields}, nil

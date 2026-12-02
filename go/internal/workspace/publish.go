@@ -1,12 +1,17 @@
 package workspace
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
+
+	"relay.local/relay/internal/process"
 )
 
 // Helpers for showing a person exactly what a publication or a branch update will push, and for
@@ -66,8 +71,10 @@ func (r Runner) DiffStats(ctx context.Context, root, base string) (DiffStats, er
 	if err != nil {
 		return stats, err
 	}
+	// Untracked build and cache artefacts are not part of the change, and nothing commits them.
+	artifacts := ArtifactPatterns(root)
 	for _, name := range strings.Split(untracked, "\x00") {
-		if name == "" {
+		if name == "" || IsArtifact(artifacts, name) {
 			continue
 		}
 		item := FileStat{Path: name, Untracked: true}
@@ -203,8 +210,101 @@ func (r Runner) TrackRemoteBranch(ctx context.Context, root, local, remote, bran
 	return err
 }
 
+// TrackedBranch is the remote branch a local branch is configured to push to and pull from
+// (branch.<local>.merge), or empty.
+func (r Runner) TrackedBranch(ctx context.Context, root, local string) string {
+	if !filepath.IsAbs(root) || !safeRef(local) {
+		return ""
+	}
+	output, err := r.git(ctx, root, "config", "--get", "branch."+local+".merge")
+	if err != nil {
+		return ""
+	}
+	name := strings.TrimPrefix(strings.TrimSpace(output), "refs/heads/")
+	if !safeRef(name) {
+		return ""
+	}
+	return name
+}
+
 // RemoteBranchHead returns the commit a remote branch points at, fetching it first. A branch the
 // remote does not have yet is reported as missing.
 func (r Runner) RemoteBranchHead(ctx context.Context, root, remote, branch string) (string, bool, error) {
 	return r.FetchBranch(ctx, root, remote, branch)
+}
+
+// stepInput is step with standard input: a commit message or a NUL-separated pathspec list goes
+// to git as data, never as arguments.
+func (r Runner) stepInput(ctx context.Context, root string, input []byte, args ...string) (string, error) {
+	env := map[string]string{}
+	for key, value := range r.Environment {
+		env[key] = value
+	}
+	env["GIT_TERMINAL_PROMPT"], env["GIT_EDITOR"] = "0", "true"
+	result, err := process.Run(ctx, process.Options{WorkerExecutable: r.WorkerExecutable, WorkerArgs: r.WorkerArgs, Command: "git", Args: append([]string{"-C", root}, args...), Directory: root, Environment: env, Input: input, Timeout: 15 * time.Minute, MaxOutputBytes: 4 * 1024 * 1024})
+	if err != nil {
+		return "", fmt.Errorf("git %s in %s: %w", args[0], root, err)
+	}
+	if result.ExitCode != 0 {
+		return "", stepError(args, result)
+	}
+	return result.Stdout, nil
+}
+
+// CommitAccepted commits a checkout's accepted changes as one commit whose message is exactly
+// message: every tracked change and every new file, except untracked build and cache artefacts
+// (a tracked file is always included). It returns the new HEAD.
+func (r Runner) CommitAccepted(ctx context.Context, root, message string) (string, error) {
+	if !filepath.IsAbs(root) || strings.TrimSpace(message) == "" || strings.ContainsRune(message, 0) {
+		return "", errors.New("workspace and commit message are required")
+	}
+	if _, err := r.step(ctx, root, "add", "--update", "--", "."); err != nil {
+		return "", err
+	}
+	untracked, err := r.git(ctx, root, "ls-files", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return "", err
+	}
+	artifacts := ArtifactPatterns(root)
+	var paths bytes.Buffer
+	for _, name := range strings.Split(untracked, "\x00") {
+		if name == "" || IsArtifact(artifacts, name) {
+			continue
+		}
+		if filepath.IsAbs(name) || !within(root, filepath.Join(root, name)) {
+			return "", errors.New("untracked path escapes workspace")
+		}
+		paths.WriteString(name)
+		paths.WriteByte(0)
+	}
+	if paths.Len() > 0 {
+		if _, err = r.stepInput(ctx, root, paths.Bytes(), "add", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
+			return "", err
+		}
+	}
+	// --cleanup=whitespace keeps lines that start with #; --no-verify keeps hooks from rewording it.
+	if _, err = r.stepInput(ctx, root, []byte(message), "commit", "--quiet", "--no-verify", "--cleanup=whitespace", "--file=-"); err != nil {
+		return "", err
+	}
+	return r.Head(ctx, root)
+}
+
+// AddedArtifacts lists files the commits between from and to added that match the checkout's
+// build and cache patterns: artefacts someone committed. Files tracked before from never count.
+func (r Runner) AddedArtifacts(ctx context.Context, root, from, to string) ([]string, error) {
+	if !filepath.IsAbs(root) || !commitPattern.MatchString(from) || !commitPattern.MatchString(to) {
+		return nil, errors.New("valid workspace and commits are required")
+	}
+	output, err := r.git(ctx, root, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", from, to, "--")
+	if err != nil {
+		return nil, err
+	}
+	artifacts := ArtifactPatterns(root)
+	found := []string{}
+	for _, name := range strings.Split(output, "\x00") {
+		if name != "" && IsArtifact(artifacts, name) {
+			found = append(found, name)
+		}
+	}
+	return found, nil
 }

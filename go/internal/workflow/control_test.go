@@ -223,7 +223,7 @@ func TestPullRequestLinksAreBoardNotesThatLeaveWorkflowGatesAlone(t *testing.T) 
 	}
 	value := coordinatorTask(t, db, id)
 	saved := object(value["pullRequestLink"])
-	if saved["url"] != address || saved["number"] != "42" || saved["state"] != "open" || saved["draft"] != true || text(saved["checkedAt"]) == "" || len(saved) != 5 {
+	if saved["url"] != address || saved["number"] != "42" || saved["state"] != "open" || saved["draft"] != true || text(saved["checkedAt"]) == "" || text(saved["linkedAt"]) == "" || len(saved) != 6 {
 		t.Fatalf("link %v", saved)
 	}
 	// The link is a note: status, approvals and Relay's own publication record are untouched.

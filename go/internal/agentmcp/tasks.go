@@ -316,7 +316,7 @@ func nextActions(task map[string]any) []string {
 	case "awaiting_final":
 		return []string{"task_changes", "accept_task", "request_changes", "review_comment", "replan_task"}
 	case "completed", "finished":
-		return []string{"publish_preview", "publish_pull_request", "mark_pull_request_ready", "update_branch", "check_pull_request", "link_pull_request", "set_pull_request_automation", "followup_task", "cleanup_workspace"}
+		return []string{"publish_preview", "publish_pull_request", "push_update_preview", "push_accepted_update", "mark_pull_request_ready", "update_branch", "check_pull_request", "link_pull_request", "set_pull_request_automation", "followup_task", "cleanup_workspace"}
 	case "manual":
 		return []string{"task_activity"}
 	}
