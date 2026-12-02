@@ -233,6 +233,23 @@ func TestCleanWithoutResultCannotBeSuccess(t *testing.T) {
 	}
 }
 
+// A consumer that is slow but keeps saving lines after the process exits is not "stuck".
+func TestSlowOutputCallbackThatKeepsUpIsNotBlocked(t *testing.T) {
+	opts := options(t, `for (let i = 0; i < 12; i++) console.log('line ' + i)`)
+	saved := 0
+	opts.OnLine = func(context.Context, string, string) error {
+		time.Sleep(200 * time.Millisecond)
+		saved++
+		return nil
+	}
+	if _, err := Run(context.Background(), opts); err != nil {
+		t.Fatalf("slow consumer failed the run: %v", err)
+	}
+	if saved != 12 {
+		t.Fatalf("saved %d of 12 lines", saved)
+	}
+}
+
 func TestBlockedOutputCallbackCannotHangTheRunner(t *testing.T) {
 	stopped := make(chan struct{})
 	opts := options(t, `console.log('ready')`)

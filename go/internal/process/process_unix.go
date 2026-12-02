@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -27,6 +28,13 @@ type statusMessage struct {
 	Code   *int   `json:"code,omitempty"`
 	Signal string `json:"signal,omitempty"`
 }
+
+// A consumer that saves no line for callbackStallLimit after the process exits is stuck.
+const (
+	callbackStallCheck = 250 * time.Millisecond
+	callbackStallLimit = 3 * time.Second
+)
+
 type lineEvent struct{ text, stream string }
 type collector struct {
 	mu             sync.Mutex
@@ -41,6 +49,7 @@ type collector struct {
 	failed         chan error
 	once           sync.Once
 	sink           io.Writer
+	consumed       atomic.Int64
 }
 type streamWriter struct {
 	c      *collector
@@ -57,6 +66,7 @@ func newCollector(ctx context.Context, limit int, callback func(context.Context,
 				c.fail(err)
 				return
 			}
+			c.consumed.Add(1)
 		}
 	}()
 	return c
@@ -124,12 +134,26 @@ func (c *collector) finish() {
 	}
 	close(c.lines)
 	c.mu.Unlock()
-	timer := time.NewTimer(time.Second)
-	defer timer.Stop()
-	select {
-	case <-c.callbackDone:
-	case <-timer.C:
-		c.fail(ErrCallbackBlocked)
+	// The consumer may still be saving buffered lines after the process exits; on a busy machine
+	// that takes a while. Wait while it keeps making progress, and fail only once it stalls.
+	ticker := time.NewTicker(callbackStallCheck)
+	defer ticker.Stop()
+	last, stalled := c.consumed.Load(), time.Duration(0)
+wait:
+	for {
+		select {
+		case <-c.callbackDone:
+			break wait
+		case <-ticker.C:
+			if now := c.consumed.Load(); now != last {
+				last, stalled = now, 0
+				continue
+			}
+			if stalled += callbackStallCheck; stalled >= callbackStallLimit {
+				c.fail(ErrCallbackBlocked)
+				break wait
+			}
+		}
 	}
 	c.cancel()
 }
