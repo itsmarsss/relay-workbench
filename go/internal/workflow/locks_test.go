@@ -364,3 +364,47 @@ func waitFor(t *testing.T, ready func() bool) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// Raising the concurrency setting lets a job that is already waiting for a slot start, without a
+// restart or requeue.
+func TestWaitingJobFollowsARaisedConcurrencySetting(t *testing.T) {
+	previous := slotRecheck
+	slotRecheck = 20 * time.Millisecond
+	t.Cleanup(func() { slotRecheck = previous })
+	c, db, _, _ := coordinatorFixture(t, "exit 0")
+	service := task.ConfigurationService{Store: db}
+	config, err := service.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.Value["concurrency"] = float64(1)
+	if _, err = service.Replace(config.Revision, config.Value); err != nil {
+		t.Fatal(err)
+	}
+	if err = c.acquire(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	acquired := make(chan error, 1)
+	go func() { acquired <- c.acquire(context.Background(), 1) }()
+	select {
+	case err = <-acquired:
+		t.Fatalf("second job started with one slot in use: %v", err)
+	case <-time.After(150 * time.Millisecond):
+	}
+	config, err = service.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.Value["concurrency"] = float64(2)
+	if _, err = service.Replace(config.Revision, config.Value); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err = <-acquired:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("waiting job ignored the raised concurrency setting")
+	}
+}

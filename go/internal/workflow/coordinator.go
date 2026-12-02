@@ -1220,7 +1220,12 @@ func (c *Coordinator) acquireFor(ctx context.Context, id string, limit int) erro
 			c.setWait(id, "")
 		}
 	}()
+	// The setting can change while a job waits; a waiting job follows the current setting, and
+	// checks it again every few seconds since saving settings does not wake it.
+	recheck := time.NewTicker(slotRecheck)
+	defer recheck.Stop()
 	for {
+		limit = c.currentConcurrency(limit)
 		c.mu.Lock()
 		if c.closed {
 			c.mu.Unlock()
@@ -1245,8 +1250,26 @@ func (c *Coordinator) acquireFor(ctx context.Context, id string, limit int) erro
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-changed:
+		case <-recheck.C:
 		}
 	}
+}
+
+// slotRecheck is how often a job waiting for a work slot rereads the concurrency setting.
+var slotRecheck = 3 * time.Second
+
+// currentConcurrency is the saved concurrency setting, or fallback when it cannot be read or is
+// out of range.
+func (c *Coordinator) currentConcurrency(fallback int) int {
+	config, err := (task.ConfigurationService{Store: c.store}).Read()
+	if err != nil {
+		return fallback
+	}
+	value, ok := config.Value["concurrency"].(float64)
+	if !ok || value < 1 || value > 8 {
+		return fallback
+	}
+	return int(value)
 }
 
 // Pull request checks only read: they get their own two slots instead of a work slot, so a poll
