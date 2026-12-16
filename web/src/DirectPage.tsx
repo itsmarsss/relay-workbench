@@ -46,8 +46,9 @@ export function DirectPage({
   const hits = matchTasks(eligible, query).sort(
     (a, b) => Number(!!b.directTerminal) - Number(!!a.directTerminal),
   );
-  async function open() {
+  async function open(form: HTMLFormElement) {
     if (!repo || busy) return;
+    const visit = location.hash;
     setError('');
     setBusy(true);
     try {
@@ -58,7 +59,9 @@ export function DirectPage({
         ...(description.trim() ? { description } : {}),
         ...projectFields(projects, projectId),
       });
-      onTalk(task, true);
+      // A late response still creates the draft. Leave the person on their
+      // current page if they already moved to another task or project.
+      if (form.isConnected && visit === location.hash) onTalk(task, true);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not create session.');
     } finally {
@@ -96,7 +99,7 @@ export function DirectPage({
         className="surface direct-start"
         onSubmit={(e) => {
           e.preventDefault();
-          void open();
+          void open(e.currentTarget);
         }}
       >
         <h2>Start a conversation</h2>

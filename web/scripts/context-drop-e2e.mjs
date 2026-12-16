@@ -17,8 +17,8 @@ const bundle = await build({
     import {ProjectsPage} from './ProjectsPage';
     import './styles.css';
     const config={repositories:[{id:'repo',name:'Example',path:'/example',cwd:'.',strategy:'worktree'}]};
-    const create=async data=>{window.saved=data;return {id:'test'}};
-    const props={config,projects:[],tasks:[],loading:false,error:'',projectId:'',onCreate:create,onTalk:()=>{},onNavigate:()=>{}};
+    const create=async data=>{window.saved=data;await new Promise(resolve=>window.finishCreate=resolve);return {id:'test'}};
+    const props={config,projects:[],tasks:[],loading:false,error:'',projectId:'',onCreate:create,onTalk:()=>{window.opened=true},onNavigate:()=>{}};
     createRoot(document.querySelector('main')).render(location.hash==='#task' ? <DraftComposer {...props} /> :
       location.hash==='#memory' ? <MemoryEditor edit={{}} tasks={[]} taskOptions={[]} repos={[]} current={[]} taskId="" /> :
       location.hash==='#project' ? <ProjectsPage {...props} /> : <DirectPage {...props}/>);
@@ -96,6 +96,12 @@ try {
         (await page.evaluate(() => window.saved)).ticket,
         'https://example.org/issues/8',
       );
+      await page.evaluate(() => {
+        location.hash = 'projects';
+        window.finishCreate();
+      });
+      await page.getByRole('button', { name: 'Choose agent', exact: true }).waitFor();
+      assert.equal(await page.evaluate(() => window.opened), undefined);
     }
     assert.deepEqual(errors, []);
     assert.deepEqual(requests, []);

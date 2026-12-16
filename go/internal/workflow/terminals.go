@@ -58,6 +58,32 @@ func (c *Coordinator) terminalStopped(id string) string {
 	return record.Stopped
 }
 
+// A shell or a workflow stage replaces the terminal record, while the
+// primary checkout's saved conversation survives both.
+func (c *Coordinator) savedTaskAgentRepository(id string) (string, error) {
+	if id == SetupTerminalID {
+		return "", nil
+	}
+	raw, err := c.store.Get(id)
+	if err != nil {
+		return "", err
+	}
+	var task struct {
+		Repository struct{ ID string }
+	}
+	if err := json.Unmarshal(raw, &task); err != nil {
+		return "", err
+	}
+	repo := task.Repository.ID
+	if repo == "" {
+		return "", nil
+	}
+	if _, saved, err := c.store.GetMeta(taskAgentKey(id, repo)); err != nil || !saved {
+		return "", err
+	}
+	return repo, nil
+}
+
 // DirectTerminal exposes live ownership independently of the workflow status.
 // A stale terminal record from an earlier process cannot claim a checkout.
 func (c *Coordinator) DirectTerminal(id string) string {
@@ -195,15 +221,27 @@ func (c *Coordinator) Terminal(ctx context.Context, id, operation string, body m
 			active = false
 		}
 		if !active {
+			// The terminal is marked inactive before the worker releases its
+			// checkout. Only offer another launch once that job is gone.
+			c.mu.Lock()
+			if job := c.jobs[id]; job != nil && job.kind == "agent-terminal" {
+				if job.openingID != "" {
+					result["starting"], result["openingId"] = true, job.openingID
+				} else {
+					result["closing"] = true
+				}
+				c.mu.Unlock()
+				return result, nil
+			}
+			c.mu.Unlock()
+			if repo, err := c.savedTaskAgentRepository(id); err != nil {
+				return nil, err
+			} else if repo != "" {
+				result["savedTaskAgentRepositoryId"] = repo
+			}
 			result["message"] = "No live terminal. Retained agent output is available in Activity and Logs."
 			if record.Stopped != "" {
 				result["stopped"] = record.Stopped
-			} else if agent {
-				c.mu.Lock()
-				if job := c.jobs[id]; job != nil && job.openingID != "" {
-					result["starting"], result["openingId"] = true, job.openingID
-				}
-				c.mu.Unlock()
 			}
 			return result, nil
 		}

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { draftRequest, jsonArray, jsonObject } from './forms.ts';
-import { parseRoute } from './route.ts';
+import { parseRoute, requestAgentTerminal } from './route.ts';
 const config = {
   repositories: [
     {
@@ -65,6 +65,39 @@ test('demo drafts do not accidentally select a real checkout', () => {
   );
   assert.deepEqual(result.repositoryIds, []);
   assert.equal('repositoryId' in result, false);
+});
+test('returning to a live or opening terminal never asks to launch a replacement', () => {
+  const id = '550e8400-e29b-41d4-a716-446655440000';
+  for (const directTerminal of ['opening', 'open'] as const) {
+    assert.equal(requestAgentTerminal({ id, directTerminal }), undefined);
+  }
+});
+test('an explicit launch belongs to one visit and is consumed once', () => {
+  const id = '550e8400-e29b-41d4-a716-446655440000';
+  const terminal = `#task/${id}/terminals`;
+  const request = requestAgentTerminal({ id });
+  const visit = parseRoute(terminal, request);
+  assert.ok(visit.kind === 'task');
+  assert.equal(visit.terminalRequest?.take(), 'talk');
+  assert.equal(visit.terminalRequest?.take(), undefined);
+
+  const pending = requestAgentTerminal({ id }, true);
+  assert.ok(pending);
+  for (const hash of ['#deck', `#task/${id}/overview`, terminal.replace('550e', '450e')])
+    assert.ok(!('terminalRequest' in parseRoute(hash, pending)));
+  // A Back navigation or a pasted URL never carries the initial action.
+  assert.ok(!('terminalRequest' in parseRoute(terminal + '?choose=true&talk=1')));
+  const draft = parseRoute(terminal, pending);
+  assert.ok(draft.kind === 'task');
+  assert.equal(draft.terminalRequest?.take(), 'choose');
+  assert.equal(draft.terminalRequest?.take(), undefined);
+});
+test('a stalled terminal visit cannot start an agent after its request expires', (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const request = requestAgentTerminal({ id: '550e8400-e29b-41d4-a716-446655440000' });
+  assert.ok(request);
+  t.mock.timers.tick(30000);
+  assert.equal(request.take(), undefined);
 });
 test('JSON form options reject arrays and invalid syntax', () => {
   assert.throws(() => jsonObject('[]'), /object/);

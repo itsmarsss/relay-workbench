@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { DiffViewer } from './DiffViewer';
 import { ActivityPanel, HandoffsPanel } from './ActivityPanel';
 import { TerminalPanel } from './TerminalPanel';
+import type { TerminalRequest } from './route';
 import { asObject, asText, parseDiff, type DiffRepository } from './task-data';
 import { statusLabel, taskViews, type Task, type TaskView } from './types';
 import { ProviderName } from './Icons';
@@ -34,7 +35,15 @@ function remember(taskId: string, data: Data) {
     recentDiffs.delete(oldest);
   }
 }
-export function TaskPanel({ task, view }: { task: Task; view: TaskView }) {
+export function TaskPanel({
+  task,
+  view,
+  terminalRequest,
+}: {
+  task: Task;
+  view: TaskView;
+  terminalRequest?: TerminalRequest;
+}) {
   const stage = currentStage(task);
   const [data, setData] = useState<Data>({}),
     [error, setError] = useState(''),
@@ -78,7 +87,8 @@ export function TaskPanel({ task, view }: { task: Task; view: TaskView }) {
   if (view === 'thread' || view === 'transcript')
     return <ActivityPanel taskId={task.id} logs={view === 'transcript'} />;
   if (view === 'handoffs') return <HandoffsPanel taskId={task.id} />;
-  if (view === 'terminals') return <TerminalPanel taskId={task.id} />;
+  if (view === 'terminals')
+    return <TerminalPanel taskId={task.id} terminalRequest={terminalRequest} />;
   if (view === 'overview')
     return (
       <div className="pane-content" tabIndex={0}>

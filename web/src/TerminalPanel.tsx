@@ -10,13 +10,17 @@ import { Icon } from './Icons';
 import { EffortSelect, ModelSelect } from './WorkspacePages';
 import { asObject, asText } from './task-data';
 import type { FullTask } from './TaskExtras';
+import type { TerminalRequest } from './route';
+import { canTalkToAgent as availableForAgent } from './projects';
 
 export type LiveTerminal = {
   taskAgent?: boolean;
+  savedTaskAgentRepositoryId?: string;
   taskAgentSessionId?: string;
   repositoryId?: string;
   available: boolean;
   starting?: boolean;
+  closing?: boolean;
   openingId?: string;
   message?: string;
   // Why the last interactive terminal failed to start, when it did.
@@ -478,14 +482,6 @@ function AgentLive({ taskId, attemptId }: { taskId: string; attemptId: string })
   );
 }
 const lastAgentKey = 'relay-terminal-agent';
-const openAgentEvent = 'relay-open-agent';
-// Only an explicit action in this document can launch a native process.
-// A reload or a bookmarked terminal URL only reconnects.
-let pendingOpen: { taskId: string; choose: boolean; until: number } | null = null;
-export function requestAgentTerminal(taskId: string, choose = false) {
-  pendingOpen = { taskId, choose, until: Date.now() + 30000 };
-  window.dispatchEvent(new CustomEvent(openAgentEvent, { detail: taskId }));
-}
 // Remember the preferred CLI independently of shells opened in other windows.
 function lastAgent(): string | null {
   try {
@@ -496,16 +492,20 @@ function lastAgent(): string | null {
 }
 export function canTalkToAgent(task: FullTask) {
   return (
-    !!task.repository?.id &&
-    !task.demo &&
+    availableForAgent(task) &&
     asObject(task.migration)?.readOnly !== true &&
     asObject(task.workspaceCleanup)?.status !== 'removed' &&
-    (task.status === 'draft' || (!!asText(task.workspaceRoot) && task.setupCompleted === true)) &&
-    !['running', 'queued', 'manual'].includes(task.status)
+    (task.status === 'draft' || (!!asText(task.workspaceRoot) && task.setupCompleted === true))
   );
 }
 
-export function TerminalPanel({ taskId }: { taskId: string }) {
+export function TerminalPanel({
+  taskId,
+  terminalRequest,
+}: {
+  taskId: string;
+  terminalRequest?: TerminalRequest;
+}) {
   const { bootstrap } = useSession(),
     catalog = useResource<Record<string, unknown>>('/api/models'),
     // Every agent that is enabled and actually installed can open in a terminal, plus a shell.
@@ -542,6 +542,8 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
   const task = current.data,
     draft = task?.status === 'draft',
     starting = !!live.data?.starting,
+    closing = !!live.data?.closing,
+    ready = !live.loading && !live.error && !starting && !closing,
     terminal = live.data?.available ? live.data.terminal : undefined,
     windows = terminal ? live.data?.windows : undefined,
     rows =
@@ -579,11 +581,11 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
     asObject(task.migration)?.readOnly !== true &&
     asObject(task.workspaceCleanup)?.status !== 'removed' &&
     asText(task.workspaceRoot) &&
-    !starting &&
+    ready &&
     !live.data?.agent &&
     (lost || !['draft', 'manual'].includes(task.status));
   // Your own agent opens beside a task that is not running; its state is left alone.
-  const canOpenAgent = !!task && canTalkToAgent(task) && !starting && !terminal;
+  const canOpenAgent = !!task && canTalkToAgent(task) && ready && !terminal;
   // Extra terminals open beside the first once a person has control.
   const canAdd = Boolean(terminal?.interactive && windows);
   const draftChanged = !!draftRevision && (draftRevision !== task?.taskRevision || !draft);
@@ -670,38 +672,45 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
       void current.refresh();
     }
   }
-  const [requests, setRequests] = useState(0);
   useEffect(() => {
-    const onRequest = (event: Event) => {
-      if ((event as CustomEvent<string>).detail === taskId) setRequests((value) => value + 1);
-    };
-    window.addEventListener(openAgentEvent, onRequest);
-    return () => window.removeEventListener(openAgentEvent, onRequest);
-  }, [taskId]);
-  useEffect(() => {
+    if (terminalRequest?.taskId !== taskId) return;
     if (
-      !pendingOpen ||
-      pendingOpen.taskId !== taskId ||
-      task?.id !== taskId ||
-      live.loading ||
-      !bootstrap
-    )
-      return;
-    if (terminal || starting || live.error || pendingOpen.until < Date.now()) {
-      pendingOpen = null;
-      setOpening('');
+      live.error ||
+      current.error ||
+      catalog.error ||
+      terminal ||
+      starting ||
+      closing ||
+      (!current.loading && (!task || !canTalkToAgent(task) || task.id !== taskId))
+    ) {
+      terminalRequest.take();
       return;
     }
-    if (catalog.loading || (!canOpenAgent && !lost)) return;
-    const choose = pendingOpen.choose;
-    pendingOpen = null;
-    if (!choose && persistent) {
+    if (!bootstrap || current.loading || live.loading || catalog.loading) return;
+    const action = terminalRequest.take();
+    if (!action) return;
+    if (action === 'talk' && persistent) {
       void launchTaskAgent();
       return;
     }
     const remembered = lastAgent();
     showDialog(remembered && agents.includes(remembered) ? remembered : agents[0] || '');
-  }, [taskId, task?.id, live.loading, canOpenAgent, requests, catalog.loading, !!bootstrap]);
+  }, [
+    terminalRequest,
+    taskId,
+    task?.id,
+    current.loading,
+    current.error,
+    live.loading,
+    live.error,
+    starting,
+    closing,
+    terminal,
+    canOpenAgent,
+    catalog.loading,
+    catalog.error,
+    !!bootstrap,
+  ]);
   async function windowAction(body: Record<string, unknown>) {
     await mutation.run(`/api/tasks/${taskId}/terminal-window`, {
       session: terminal?.session,
@@ -889,28 +898,32 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
       ) : (
         <div className="terminal-empty">
           <strong role="status">
-            {live.data?.stopped
-              ? 'The terminal stopped'
-              : starting
-                ? 'Opening your terminal…'
-                : live.loading && !live.data
-                  ? 'Looking for terminals…'
-                  : 'No terminals open'}
+            {closing
+              ? 'Closing your terminal…'
+              : live.data?.stopped
+                ? 'The terminal stopped'
+                : starting
+                  ? 'Opening your terminal…'
+                  : live.loading && !live.data
+                    ? 'Looking for terminals…'
+                    : 'No terminals open'}
           </strong>
           <p>
-            {live.data?.stopped
-              ? live.data.stopped
-                  .replace(/^./, (first) => first.toUpperCase())
-                  .replace(/[.\s]*$/, '.')
-              : starting
-                ? 'Follow setup in Activity. If you interrupt a setup command, inspect the workspace before continuing.'
-                : interrupted.length
-                  ? 'Setup was interrupted. Inspect the retained workspace before choosing a CLI to retry.'
-                  : canOpenAgent
-                    ? 'Pick a coding CLI to work directly in this task’s workspace. Relay waits for you to close the terminal before running a stage.'
-                    : lost
-                      ? 'Reopen this workspace or return control to Relay.'
-                      : 'A live terminal appears here while a workflow agent runs.'}
+            {closing
+              ? 'Relay is waiting for the terminal to release this workspace.'
+              : live.data?.stopped
+                ? live.data.stopped
+                    .replace(/^./, (first) => first.toUpperCase())
+                    .replace(/[.\s]*$/, '.')
+                : starting
+                  ? 'Follow setup in Activity. If you interrupt a setup command, inspect the workspace before continuing.'
+                  : interrupted.length
+                    ? 'Setup was interrupted. Inspect the retained workspace before choosing a CLI to retry.'
+                    : canOpenAgent
+                      ? 'Pick a coding CLI to work directly in this task’s workspace. Relay waits for you to close the terminal before running a stage.'
+                      : lost
+                        ? 'Reopen this workspace or return control to Relay.'
+                        : 'A live terminal appears here while a workflow agent runs.'}
           </p>
           {starting && live.data?.openingId && (
             <button
@@ -939,7 +952,7 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
                   Talk to Claude
                 </button>
               )}
-              {persistent && live.data?.taskAgent && (
+              {persistent && live.data?.savedTaskAgentRepositoryId === primaryRepo && (
                 <button
                   type="button"
                   disabled={mutation.busy}

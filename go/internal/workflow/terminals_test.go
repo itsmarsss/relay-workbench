@@ -8,6 +8,62 @@ import (
 	"relay.local/relay/internal/store"
 )
 
+func TestSavedTaskConversationSurvivesShellAndStaysScoped(t *testing.T) {
+	c, db, id, _ := coordinatorFixture(t, "exit 99")
+	if _, err := c.Terminal(context.Background(), SetupTerminalID, "snapshot", nil); err != nil {
+		t.Fatalf("setup does not have a task: %v", err)
+	}
+	repo := text(object(coordinatorTask(t, db, id)["repository"])["id"])
+	if repo == "" {
+		t.Fatal("fixture missing the primary checkout")
+	}
+	snapshot := func() map[string]any {
+		t.Helper()
+		result, err := c.Terminal(context.Background(), id, "snapshot", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return object(result)
+	}
+	if err := db.SetMeta(taskAgentKey(id, "secondary"), "1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := snapshot()["savedTaskAgentRepositoryId"]; got != nil {
+		t.Fatalf("a secondary repository offered a fresh conversation for %v", got)
+	}
+	if err := db.SetMeta(taskAgentKey(id, repo), "0"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetMeta("terminal:"+id, `{"active":false,"mode":"agent","terminal":{"session":"shell"}}`); err != nil {
+		t.Fatal(err)
+	}
+	got := snapshot()
+	if got["savedTaskAgentRepositoryId"] != repo || got["taskAgent"] == true || got["available"] == true {
+		t.Fatalf("closed shell masked a saved conversation or became a task agent: %#v", got)
+	}
+}
+
+func TestClosingAgentTerminalHoldsTheCheckoutUntilJobRelease(t *testing.T) {
+	c, db, id, _ := coordinatorFixture(t, "exit 99")
+	if err := db.SetMeta("terminal:"+id, `{"active":false,"mode":"agent"}`); err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	c.jobs[id] = &coordinatorJob{kind: "agent-terminal"}
+	c.mu.Unlock()
+	closing, err := c.Terminal(context.Background(), id, "snapshot", nil)
+	c.mu.Lock()
+	delete(c.jobs, id)
+	c.mu.Unlock()
+	if err != nil || object(closing)["closing"] != true || object(closing)["starting"] == true || object(closing)["available"] == true {
+		t.Fatalf("checkout shown as free before job release: %#v, %v", closing, err)
+	}
+	closed, err := c.Terminal(context.Background(), id, "snapshot", nil)
+	if err != nil || object(closed)["closing"] == true || object(closed)["available"] == true || c.DirectTerminal(id) != "" {
+		t.Fatalf("checkout still held after job release: %#v, %v", closed, err)
+	}
+}
+
 func TestManualBriefCarriesTaskContextAsBoundedText(t *testing.T) {
 	if manualBrief(map[string]any{}) != "" {
 		t.Fatal("a task without a title produced a brief")

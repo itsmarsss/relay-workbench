@@ -35,7 +35,8 @@ import { motion } from 'motion/react';
 import { Markdown } from './Markdown';
 import { ClampedText, DecisionOptions } from './DecisionOptions';
 import { TaskPanel } from './TaskPanel';
-import { canTalkToAgent, requestAgentTerminal } from './TerminalPanel';
+import { canTalkToAgent } from './TerminalPanel';
+import { requestAgentTerminal, type TerminalRequest } from './route';
 import { asObject, asText, currentBlocker, latestPlan } from './task-data';
 import { isTask, statusLabel, taskViews, type Task, type TaskView } from './types';
 import { Icon } from './Icons';
@@ -226,6 +227,7 @@ function bannerTone(task: Task): { tone: string; kicker: string } {
 export function TaskPage({
   id,
   tab,
+  terminalRequest,
   workflowPreview,
   implementationPreview,
   debugRecoveryPreview,
@@ -239,6 +241,7 @@ export function TaskPage({
 }: {
   id: string;
   tab: TaskView;
+  terminalRequest?: TerminalRequest;
   workflowPreview: boolean;
   implementationPreview: boolean;
   debugRecoveryPreview: boolean;
@@ -259,7 +262,7 @@ export function TaskPage({
     optionId: string,
     note: string,
   ) => Promise<Task>;
-  onTab: (tab: TaskView) => void;
+  onTab: (tab: TaskView, terminalRequest?: TerminalRequest) => void;
   onBack: () => void;
   onDeck: () => void;
 }) {
@@ -279,6 +282,10 @@ export function TaskPage({
     [pushing, setPushing] = useState(false),
     [cleaning, setCleaning] = useState(false);
   const planRevision = task ? latestPlan(task)?.attemptId : undefined;
+  useEffect(() => {
+    // A failed initial read or a newly opened terminal ends the request.
+    if (error || task?.directTerminal) terminalRequest?.take();
+  }, [error, task?.directTerminal, terminalRequest]);
   // Keep the initial focus away from actions that approve work or start processes.
   const [expandedTitle, setExpandedTitle] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -654,10 +661,7 @@ export function TaskPage({
                   ? 'Return to your direct session'
                   : 'Open this task’s Claude conversation or choose an available coding CLI'
               }
-              onClick={() => {
-                requestAgentTerminal(task.id);
-                onTab('terminals');
-              }}
+              onClick={() => onTab('terminals', requestAgentTerminal(task))}
             >
               <Icon name="terminal" size={15} />
               {task.directTerminal ? 'Return to terminal' : 'Talk to agent'}
@@ -1097,7 +1101,12 @@ export function TaskPage({
                 <h2 className="sr-only">
                   {taskViews.find((view) => view.id === tab)?.label} for this task
                 </h2>
-                <TaskPanel key={`${id}:${tab}`} task={task} view={tab} />
+                <TaskPanel
+                  key={`${id}:${tab}`}
+                  task={task}
+                  view={tab}
+                  terminalRequest={terminalRequest}
+                />
               </div>
             )}
           </motion.div>

@@ -7,7 +7,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MotionConfig, motion, useReducedMotion } from 'motion/react';
 import { ProjectsPage } from './ProjectsPage';
 import { DirectPage } from './DirectPage';
-import { requestAgentTerminal } from './TerminalPanel';
 import { withProjects } from './project-links';
 import type { Project } from './projects';
 import { SessionProvider, useResource, type ChatDraft } from './Session';
@@ -21,7 +20,7 @@ import { InboxPage, useInbox } from './Inbox';
 import { pageTitle, pendingConfirmations } from './approvals';
 import { seedPanes } from './deck';
 import { useDeck } from './useDeck';
-import { type RelayConfig, type RepositoryProfile } from './types';
+import { type RelayConfig, type RepositoryProfile, type Task } from './types';
 import { TaskDeck } from './TaskDeck';
 import { useRelay } from './useRelay';
 import { DraftComposer } from './DraftComposer';
@@ -32,7 +31,7 @@ import { RestartBanner } from './RestartBanner';
 import { TaskPage } from './TaskPage';
 import { StoragePage } from './StoragePage';
 import { useStorage } from './useStorage';
-import { parseRoute } from './route';
+import { parseRoute, requestAgentTerminal, type TerminalRequest } from './route';
 
 const usePageLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 const workspaceNavigation = [
@@ -296,7 +295,7 @@ export default function App() {
       window.removeEventListener('hashchange', followURL);
     };
   }, []);
-  function navigate(hash: string) {
+  function navigate(hash: string, terminalRequest?: TerminalRequest) {
     const wasTasks = location.hash.startsWith('#tasks');
     const source =
       wasTasks || location.hash.startsWith('#projects') || location.hash.startsWith('#direct')
@@ -305,12 +304,11 @@ export default function App() {
     history.pushState(hash.startsWith('#task/') ? { board: source } : null, '', hash);
     if (wasTasks && hash.startsWith('#tasks'))
       window.dispatchEvent(new HashChangeEvent('hashchange'));
-    setRoute(parseRoute(hash));
+    setRoute(parseRoute(hash, terminalRequest));
     setModal(null);
   }
-  function talk(task: { id: string }, choose = false) {
-    requestAgentTerminal(task.id, choose);
-    navigate('#task/' + task.id + '/terminals');
+  function talk(task: Task, choose = false) {
+    navigate('#task/' + task.id + '/terminals', requestAgentTerminal(task, choose));
   }
   function editRepository(profile?: RepositoryProfile) {
     if (!bootstrap) return;
@@ -789,6 +787,7 @@ export default function App() {
                     key={route.id}
                     id={route.id}
                     tab={route.tab}
+                    terminalRequest={route.terminalRequest}
                     workflowPreview={bootstrap?.workflowPreview === true}
                     implementationPreview={bootstrap?.implementationPreview === true}
                     debugRecoveryPreview={bootstrap?.debugRecoveryPreview === true}
@@ -796,9 +795,9 @@ export default function App() {
                     onApprove={approve}
                     onAccept={accept}
                     onResolve={resolve}
-                    onTab={(tab) => {
+                    onTab={(tab, terminalRequest) => {
                       const q = location.hash.split('?')[1];
-                      navigate(`#task/${route.id}/${tab}${q ? '?' + q : ''}`);
+                      navigate(`#task/${route.id}/${tab}${q ? '?' + q : ''}`, terminalRequest);
                     }}
                     onBack={() => navigate(lastBoard)}
                     onDeck={() =>
