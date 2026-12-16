@@ -88,11 +88,18 @@ appears in each project it touches and counts once in the combined view.
 In **All tasks**, filter the board or list by repositories, agent, stage or ticket. Save a view
 to revisit the same filters with current results. Select up to eight tasks across filters and
 choose **Open in deck** to watch them together in a new tab. Relay keeps up to ten deck tabs.
-Saved views, recent tasks and deck layouts stay in this browser.
+Your selection stays in this browser tab through task visits and reloads until you open it or
+clear it. The live deck lists queued work separately from running and recently updated tasks.
+Saved views, recent tasks and deck layouts stay in this browser. Two windows can share layouts
+while keeping different workspaces in view.
 
 Press `/` to jump to a task, project or page, `N` for a new task and `Cmd/Ctrl+K` for Relay.
 Recent tasks reopen at the last tab you viewed, including the diff or terminal. You can turn
 off single-key shortcuts in **Settings**.
+
+In **Relay agent**, type `@` and search by ticket, project, title or task ID to reference a task.
+Unsent messages stay with their conversation while you switch chats in the same page. Reloading
+or closing the page clears unsent messages.
 
 ### Reviewing and publishing
 
@@ -236,8 +243,10 @@ For a handoff between agents, use the following sequence.
    repositories, branches or checkouts. Use `repositoryId` to narrow the results. This snapshot
    reserves nothing. Use `board` for the backlog.
 2. Call `task_brief` with a task ID or unique prefix to recover the goal, recent direction,
-   handoffs, blockers and approved memory. Pass `nextMemoryOffset` back as `memoryOffset`
-   for additional entries. Read `get_task` before making a decision.
+   handoffs, follow-ups, blockers and approved memory. To detect changes since the queue
+   snapshot, include its `taskRevision`. For more entries, pass `nextMemoryOffset` back as
+   `memoryOffset` **together with the first page’s `memoryRevision`**. If the task or memory
+   changed, restart from the first page. Read `get_task` before making a decision.
 3. Use `propose_memory` for durable context. Pass `scope`, `title`, `content` and, for a task or
    project, its `targetId`. The proposal remains inactive until reviewed in Relay.
 
@@ -300,11 +309,18 @@ Review the diff before you accept it.
 pnpm test              # Go and web unit tests
 pnpm run check         # gofmt, go vet, the TypeScript check and Prettier
 pnpm run test:browser  # end-to-end, workspace and UI audit suites in a real browser
+pnpm run test:dogfood  # three related tasks across two projects and two server restarts
 ```
 
 The browser suites use throwaway state and repositories. Install Playwright's Chromium, or set
-`RELAY_CHROME` to a Chrome or Chromium executable. Keep local development notes, instructions,
-ideas and test artifacts in the ignored `dev/` directory.
+`RELAY_CHROME` to a Chrome or Chromium executable.
+
+The dogfood run copies Relay’s deck code into temporary Git repositories. A scripted agent
+adds a regression test and runs it under Relay’s verification runner. Fresh MCP clients and a
+browser exercise memory review, a stale handoff, plan approval and diff acceptance. The run
+checks that other tasks and local edits survive. It needs no model account or Git remote.
+
+Keep local development notes, instructions, ideas and test artifacts in the ignored `dev/` directory.
 
 ## License
 

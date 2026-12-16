@@ -6,6 +6,7 @@
   "scripts": {
     "build": "tsc --noEmit && node scripts/build.mjs",
     "check": "tsc --noEmit",
+    "test:dogfood": "pnpm run build && node scripts/dogfood-e2e.mjs",
     "test": "node --test --experimental-strip-types src/*.test.ts && node scripts/smoke.mjs",
     "test:e2e": "pnpm run build && node scripts/workflow-e2e.mjs",
     "test:workspace": "pnpm run build && node scripts/workspace-e2e.mjs",
