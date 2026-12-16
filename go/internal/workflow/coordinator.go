@@ -31,6 +31,8 @@ type coordinatorJob struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	kind   string
+	// openingID identifies one interactive launch until its terminal is live.
+	openingID string
 	// preempted marks a pull request check stopped so a person's action could run (see yieldMonitor).
 	preempted bool
 }
@@ -1536,6 +1538,21 @@ func (c *Coordinator) prepareAfter(ctx context.Context, id string, guard storage
 	return c.setup(ctx, id, guard, timeout, runner)
 }
 
+// A terminal can prepare a draft without queuing any stages. Keeping the draft
+// status throughout also prevents restart recovery from starting a workflow.
+func (c *Coordinator) canPrepareWorkspace(id string, current map[string]any) bool {
+	if current["status"] == "queued" {
+		return true
+	}
+	if current["status"] != "draft" {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	job := c.jobs[id]
+	return job != nil && job.kind == "agent-terminal"
+}
+
 // prepareWorkspaces makes each missing checkout, under the repository lock, recording the
 // repositories it made in created (when given). Unless createOnly, it also checks the retained
 // ones, except those just made.
@@ -1632,8 +1649,8 @@ func (c *Coordinator) prepareWorkspaces(ctx context.Context, id string, guard st
 		}
 		checkpoint := func(draft workspace.WorktreeDraft) error {
 			_, err := c.update(id, func(current map[string]any) error {
-				if text(current["status"]) != "queued" {
-					return errors.New("task is no longer queued")
+				if !c.canPrepareWorkspace(id, current) {
+					return errors.New("task is no longer preparing a workspace")
 				}
 				return updateWorkspace(current, repositoryID, func(target map[string]any) {
 					target["workspaceDraft"] = map[string]any{"root": draft.Root, "cwd": draft.Cwd, "branch": draft.Branch, "baseCommit": draft.BaseCommit, "sourceRoot": draft.SourceRoot}
@@ -1668,12 +1685,17 @@ func (c *Coordinator) prepareWorkspaces(ctx context.Context, id string, guard st
 			return err
 		}
 		_, err = c.update(id, func(current map[string]any) error {
-			if text(current["status"]) != "queued" {
-				return errors.New("task is no longer queued")
+			if !c.canPrepareWorkspace(id, current) {
+				return errors.New("task is no longer preparing a workspace")
 			}
 			return updateWorkspace(current, repositoryID, func(target map[string]any) {
 				target["workspaceRoot"], target["workspace"], target["branch"], target["baseCommit"] = draft.Root, draft.Cwd, draft.Branch, draft.BaseCommit
 				delete(target, "workspaceDraft")
+				// A cancelled launch or busy checkout before the first setup command
+				// leaves a complete checkout on which setup can still start safely.
+				if current["status"] == "draft" {
+					target["setupPending"] = true
+				}
 			})
 		}, map[string]any{"type": "workspace", "repositoryId": repositoryID, "summary": "Isolated workspace ready."})
 		if err != nil {
@@ -1809,7 +1831,10 @@ func (c *Coordinator) setup(ctx context.Context, id string, guard storage.Guard,
 			}
 			env["RELAY_WORKSPACES_JSON"] = string(encodedDirs)
 			_, err = c.update(id, func(current map[string]any) error {
-				return updateWorkspace(current, repoID, func(target map[string]any) { target["setupRunning"] = true })
+				return updateWorkspace(current, repoID, func(target map[string]any) {
+					delete(target, "setupPending")
+					target["setupRunning"] = true
+				})
 			}, map[string]any{"type": "setup", "repositoryId": repoID, "summary": "Running repository setup."})
 			if err != nil {
 				return err
@@ -1856,6 +1881,7 @@ func (c *Coordinator) setup(ctx context.Context, id string, guard storage.Guard,
 			}
 			return updateWorkspace(current, repoID, func(target map[string]any) {
 				target["setupCompleted"] = true
+				delete(target, "setupPending")
 				delete(target, "setupFailed")
 			})
 		}, map[string]any{"type": "setup", "repositoryId": repoID, "summary": "Repository setup complete."})
@@ -1933,10 +1959,10 @@ func (c *Coordinator) setupFailed(id, repoID string, failure error) error {
 	return failure
 }
 
-// setupRetryable reports a workspace whose setup failed cleanly: it exists, no stage has run in it
+// setupRetryable reports a workspace whose setup has yet to start or failed cleanly: it exists, no stage has run in it
 // and setup is not running, so resuming runs setup again.
 func setupRetryable(entry map[string]any) bool {
-	return text(entry["workspaceRoot"]) != "" && entry["workspaceDraft"] == nil && entry["setupCompleted"] != true && entry["setupRunning"] != true && text(entry["setupFailed"]) != ""
+	return text(entry["workspaceRoot"]) != "" && entry["workspaceDraft"] == nil && entry["setupCompleted"] != true && entry["setupRunning"] != true && (entry["setupPending"] == true || text(entry["setupFailed"]) != "")
 }
 
 // abandonedDraft reports a workspace whose preparation started and failed before anything was
