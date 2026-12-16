@@ -49,6 +49,9 @@ func (s *Service) runChat(ctx context.Context, command string, args []string, di
 func (s *Service) chatTools(chat Chat) []tool {
 	result := []tool{}
 	for _, t := range tools() {
+		if !allowedTool(chat, t.Name) {
+			continue
+		}
 		if t.Name == "run_task_action" && chat.Mode != operatorMode {
 			continue
 		}

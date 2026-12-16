@@ -43,7 +43,13 @@ func (s *Server) assistantRoute(w http.ResponseWriter, r *http.Request) bool {
 	}
 	body := map[string]any{}
 	if r.Method == "GET" {
-		body["taskId"] = r.URL.Query().Get("taskId")
+		q := r.URL.Query()
+		if len(q["taskId"]) > 1 || len(q["projectId"]) > 1 || q.Has("projectId") && q.Get("projectId") == "" {
+			respond(w, 400, map[string]string{"error": "Choose a single project or task"})
+			return true
+		}
+		body["taskId"] = q.Get("taskId")
+		body["projectId"] = q.Get("projectId")
 	} else {
 		var err error
 		body, err = requestObject(w, r)

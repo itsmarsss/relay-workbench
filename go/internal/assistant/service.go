@@ -59,11 +59,13 @@ type Message struct {
 	Approvals  []Approval `json:"approvals,omitempty"`
 }
 type Chat struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	TaskID    string `json:"taskId,omitempty"`
-	Mode      string `json:"mode,omitempty"`
-	SessionID string `json:"sessionId,omitempty"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	TaskID       string `json:"taskId,omitempty"`
+	ProjectID    string `json:"projectId,omitempty"`
+	Orchestrator bool   `json:"orchestrator,omitempty"`
+	Mode         string `json:"mode,omitempty"`
+	SessionID    string `json:"sessionId,omitempty"`
 	// SessionProvider is whose session SessionID is; an Ask chat can switch providers.
 	SessionProvider string `json:"sessionProvider,omitempty"`
 	// Allowed lists the confirmation rules the person allowed for the rest of this chat.
@@ -234,7 +236,8 @@ func (s *Service) Get(id string) (Chat, error) {
 	}
 	return c, nil
 }
-func (s *Service) List(taskID string) ([]Chat, error) {
+func (s *Service) List(taskID string) ([]Chat, error) { return s.list(taskID, "") }
+func (s *Service) list(taskID, projectID string) ([]Chat, error) {
 	rows, err := s.Store.ListMeta("assistant:chat:")
 	if err != nil {
 		return nil, err
@@ -245,7 +248,7 @@ func (s *Service) List(taskID string) ([]Chat, error) {
 		if json.Unmarshal([]byte(row.Value), &c) != nil {
 			return nil, errors.New("invalid stored conversation")
 		}
-		if taskID == "*" || c.TaskID == taskID {
+		if taskID == "*" || c.TaskID == taskID && c.ProjectID == projectID {
 			result = append(result, c)
 		}
 	}
@@ -306,7 +309,13 @@ func (s *Service) CreateMode(name, taskID, mode string) (Chat, error) {
 	if err != nil {
 		return Chat{}, err
 	}
-	if len(all) >= 100 {
+	ordinary := 0
+	for _, c := range all {
+		if !c.Orchestrator {
+			ordinary++
+		}
+	}
+	if ordinary >= 100 {
 		return Chat{}, errors.New("conversation limit reached")
 	}
 	c := Chat{ID: uuid(), Name: name, TaskID: taskID, Mode: mode, Revision: 1, CreatedAt: now(), UpdatedAt: now(), Messages: []Message{}}
@@ -320,15 +329,33 @@ func (s *Service) CreateMode(name, taskID, mode string) (Chat, error) {
 func (s *Service) Handle(ctx context.Context, method, id, operation string, body map[string]any) (any, error) {
 	if id == "" {
 		if method == "GET" {
-			rows, err := s.List(text(body["taskId"]))
+			taskID, projectID := text(body["taskId"]), text(body["projectId"])
+			if taskID == "*" || (projectID != "" && taskID != "") {
+				return nil, errors.New("choose one task or project for this conversation")
+			}
+			if projectID != "" {
+				if _, err := s.chatProject(projectID, false); err != nil {
+					return nil, err
+				}
+			}
+			rows, err := s.list(taskID, projectID)
 			for i := range rows {
 				rows[i].Messages = nil
 			}
 			return rows, err
 		}
 		if method == "POST" {
-			if err := checkFields(body, "name", "taskId", "mode"); err != nil {
+			if err := checkFields(body, "name", "taskId", "mode", "orchestrator", "projectId"); err != nil {
 				return nil, err
+			}
+			if _, specified := body["orchestrator"]; specified && body["orchestrator"] != true && body["orchestrator"] != false {
+				return nil, errors.New("invalid orchestrator flag")
+			}
+			if body["orchestrator"] == true {
+				return s.openOrchestrator(body)
+			}
+			if _, specified := body["projectId"]; specified {
+				return nil, errors.New("choose a project orchestrator")
 			}
 			return s.CreateMode(text(body["name"]), text(body["taskId"]), text(body["mode"]))
 		}
@@ -449,7 +476,7 @@ func (s *Service) Handle(ctx context.Context, method, id, operation string, body
 	return nil, errors.New("unsupported conversation action")
 }
 func (s *Service) Send(id string, body map[string]any) (Chat, error) {
-	if err := checkFields(body, "revision", "question", "revisionOf", "mentions", "provider", "model", "effort"); err != nil {
+	if err := checkFields(body, "revision", "question", "revisionOf", "appendAfter", "mentions", "provider", "model", "effort"); err != nil {
 		return Chat{}, err
 	}
 	q := strings.TrimSpace(text(body["question"]))
@@ -464,6 +491,14 @@ func (s *Service) Send(id string, body map[string]any) (Chat, error) {
 	if s.closed || (!busy && len(s.jobs) >= 4) {
 		return Chat{}, errors.New("assistant is busy")
 	}
+	current, err := s.Get(id)
+	if err != nil {
+		return Chat{}, err
+	}
+	project, err := s.activeScope(current)
+	if err != nil {
+		return Chat{}, err
+	}
 	_, provider, model, effort, err := s.agentFor(id, body)
 	if err != nil {
 		return Chat{}, err
@@ -476,6 +511,9 @@ func (s *Service) Send(id string, body map[string]any) (Chat, error) {
 		}
 		for _, item := range items {
 			id := text(item)
+			if err := checkMembership(project, id); err != nil {
+				return Chat{}, err
+			}
 			if _, err = s.Store.Get(id); err != nil {
 				return Chat{}, errors.New("mentioned task no longer exists")
 			}
@@ -510,9 +548,17 @@ func (s *Service) Send(id string, body map[string]any) (Chat, error) {
 				return errors.New("wait for the response before editing a question")
 			}
 		} else if body["revision"] != float64(c.Revision) {
-			return store.ErrMetadataChanged
+			// The final streamed text can arrive just before the job exits.
+			// Accept an append that raced completion only on the exact same tail.
+			after := text(body["appendAfter"])
+			if after == "" || body["revision"] != float64(0) || message.RevisionOf != "" || len(c.Messages) == 0 || c.Messages[len(c.Messages)-1].ID != after || c.Messages[len(c.Messages)-1].Status != "complete" {
+				return store.ErrMetadataChanged
+			}
 		}
 		if len(c.Messages) >= 200 {
+			if c.Orchestrator {
+				return errors.New("conversation full. Export your history, then delete and reopen this orchestrator to continue")
+			}
 			return errors.New("start a new conversation to continue")
 		}
 		if message.RevisionOf != "" {
@@ -656,6 +702,18 @@ func (s *Service) launchLocked(id string, message Message) {
 	}()
 }
 func (s *Service) respond(ctx context.Context, chat Chat, message Message, config harness.Config) error {
+	if chat.ProjectID != "" {
+		if _, err := s.activeScope(chat); err != nil {
+			return err
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		defer cancel()
+		changes, stop := s.Store.Subscribe()
+		defer stop()
+		// A turn can be idle waiting for approval when the project is archived.
+		go s.watchProject(ctx, cancel, changes, chat.ProjectID)
+	}
 	if chat.Mode == operatorMode {
 		return s.respondOperator(ctx, chat, message, config)
 	}

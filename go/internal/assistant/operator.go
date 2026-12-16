@@ -47,7 +47,13 @@ var operatorDisallowed = []string{
 }
 
 func operatorPrompt(chat Chat, cwd string) string {
+	if chat.ProjectID != "" {
+		return orchestrationInstructions + "You are the operator of the single project identified in STATE. Stay within its linked tasks. You may message linked task agents and relay. Your only tools are Relay tools. Use list_tasks to see linked tasks outside the board snapshot. create_draft links a new draft to this project. Keep unrelated work out of the conversation. Only take actions the person requested. Approval, acceptance, publication, blocker decisions and deletion require separate confirmation in Relay through run_task_action. Report what actually happened and what awaits the person. Never bypass a gate. Link tasks as [@title](#task/ID/overview).\n" + harness.NoSelfCredit + "\n"
+	}
 	scope := "You are working for the whole Relay workspace from " + cwd + ". Each task's own checkout is in its workspace field."
+	if chat.Orchestrator {
+		scope = orchestrationInstructions + scope
+	}
 	if chat.TaskID != "" {
 		scope = "You are this task's operator, working in its checkout at " + cwd + ". Reading works at any time, even while Relay runs a stage here. Your first step that could change the checkout reserves it for the rest of your turn: it is refused while Relay is working on the task, and once you hold it Relay starts no stage of this task until your turn ends."
 	}
@@ -86,6 +92,9 @@ func (s *Service) operatorDirectory(chat Chat) (string, error) {
 	var dir string
 	err := s.Store.WithOwnership(func(root string, _ func() error) error {
 		dir = filepath.Join(root, "operator")
+		if chat.ProjectID != "" {
+			dir = filepath.Join(root, "orchestrators", chat.ProjectID)
+		}
 		return os.MkdirAll(dir, 0700)
 	})
 	return dir, err
@@ -190,7 +199,22 @@ func (s *Service) respondOperator(ctx context.Context, chat Chat, message Messag
 		} else {
 			prompt += "The conversation continues; re-read task state with your tools if it may have changed.\n"
 		}
-		if state, err := json.Marshal(s.operatorState(chat, message)); err == nil && len(state) < 400*1024 {
+		var current map[string]any
+		if chat.Orchestrator {
+			var err error
+			current, err = s.orchestratorState(chat, message)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			current = s.operatorState(chat, message)
+		}
+		if config, err := s.configuration(); err == nil && obj(obj(config["workspaceAgent"])["permissions"])["readMemory"] == true {
+			if err := s.addNotebook(chat, current); err != nil {
+				return nil, err
+			}
+		}
+		if state, err := json.Marshal(current); err == nil && len(state) < 400*1024 {
 			prompt += "STATE:\n" + string(state) + "\n"
 		}
 		prompt += "REQUEST:\n" + message.Question
@@ -198,6 +222,9 @@ func (s *Service) respondOperator(ctx context.Context, chat Chat, message Messag
 		output.unchecked = func(id string) bool { return !s.wasChecked(chat.ID, id) }
 		mcp, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"relay": map[string]any{"command": s.Worker, "args": []string{"--internal-assistant-mcp", socket, capability}}}})
 		args := []string{"--print", "--verbose", "--output-format", "stream-json", "--include-partial-messages", "--permission-mode", "bypassPermissions", "--settings", s.hookSettings(socket, capability), "--mcp-config", string(mcp), "--disallowedTools", strings.Join(operatorDisallowed, ",")}
+		if chat.ProjectID != "" {
+			args = append(args, "--tools", "", "--disable-slash-commands", "--strict-mcp-config")
+		}
 		if config.Model != "" {
 			args = append(args, "--model", config.Model)
 		}

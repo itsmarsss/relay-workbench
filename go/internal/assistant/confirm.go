@@ -92,6 +92,9 @@ func classify(tool string, input map[string]any, rules []confirmRule) verdict {
 // Relay's own task actions: the person's decisions (approve, accept, publish, resolve, delete) and
 // the ones that push or throw work away ask first.
 func classifyRelay(name string, input map[string]any) verdict {
+	if name == "update_notebook" {
+		return verdict{verdictConfirm, "relay update_notebook", "Replaces a personal notebook and its pinned links."}
+	}
 	if name != "run_task_action" {
 		return allowed()
 	}

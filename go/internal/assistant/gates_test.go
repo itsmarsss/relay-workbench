@@ -355,10 +355,16 @@ func TestOperatorDecisionsAlwaysAskEvenAfterAllowForChat(t *testing.T) {
 		t.Fatalf("a gated decision was remembered for the chat: %v", view.Allowed)
 	}
 	again := ask(s, context.Background(), chat, map[string]any{"tool_name": "mcp__relay__run_task_action", "tool_input": input, "tool_use_id": "toolu_2"})
-	if next := pending(t, s, chat.ID); next.ID == waiting.ID {
+	next := pending(t, s, chat.ID)
+	if next.ID == waiting.ID {
 		t.Fatal("the second decision did not ask")
 	}
-	_ = again
+	if _, err := s.DecidePermission(chat.ID, map[string]any{"approvalId": next.ID, "decision": "deny"}); err != nil {
+		t.Fatal(err)
+	}
+	if o := answered(t, again); o.decision != "deny" {
+		t.Fatalf("second decision ignored: %#v", o)
+	}
 }
 
 func TestOperatorPublishShowsThePullRequestItOpens(t *testing.T) {

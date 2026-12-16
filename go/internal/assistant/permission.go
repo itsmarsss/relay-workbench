@@ -128,6 +128,20 @@ func (s *Service) permission(ctx context.Context, chat Chat, params map[string]a
 	tool := text(params["tool_name"])
 	input := obj(params["tool_input"])
 	toolID := text(params["tool_use_id"])
+	checkScope := func() error {
+		if chat.ProjectID == "" {
+			return nil
+		}
+		name, ok := strings.CutPrefix(tool, "mcp__relay__")
+		if !ok {
+			return errors.New("project orchestrators use scoped Relay tools only")
+		}
+		_, err := s.toolScope(chat, name, input)
+		return err
+	}
+	if err := checkScope(); err != nil {
+		return deny(err.Error())
+	}
 	v := classify(tool, input, s.confirmRules())
 	// A step allowed to run that could change the task's checkout first reserves it.
 	allow := func() (any, error) {
@@ -205,6 +219,9 @@ func (s *Service) permission(ctx context.Context, chat Chat, params map[string]a
 	select {
 	case d := <-answer:
 		if d.allow {
+			if err := checkScope(); err != nil {
+				return deny(err.Error())
+			}
 			return allow()
 		}
 		reason := "The person declined this step."

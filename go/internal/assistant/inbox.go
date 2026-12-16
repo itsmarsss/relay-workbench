@@ -25,6 +25,12 @@ func (s *Service) Pending() ([]map[string]any, error) {
 					continue
 				}
 				item := map[string]any{"kind": "confirmation", "id": "confirmation:" + a.ID, "chatId": chat.ID, "chatName": chat.Name, "messageId": m.ID, "at": a.CreatedAt, "approval": a, "taskId": chat.TaskID}
+				if chat.ProjectID != "" {
+					item["projectId"] = chat.ProjectID
+				}
+				if chat.Orchestrator {
+					item["orchestrator"] = true
+				}
 				if a.Preview != nil {
 					raw, _ := json.Marshal(a.Preview)
 					var preview struct {

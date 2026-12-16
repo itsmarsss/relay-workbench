@@ -276,6 +276,13 @@ func (s *Service) runGated(ctx context.Context, chat Chat, input map[string]any)
 			results = append(results, row)
 			continue
 		}
+		if chat.ProjectID != "" {
+			if _, err := s.toolScope(chat, "run_task_action", map[string]any{"taskId": item.TaskID}); err != nil {
+				row["error"] = err.Error()
+				results = append(results, row)
+				continue
+			}
+		}
 		result, err := s.applyGated(ctx, item.TaskID, item.Operation, item.Body, item.Gate)
 		if err != nil {
 			row["error"] = err.Error()

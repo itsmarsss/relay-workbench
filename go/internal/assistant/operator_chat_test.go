@@ -83,7 +83,12 @@ func TestQueuedMessagesWaitTheirTurnAndStopDropsThem(t *testing.T) {
 	}
 	// Stop ends the turn and drops what was queued behind it.
 	current, _ := s.Get(chat.ID)
-	if _, err = s.Send(chat.ID, map[string]any{"revision": float64(current.Revision), "question": "Long one"}); err != nil {
+	for _, after := range []string{"", current.Messages[0].ID} {
+		if _, err = s.Send(chat.ID, map[string]any{"revision": float64(0), "appendAfter": after, "question": "Stale"}); err == nil {
+			t.Fatal("accepted a stale tail")
+		}
+	}
+	if _, err = s.Send(chat.ID, map[string]any{"revision": float64(0), "appendAfter": current.Messages[1].ID, "question": "Long one"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.Send(chat.ID, map[string]any{"revision": float64(0), "question": "After"}); err != nil {
