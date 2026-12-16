@@ -5,11 +5,13 @@ package workflow
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"relay.local/relay/internal/store"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestControlsPreserveGatesAndRejectStaleOrPrivilegedEdits(t *testing.T) {
@@ -69,6 +71,22 @@ func TestReviewCommentsBindToTheDisplayedDiff(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := map[string]any{"taskRevision": diff["taskRevision"], "fingerprint": diff["fingerprint"], "repositoryId": "repo", "file": "file.txt", "line": float64(1), "side": "new", "text": "Please improve this."}
+	// The worker has recorded awaiting_final but is still releasing its checkout.
+	// A cancelled request must leave the revision available for the next attempt.
+	job := &coordinatorJob{done: make(chan struct{})}
+	c.mu.Lock()
+	c.jobs[id] = job
+	c.mu.Unlock()
+	wait, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	_, waitErr := c.Control(wait, id, "review-comment", body)
+	cancel()
+	c.mu.Lock()
+	delete(c.jobs, id)
+	close(job.done)
+	c.mu.Unlock()
+	if !errors.Is(waitErr, context.DeadlineExceeded) {
+		t.Fatalf("comment did not wait for review to finish: %v", waitErr)
+	}
 	if _, err = c.Control(context.Background(), id, "review-comment", body); err != nil {
 		t.Fatal(err)
 	}

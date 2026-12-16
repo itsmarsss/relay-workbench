@@ -62,6 +62,13 @@ func (c *Coordinator) control(ctx context.Context, id, operation string, body ma
 	if ctx == nil || ctx.Err() != nil {
 		return nil, errors.New("request was cancelled")
 	}
+	// The review result is visible just before its worker releases the checkout.
+	// Wait as acceptance does, then check the revision and fingerprint under lock.
+	if operation == "review-comment" {
+		if err := c.waitAtGate(ctx, id, "awaiting_final"); err != nil {
+			return nil, err
+		}
+	}
 	if operation == "cleanup" {
 		return c.Cleanup(ctx, id, body)
 	}
