@@ -7,7 +7,7 @@ import { scopeNames, type Memory } from './memory';
 import { Modal } from './Modal';
 import { Select, ProviderIcon, providerName } from './UI';
 import { Icon } from './Icons';
-import { EffortSelect, ModelSelect } from './WorkspacePages';
+import { EffortSelect, ModelSelect, useModelCatalog } from './WorkspacePages';
 import { asObject, asText } from './task-data';
 import type { FullTask } from './TaskExtras';
 import type { TerminalRequest } from './route';
@@ -507,7 +507,7 @@ export function TerminalPanel({
   terminalRequest?: TerminalRequest;
 }) {
   const { bootstrap } = useSession(),
-    catalog = useResource<Record<string, unknown>>('/api/models'),
+    catalog = useModelCatalog(),
     // Every agent that is enabled and actually installed can open in a terminal, plus a shell.
     agents = ['claude', 'codex', 'pi'].filter(
       (name) =>
@@ -1266,7 +1266,12 @@ export function TerminalPanel({
               )}
               <label className="field">
                 Model
-                <ModelSelect provider={provider} value={model} onChange={setModel} />
+                <ModelSelect
+                  sharedCatalog={catalog}
+                  provider={provider}
+                  value={model}
+                  onChange={setModel}
+                />
               </label>
               <label className="field">
                 Effort

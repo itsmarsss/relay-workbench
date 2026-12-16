@@ -1,7 +1,6 @@
 import { Select, ProviderIcon, providerName } from './UI';
-import { useResource } from './Session';
 import { stageNames } from './presentation';
-import { EffortSelect, ModelSelect } from './WorkspacePages';
+import { EffortSelect, ModelSelect, useModelCatalog } from './WorkspacePages';
 import { asObject } from './task-data';
 import type { RelayConfig } from './types';
 
@@ -40,7 +39,7 @@ export function AgentSettings({
 }) {
   const routing = asObject(config.routing) || {};
   // Which agents answer on this machine, as on the Agents page.
-  const catalog = useResource<Record<string, unknown>>('/api/models');
+  const catalog = useModelCatalog();
   // Only a missing CLI counts; one Relay could not check may still run the stage.
   const unavailable = (id: string) =>
     asObject(asObject(config.harnesses)?.[id])?.enabled === false ||
@@ -91,6 +90,7 @@ export function AgentSettings({
                   <label className="field">
                     Model
                     <ModelSelect
+                      sharedCatalog={catalog}
                       provider={provider}
                       value={value.models[id] || ''}
                       onChange={(model) =>

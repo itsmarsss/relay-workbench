@@ -20,7 +20,7 @@ export function SettingsPage({
   onSave: (revision: string, config: RelayConfig) => Promise<void>;
 }) {
   const { bootstrap } = useSession();
-  const catalog = useResource<Record<string, unknown>>('/api/models');
+  const catalog = useModelCatalog();
   const [snapshot, setSnapshot] = useState(() => (bootstrap ? structuredClone(bootstrap) : null)),
     [config, setConfig] = useState(() => snapshot?.config),
     [busy, setBusy] = useState(false),
@@ -120,6 +120,7 @@ export function SettingsPage({
                     <label className="field">
                       Default model
                       <ModelSelect
+                        sharedCatalog={catalog}
                         provider={id}
                         value={String(agent.model || '')}
                         onChange={(value) => field('model', value)}
@@ -263,6 +264,7 @@ export function SettingsPage({
               <label className="field">
                 Model
                 <ModelSelect
+                  sharedCatalog={catalog}
                   provider={String(asObject(config.workspaceAgent)?.provider || 'claude')}
                   value={String(asObject(config.workspaceAgent)?.model || '')}
                   onChange={(model) =>
@@ -364,19 +366,25 @@ export function SettingsPage({
     </section>
   );
 }
+export function useModelCatalog(enabled = true) {
+  return useResource<
+    Record<string, { status?: string; models?: { id: string; name: string }[]; error?: string }>
+  >(enabled ? '/api/models' : null);
+}
+
 export function ModelSelect({
   provider,
   value,
   onChange,
+  sharedCatalog,
 }: {
   provider: string;
   value: string;
   onChange: (value: string) => void;
+  sharedCatalog?: ReturnType<typeof useModelCatalog>;
 }) {
-  const { data, refresh, error } =
-    useResource<Record<string, { models?: { id: string; name: string }[]; error?: string }>>(
-      '/api/models',
-    );
+  const localCatalog = useModelCatalog(!sharedCatalog);
+  const { data, refresh, error } = sharedCatalog ?? localCatalog;
   const mutation = useMutation();
   const catalog = data?.[provider];
   const options = [
