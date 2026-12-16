@@ -148,9 +148,12 @@ func runWorkQueue(ctx context.Context, s *Server, args map[string]any) (any, str
 		return text(a["id"]) < text(b["id"])
 	})
 
-	// Index before pagination so a one-card page can flag off-page matches.
+	// Index the whole queue, prioritizing this page in each bounded sample.
+	// Otherwise the seventh ticket can be missing from its own overlap.
 	owners := map[sharedResource][]string{}
-	for _, item := range queue {
+	start, end := min(len(queue), offset), min(len(queue), offset+limit)
+	for i := range queue {
+		item := queue[(start+i)%len(queue)]
 		id := text(item.task["id"])
 		for _, key := range resources(item.task, repository) {
 			ids := owners[key]
@@ -160,10 +163,9 @@ func runWorkQueue(ctx context.Context, s *Server, args map[string]any) (any, str
 		}
 	}
 	cards, groups := []any{}, []any{}
-	end := min(len(queue), offset+limit)
-	for _, item := range queue[min(len(queue), offset):end] {
+	for _, item := range queue[start:end] {
 		task := item.task
-		card := briefFields(task, 200, "id", "title", "status", "stage", "updatedAt")
+		card := briefFields(task, 200, "id", "title", "status", "stage", "updatedAt", "taskRevision")
 		card["state"] = item.state
 		card["repositoryIds"] = taskRepositoryIDs(task)
 		if repository != "" {

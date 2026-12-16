@@ -2,6 +2,8 @@ package agentmcp
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -57,17 +59,37 @@ func runTaskBrief(ctx context.Context, s *Server, args map[string]any) (any, str
 	if task["id"] != id || text(task["taskRevision"]) == "" {
 		return nil, "", errors.New("Relay returned an incomplete task. Refresh before resuming.")
 	}
+	if pinned := text(args["taskRevision"]); pinned != "" && pinned != task["taskRevision"] {
+		return nil, "", errors.New("task changed since the handoff. Read the current task_brief before resuming")
+	}
 	value, err := s.Client.Call(ctx, "GET", "/api/tasks/"+id+"/memories?details=1", nil, nil)
 	if err != nil {
 		return nil, "", err
 	}
 	snapshot := object(value)
 	rows, ok := snapshot["entries"].([]any)
-	if !ok || snapshot["taskRevision"] != task["taskRevision"] {
+	if !ok {
 		return nil, "", errors.New("Relay returned an invalid memory snapshot")
 	}
+	if snapshot["taskRevision"] != task["taskRevision"] {
+		return nil, "", errors.New("task changed while assembling the brief. Read task_brief again")
+	}
+	// Edits to the library can reorder the pages without changing the task.
+	// Pin both snapshots while the person or another agent reads a long brief.
+	raw, err := json.Marshal(snapshot)
+	if err != nil {
+		return nil, "", err
+	}
+	revision := fmt.Sprintf("%x", sha256.Sum256(raw))
 	offset, _ := args["memoryOffset"].(float64)
+	if offset > 0 && text(args["memoryRevision"]) == "" {
+		return nil, "", errors.New("pass memoryRevision from the first page with memoryOffset")
+	}
+	if pinned := text(args["memoryRevision"]); pinned != "" && pinned != revision {
+		return nil, "", errors.New("the task or its memory changed. Restart task_brief from the first page")
+	}
 	out := resumeBrief(task)
+	out["memoryRevision"] = revision
 	out["omittedMemories"] = snapshot["omitted"]
 	if err := addMemoryPage(out, rows, int(offset), id, taskRepositoryIDs(task)); err != nil {
 		return nil, "", err
@@ -106,6 +128,24 @@ func resumeBrief(task map[string]any) map[string]any {
 	}
 	if run := object(task["currentRun"]); run != nil {
 		out["currentRun"] = briefFields(run, 200, "id", "status", "stage", "startedAt", "harness", "actualModel", "model")
+		// Follow-ups run after acceptance and keep the workflow status completed.
+		// Their request and outcome live in deliveryRuns, outside ordinary attempts.
+		if run["stage"] == "followup" && text(run["id"]) != "" {
+			for _, item := range array(task["deliveryRuns"]) {
+				delivery := object(item)
+				if delivery["id"] == run["id"] && delivery["stage"] == "followup" {
+					followup := briefFields(delivery, 800, "request", "status", "error")
+					if delivery["status"] == "complete" {
+						followup["summary"] = clip(object(delivery["handoff"])["summary"], 800)
+					}
+					out["followup"] = followup
+					break
+				}
+			}
+		}
+		if (task["status"] == "completed" || task["status"] == "finished") && (run["status"] == "running" || run["status"] == "queued") {
+			out["nextActions"] = []string{"get_task", "task_activity"}
+		}
 	}
 	handoffs := []any{}
 	attempts := array(task["attempts"])

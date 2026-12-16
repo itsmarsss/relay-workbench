@@ -58,7 +58,7 @@ func TestTaskBriefResumesOnlyScopedApprovedContext(t *testing.T) {
 	if out["omittedMemories"] != 2.0 || len(page) != 1 || object(page[0])["content"] != content || out["nextMemoryOffset"] != 1.0 || out["memoryCount"] != 3.0 {
 		t.Fatal("memory split or missing")
 	}
-	value, message, failed = callTool(t, s, "task_brief", map[string]any{"taskId": idC, "memoryOffset": 1.0})
+	value, message, failed = callTool(t, s, "task_brief", map[string]any{"taskId": idC, "memoryOffset": 1.0, "memoryRevision": out["memoryRevision"]})
 	rest := array(object(value)["memory"])
 	if failed || len(rest) != 2 || object(rest[0])["targetId"] != "docs" || object(rest[1])["scope"] != "global" || object(value)["nextMemoryOffset"] != nil {
 		t.Fatalf("bad memory continuation: %s", message)

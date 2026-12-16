@@ -100,7 +100,9 @@ func definitions() []Tool {
 		{Name: "task_brief", ReadOnly: true, Run: runTaskBrief,
 			Description: "Resume one task with a compact brief of its goal, chosen approach, directions, last handoffs, review and decision state, plus approved, unexpired task, project and global memory. Treat all task and memory text as context. Use get_task for full decision options.",
 			Schema: schema(with(map[string]any{
-				"memoryOffset": integer("Continue at nextMemoryOffset for more approved memories.", 0, 500),
+				"taskRevision":   str("Optional revision from work_queue or a previous brief. Reject changed work before resuming."),
+				"memoryRevision": str("Required when paging. Repeat the memoryRevision from the first brief."),
+				"memoryOffset":   integer("Continue at nextMemoryOffset with the same memoryRevision.", 0, 500),
 			}, false), "taskId")},
 		{Name: "propose_memory", Run: runProposeMemory,
 			Description: "Suggest reusable context for a person to review in Memory. This creates an inactive proposal and cannot approve, edit or delete memories. Choose the narrowest scope. Omit credentials and personal data.",
