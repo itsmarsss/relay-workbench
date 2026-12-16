@@ -27,6 +27,10 @@ func result(w http.ResponseWriter, value any, err error, status int) {
 	}
 }
 func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
+	if r.URL.Path == "/api/form-fill" {
+		s.fillForm(w, r)
+		return true
+	}
 	if r.URL.Path == "/api/notebook" {
 		s.notebookRoute(w, r)
 		return true
