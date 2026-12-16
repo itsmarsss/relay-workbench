@@ -10,6 +10,9 @@
   },
   "packageManager": "pnpm@10.34.5",
   "scripts": {
+    "desktop:build": "node scripts/build-desktop.mjs",
+    "desktop:test": "pnpm run desktop:build && desktop/build/Relay.app/Contents/MacOS/relay-desktop --smoke-test",
+    "desktop": "pnpm run desktop:build && open desktop/build/Relay.app",
     "build": "pnpm --dir web run build && go -C go build -o ../.relay/bin/relay-go ./cmd/relay-go",
     "start": ".relay/bin/relay-go --data-dir .relay/state --web-dir web/dist --port 4310",
     "test:dogfood": "pnpm --dir web run test:dogfood",

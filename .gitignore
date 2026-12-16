@@ -14,3 +14,6 @@ web/dist/
 
 # Local developer notes and instructions
 /dev/
+
+# Local native app bundle
+/desktop/build/

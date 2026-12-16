@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Relay</title>
+  <defs>
+    <linearGradient id="surface" x1="0" y1="0" x2=".74" y2="1">
+      <stop stop-color="#168678"/>
+      <stop offset=".48" stop-color="#0b554e"/>
+      <stop offset="1" stop-color="#0d302f"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2=".36" y2="1">
+      <stop stop-color="#bbfff0" stop-opacity=".54"/>
+      <stop offset=".55" stop-color="#81efd9" stop-opacity=".08"/>
+      <stop offset="1" stop-color="#072320" stop-opacity=".63"/>
+    </linearGradient>
+    <linearGradient id="ink" x1="0" y1="0" x2=".36" y2="1">
+      <stop stop-color="#f5ffef"/>
+      <stop offset="1" stop-color="#a3f4d7"/>
+    </linearGradient>
+    <path id="plate" d="M392 100h240c102 0 153 0 204 31 24 14 43 33 57 57 31 51 31 102 31 204v240c0 102 0 153-31 204-14 24-33 43-57 57-51 31-102 31-204 31H392c-102 0-153 0-204-31-24-14-43-33-57-57-31-51-31-102-31-204V392c0-102 0-153 31-204 14-24 33-43 57-57 51-31 102-31 204-31Z"/>
+    <!-- The same line and corner as the workbench mark in web/public/relay.svg. -->
+    <path id="mark" d="M11 10h9a5 5 0 0 1 0 10h-9V10Zm9 10 9 10M11 20v10"/>
+    <path id="corner" d="M27 10h2v2"/>
+  </defs>
+  <g fill="#0b2426">
+    <use href="#plate" opacity=".04" transform="translate(-16 4) scale(1.03125)"/>
+    <use href="#plate" opacity=".09" transform="translate(-6 10) scale(1.012)"/>
+    <use href="#plate" opacity=".16" transform="translate(0 10)"/>
+  </g>
+  <use href="#plate" fill="url(#surface)"/>
+  <use href="#plate" fill="none" stroke="url(#rim)" stroke-width="6" transform="translate(4 4) scale(.9921875)"/>
+  <g fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.72" transform="translate(32 32) scale(24)">
+    <g transform="translate(0 .34)" stroke="#001f20" opacity=".35">
+      <use href="#mark"/>
+      <use href="#corner"/>
+    </g>
+    <use href="#mark" stroke="url(#ink)"/>
+    <use href="#corner" stroke="#d4ef90"/>
+  </g>
+</svg>
