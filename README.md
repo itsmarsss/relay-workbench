@@ -79,29 +79,68 @@ record, and send the work on to independent review.
 
 ### Talk directly to a coding agent
 
-Open **Direct agent**, choose a repository and optionally a project, then click **Choose agent**.
-This creates a draft you can come back to even if you cancel the next step. Select an installed
-CLI and click **Open terminal**. You can also choose **Create and chat** in a new task or
-**Talk to agent** on an existing one. Pause running work first.
+Choose **Talk to agent** on a repository task or **Create and chat** in a new task.
+With Claude Code enabled and installed, confirm the first launch in this browser. Later
+visits rejoin the live terminal or resume that checkout’s Claude conversation. Relay still
+asks before running setup or using an attached checkout. Pause a running stage first.
 
-Relay prepares the draft's checkouts, runs configured setup and opens the CLI in tmux. An
-attached checkout receives edits directly. If setup is interrupted, inspect the retained files
-before retrying. The CLI uses its own login and permissions and can edit files immediately.
-You can turn off the opening brief. When enabled, the task brief and linked project summaries
-are passed as a command-line argument visible to the provider and potentially to local processes.
+Relay prepares the draft's checkouts and opens the CLI in tmux. Your messages go straight
+to the CLI under its own login and permissions. It can edit files immediately. An attached
+checkout receives edits directly. Inspect retained files before retrying interrupted setup.
+MCP shows the checkout under manual control. Relay holds the task's workflow until the
+terminal closes. A draft stays a draft.
 
-Your messages go straight to the CLI. Live sessions appear first in **Direct agent** so you
-can switch tasks and rejoin a terminal. MCP shows the checkout under manual control while
-the session is open. Closing the terminal leaves your files in place. Start the staged
-workflow when you want it.
+On each launch Relay gives Claude a private context file with task details, recent handoffs,
+decisions, pending directions, linked project summaries, approved memory without evidence,
+task notes and recent agent messages. Live terminals keep their current context. Claude
+stores its own history. If that history is unavailable or stale, close the terminal and
+choose **Start fresh**. This keeps the checkout and the old native history. Use a recent
+Claude Code with support for `--append-system-prompt-file` and `--system-prompt-snapshot off`.
 
-Relay does not save this exchange as a chat or memory. Click **Add memory** in the terminal
-to record a decision in your own words. In a new terminal, expand **Include approved memories**
-to share selected entries with the next CLI. This defaults to none. You can send up to eight
-entries (16 KiB total), including the title, content, scope and kind. Evidence stays out of
-the opening message.
+Use **Direct agent → Choose agent** or **New terminal** to choose a CLI and model yourself.
+The chooser also appears when the persistent agent is unavailable. In the chooser, the
+optional opening brief passes task and project context as a command-line argument visible
+to local processes. **Include approved memories** starts empty and accepts up to eight
+entries (16 KiB total) without evidence. Live terminals are listed first in **Direct agent**.
+
+Relay does not convert terminal exchanges to chats or memory. Click **Add memory** to
+record a decision in your own words. Closing a terminal leaves your files in place.
+
+### Coordinating agents
+
+- **Projects → Project agent** opens a persistent conversation for a team goal. It uses
+  Relay tools scoped to that project and its linked tasks. Archiving a project stops its
+  active conversation. Past messages can retain details of previously linked work.
+- **Relay agent → Relay orchestrator** coordinates across the workspace. It can inspect
+  the board and ask task and project agents for updates. Both orchestrators use Claude and
+  run on demand. Each chat holds up to 200 messages. Export your history in Settings before
+  deleting a full conversation and reopening it.
+- **Handoff** shows who acts next, blockers, the latest report and which run received
+  your direction. Check the report to see what changed.
+
+Use **Notes** on a task or project, or the book icon in the top bar for Relay. Edit
+Markdown, preview it and pin useful links alongside it. Relay suggests links from saved
+context and scoped chats. It does not scan native terminal transcripts. Save with
+**Cmd/Ctrl+S** in the editor. A conflicting edit keeps your draft available for comparison.
+These notes are shared with the corresponding agent. Keep private credentials out of them.
+Automatic context includes up to 4 KiB of text and eight pinned links within a separate
+4 KiB budget. Put important context first. Workspace chat access follows the memory
+permission. Use **Agent notes** in project details for guidance shared with linked tasks.
+
+MCP clients can use `agent_directory`, `message_agent` and `agent_inbox`. Relay can
+contact any active project or task. Task agents can reach Relay, their active projects
+and tasks sharing those projects. A message waits for an inbox read or future turn.
+It cannot wake a model, type in a terminal, approve work or replace your direction.
+Use `read_notebook` before `update_notebook` and preserve unrelated content. Relay
+supplies scoped MCP tools to persistent Claude terminals and Claude and Codex workflow
+stages. Pi stages receive context in the prompt.
 
 ### Moving between projects
+
+Paste notes or links, or drop Markdown and text files into a task, project, memory or
+direct session form. **Fill empty fields** uses local text and headings to suggest
+values. It preserves existing entries and leaves all choices for review. It never visits
+pasted URLs during autofill.
 
 Create a project in **Projects** for a feature, launch or other shared goal, even before you have
 a repository. Add an owner, teams, people and agent notes. Link existing tasks across repositories
@@ -117,7 +156,9 @@ Archiving a project removes it from future handoffs while keeping its links for 
 Use **Overview** to see decisions, active agents and queued work. Filter by project and repository
 independently. A task linked to several projects counts once in the combined view.
 
-In **All tasks**, filter by project, repositories, agent, stage or ticket. Save a view
+In **All tasks**, filter by project, repositories, agent, stage or ticket. Select
+**Hide finished** to reduce clutter while keeping live work, open pull requests and
+pending decisions visible. Select a specific stage to see its full results. Save a view
 to revisit the same filters with current results. Select up to eight tasks across filters and
 choose **Open in deck** to watch them together in a new tab. Relay keeps up to ten deck tabs.
 Your selection stays in this browser tab through task visits and reloads until you open it or
@@ -227,6 +268,23 @@ Then open <http://127.0.0.1:4310>, add a repository, and create a task.
 - Stop it with Ctrl+C. Running agents are stopped, and interrupted work waits for you to resume
   it; nothing is rerun blindly.
 - Local profiles, helper scripts and state go in `.relay/`, which Git ignores.
+
+### Native macOS app
+
+On macOS 13 or newer with Xcode command line tools and the build requirements above,
+run `pnpm run desktop` after installing dependencies. The app at `desktop/build/Relay.app`
+bundles the Go service and web assets in an AppKit window using WebKit. It is signed
+locally for the build machine. Use `pnpm run desktop:build` to build without launching.
+
+The app connects to a running Relay on port 4310. If that port is free it starts its own
+service, using `~/Library/Application Support/Relay` by default. Set `RELAY_DATA_DIR` in
+the launch environment to select an existing stopped workspace. To keep using a custom
+server and its tools, start that server first. Closing the window stops only a service the
+app started, interrupting its active runs. Browser preferences and desktop preferences
+are stored separately.
+
+Use **⌘P** to jump, **⌘N** for a task, **⌘K** for Relay, **⇧⌘D** for a direct agent
+and **⇧⌘N** for Relay notes. The **Go** menu lists page shortcuts.
 
 ### Staying up to date
 
@@ -346,7 +404,8 @@ Review the diff before you accept it.
 pnpm test              # Go and web unit tests
 pnpm run check         # gofmt, go vet, the TypeScript check and Prettier
 pnpm run test:browser  # end-to-end, workspace and UI audit suites in a real browser
-pnpm run test:dogfood  # one project, two repositories, two restarts and a direct CLI session
+pnpm run test:dogfood  # project, worktree, native session and orchestration simulations
+pnpm run desktop:test  # macOS build, local signature and isolated WebKit render check
 ```
 
 The browser suites use throwaway state and repositories. Install Playwright's Chromium, or set
@@ -357,7 +416,8 @@ adds a regression test and runs it under Relay’s verification runner. Fresh MC
 browser exercise memory review, a stale handoff, plan approval and diff acceptance. The run
 checks project boundaries, opens a real tmux terminal with a scripted CLI, sends a message and
 checks that cancelling another launch preserves its draft. Other tasks and local edits must survive.
-It requires tmux and needs no model account or Git remote.
+The final session checks notebook links, native session resume, MCP replies and the different
+context visible to project and workspace agents. It requires tmux and needs no model account or Git remote.
 
 Keep local development notes, instructions, ideas and test artifacts in the ignored `dev/` directory.
 
