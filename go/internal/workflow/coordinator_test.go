@@ -108,6 +108,35 @@ func waitCoordinator(t *testing.T, c *Coordinator, id string) {
 	}
 }
 
+func TestInboxDiffSkipsUnrelatedCheckoutsAndFileContents(t *testing.T) {
+	c, db, id, source := coordinatorFixture(t, "exit 1")
+	task := coordinatorTask(t, db, id)
+	base := strings.TrimSpace(gitOutput(t, source, "rev-parse", "HEAD"))
+	entry := func(name, root string) map[string]any {
+		return map[string]any{"repository": map[string]any{"id": name, "name": name}, "workspaceRoot": root, "baseCommit": base}
+	}
+	task["repositories"] = []any{entry("published", t.TempDir()), entry("pending", source)}
+	saved(t, db, task)
+	if err := os.WriteFile(filepath.Join(source, "new.txt"), []byte("private content"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	diff, err := c.InboxDiff(context.Background(), id, []string{"pending"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := diff["repositories"].([]map[string]any)
+	if len(rows) != 1 || rows[0]["repositoryId"] != "pending" {
+		t.Fatal("incorrect repository selection")
+	}
+	preview := rows[0]["diff"].(workspace.DiffPreview)
+	if !strings.Contains(preview.Stat, "file.txt") || preview.Text != "" || len(preview.Untracked) != 1 || preview.Untracked[0].Content != "" {
+		t.Fatal("inbox should only collect change statistics")
+	}
+	if _, err := c.InboxDiff(context.Background(), id, []string{""}); err == nil {
+		t.Fatal("final review must include the unavailable checkout")
+	}
+}
+
 func TestCoordinatorCreatesWorkspaceAndStopsAtPlanApproval(t *testing.T) {
 	line := stageFinal()
 	c, db, id, source := coordinatorFixture(t, "cat >/dev/null\nprintf '%s\\n' '"+line+"'")

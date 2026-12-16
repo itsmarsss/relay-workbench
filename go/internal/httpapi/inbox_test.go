@@ -130,7 +130,10 @@ type diffCoordinator struct {
 	calls atomic.Int32
 }
 
-func (c *diffCoordinator) Diff(context.Context, string) (map[string]any, error) {
+func (c *diffCoordinator) InboxDiff(_ context.Context, _ string, repos []string) (map[string]any, error) {
+	if strings.Join(repos, ",") != "untouched,changed" {
+		return nil, errors.New("expected only repositories still awaiting publication")
+	}
 	c.calls.Add(1)
 	return c.diff, nil
 }

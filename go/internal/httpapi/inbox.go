@@ -129,7 +129,15 @@ func (s *Server) startInboxDiffsLocked() {
 }
 
 func (s *Server) loadInboxDiff(ctx context.Context, job *inboxDiffJob) {
-	diff, err := s.workflow.Diff(ctx, job.key.id)
+	var diff map[string]any
+	var err error
+	if preview, ok := s.workflow.(interface {
+		InboxDiff(context.Context, string, []string) (map[string]any, error)
+	}); ok {
+		diff, err = preview.InboxDiff(ctx, job.key.id, job.repositories)
+	} else {
+		diff, err = s.workflow.Diff(ctx, job.key.id)
+	}
 	var summaries inboxSummaries
 	if err == nil && ctx.Err() == nil {
 		summaries = job.summarize(diff)

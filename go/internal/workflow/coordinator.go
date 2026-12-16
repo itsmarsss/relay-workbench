@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -1078,6 +1079,19 @@ func nonNilArray(value any) []any {
 
 // Diff is a bounded read-only preview; it never serves as approval evidence.
 func (c *Coordinator) Diff(ctx context.Context, id string) (map[string]any, error) {
+	return c.diff(ctx, id, nil)
+}
+
+// InboxDiff collects stats only for repositories with pending publication.
+// A final approval uses an empty repository ID to include the whole task.
+func (c *Coordinator) InboxDiff(ctx context.Context, id string, repositories []string) (map[string]any, error) {
+	if len(repositories) == 0 {
+		return nil, errors.New("inbox preview requires a selection")
+	}
+	return c.diff(ctx, id, repositories)
+}
+
+func (c *Coordinator) diff(ctx context.Context, id string, repositories []string) (map[string]any, error) {
 	if ctx == nil {
 		return nil, errors.New("diff context is required")
 	}
@@ -1097,6 +1111,11 @@ func (c *Coordinator) Diff(ctx context.Context, id string) (map[string]any, erro
 		return nil, errors.New("too many task repositories")
 	}
 	runner := workspace.Runner{WorkerExecutable: c.worker, WorkerArgs: c.args, Environment: c.env}
+	previewFor := runner.Diff
+	if repositories != nil {
+		previewFor = runner.DiffOverview
+	}
+	all := repositories == nil || slices.Contains(repositories, "")
 	result := make([]map[string]any, 0, len(entries))
 	remaining := 8 * 1024 * 1024
 	for _, item := range entries {
@@ -1105,6 +1124,9 @@ func (c *Coordinator) Diff(ctx context.Context, id string) (map[string]any, erro
 		id, name := text(repository["id"]), text(repository["name"])
 		if id == "" || name == "" {
 			return nil, errors.New("invalid task repository")
+		}
+		if !all && !slices.Contains(repositories, id) {
+			continue
 		}
 		row := map[string]any{"repositoryId": id, "name": name}
 		root, base := text(entry["workspaceRoot"]), text(entry["baseCommit"])
@@ -1118,7 +1140,7 @@ func (c *Coordinator) Diff(ctx context.Context, id string) (map[string]any, erro
 			result = append(result, row)
 			continue
 		}
-		preview, err := runner.Diff(ctx, root, base)
+		preview, err := previewFor(ctx, root, base)
 		if err != nil {
 			return nil, err
 		}

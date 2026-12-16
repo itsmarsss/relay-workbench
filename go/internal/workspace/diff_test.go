@@ -94,6 +94,9 @@ func TestDiffPastTheOutputLimitKeepsStatisticsOnlyForFewFiles(t *testing.T) {
 	if !preview.Omitted || preview.Text != "" || preview.Stat != "" || !strings.Contains(preview.Reason, "out of date") {
 		t.Fatalf("stale base was not reported: omitted=%v stat=%d bytes reason=%q", preview.Omitted, len(preview.Stat), preview.Reason)
 	}
+	if overview, err := r.DiffOverview(context.Background(), root, base); err != nil || !overview.Omitted || overview.Stat != "" || overview.Text != "" {
+		t.Fatalf("inbox should mark an oversized comparison as omitted: %v", err)
+	}
 }
 
 func TestPreviewFileRejectsSymlinkedParentAndLargeFiles(t *testing.T) {
