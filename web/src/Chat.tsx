@@ -833,7 +833,8 @@ export function ChatPanel({
                     ? 'Ask about this task…'
                     : 'Message Relay · @ to mention a task'
               }
-              disabled={!hasTarget}
+              readOnly={!hasTarget}
+              aria-busy={!hasTarget}
               value={draft}
               onChange={(e) => {
                 setMentionOpen(true);
