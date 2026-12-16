@@ -257,6 +257,7 @@ func (s *Store) ImportRecords(ctx context.Context, r io.Reader, transform func(T
 		return err
 	}
 	committed = true
+	s.memoryReviews = nil
 	s.notify()
 	return nil
 }

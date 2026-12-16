@@ -38,6 +38,7 @@ type Store struct {
 	lockOwner                                       string
 	lockIdentity, directoryIdentity, markerIdentity os.FileInfo
 	listeners                                       map[chan struct{}]struct{}
+	memoryReviews                                   *memoryReviewIndex
 }
 
 func Open(dir string) (*Store, error) {

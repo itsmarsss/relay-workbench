@@ -10,7 +10,6 @@ import (
 
 	"relay.local/relay/internal/assistant"
 	"relay.local/relay/internal/harness"
-	"relay.local/relay/internal/memory"
 	"relay.local/relay/internal/store"
 	"relay.local/relay/internal/workflow"
 )
@@ -298,21 +297,6 @@ func (s *Server) inboxRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Memory suggestions are optional. Keep them separate from workflow decisions.
-	pending := 0
-	if rows, err := memory.List(s.store); err == nil {
-		now := time.Now()
-		for _, row := range rows {
-			if row.Status != "proposed" || row.Source["deleted"] == true {
-				continue
-			}
-			if row.ExpiresAt != nil {
-				at, e := time.Parse(time.RFC3339Nano, *row.ExpiresAt)
-				if e != nil || !at.After(now) {
-					continue
-				}
-			}
-			pending++
-		}
-	}
+	pending, _ := s.store.MemoryReviewCount(time.Now())
 	respond(w, 200, map[string]any{"items": items, "count": len(items), "memoryReview": pending})
 }

@@ -30,6 +30,8 @@ func (s *Store) getMeta(key string) (string, bool, error) {
 	return textColumn(stmt, 0), true, nil
 }
 
+const memoryLimit = 500
+
 var ErrMemoryFull = errors.New("delete unused memories before adding more")
 
 // Check inside the same store lock as the write, including multi-record stage handoffs.
@@ -46,7 +48,7 @@ func (s *Store) setMeta(key, value string) error {
 		if C.sqlite3_step(check) != C.SQLITE_ROW {
 			return s.err()
 		}
-		if C.sqlite3_column_int(check, 0) >= 500 {
+		if C.sqlite3_column_int(check, 0) >= memoryLimit {
 			return ErrMemoryFull
 		}
 	}
@@ -64,6 +66,7 @@ func (s *Store) setMeta(key, value string) error {
 	if C.sqlite3_step(stmt) != C.SQLITE_DONE {
 		return s.err()
 	}
+	s.memoryChanged(key)
 	return nil
 }
 
@@ -137,6 +140,7 @@ func (s *Store) DeleteMetaChecked(key string, validate func(string, bool) error)
 	if C.sqlite3_step(stmt) != C.SQLITE_DONE {
 		return s.err()
 	}
+	s.memoryChanged(key)
 	return nil
 }
 func (s *Store) ListMeta(prefix string) ([]MetaEntry, error) {
