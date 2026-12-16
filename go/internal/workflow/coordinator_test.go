@@ -65,7 +65,14 @@ func coordinatorFixture(t *testing.T, script string) (*Coordinator, *store.Store
 		t.Fatal(err)
 	}
 	id := text(created["id"])
-	coordinator, err := NewCoordinator(db, worker, []string{"-test.run=^TestStageWorker$", "--"}, map[string]string{"RELAY_STAGE_WORKER": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"})
+	// A stage launches many short-lived copies of this test binary. Under -race
+	// the default one-second exit delay per worker can exhaust the stage timeout.
+	coordinator, err := NewCoordinator(db, worker, []string{"-test.run=^TestStageWorker$", "--"}, map[string]string{
+		"RELAY_STAGE_WORKER":  "1",
+		"GIT_CONFIG_GLOBAL":   "/dev/null",
+		"GIT_CONFIG_NOSYSTEM": "1",
+		"GORACE":              strings.TrimSpace(os.Getenv("GORACE") + " atexit_sleep_ms=0"),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
