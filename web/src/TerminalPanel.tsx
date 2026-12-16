@@ -1,3 +1,4 @@
+import { terminalChunk } from './terminal-input';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useResource, useSession, request, Notice } from './Session';
 import { Modal } from './Modal';
@@ -82,7 +83,7 @@ export function Screen({
       if (stopped || !host.current) return;
       const controller = new AbortController();
       let disposed = false,
-        connected = false,
+        connected: boolean | undefined,
         inputFailed = false,
         sending = false,
         typed = '',
@@ -137,9 +138,9 @@ export function Screen({
       // Everything typed while a request is in flight goes out together in the next one, so a
       // key never waits behind a backlog.
       const flush = () => {
-        if (sending || !typed) return;
+        if (!connected || sending || !typed || disposed || inputFailed) return;
         sending = true;
-        const data = typed.slice(0, 4096);
+        const data = terminalChunk(typed);
         typed = typed.slice(data.length);
         send({ type: 'input', data });
         queue = queue.then(() => {
@@ -148,22 +149,28 @@ export function Screen({
         });
       };
       const listener = term.onData((data) => {
-        if (!info.interactive || !connected) return;
+        // Keep keystrokes while the first snapshot is in flight. Never replay
+        // them on reconnect or send them after a session has ended.
+        if (!info.interactive || connected === false || inputFailed) return;
         // A program that asks for mouse tracking gets clicks, drags and the wheel, but not a
         // report for every pointer movement: those would swamp the keyboard.
         if (/^(\x1b\[<35;\d+;\d+[Mm])+$/.test(data)) return;
         typed += data;
         flush();
       });
+      // A tmux resize produces a fresh snapshot, even for the same size. Only
+      // request a new size after this viewer's dimensions or active window change.
+      let lastSize = '';
       const resize = () => {
         if (!disposed && host.current && host.current.clientWidth > 80) {
           fit.fit();
-          if (info.interactive && connected)
-            send({
-              type: 'resize',
-              cols: Math.max(20, Math.min(500, term.cols)),
-              rows: Math.max(5, Math.min(200, term.rows)),
-            });
+          if (!info.interactive || !connected) return;
+          const cols = Math.max(20, Math.min(500, term.cols));
+          const rows = Math.max(5, Math.min(200, term.rows));
+          const size = cols + 'x' + rows;
+          if (lastSize === size) return;
+          lastSize = size;
+          send({ type: 'resize', cols, rows });
         }
       };
       // On the task page the screen takes the height left under it in the window, so its last
@@ -214,11 +221,17 @@ export function Screen({
                 setStatus(message.message || 'Terminal closed');
                 continue;
               }
-              if (message.type === 'windows') windowsChanged.current();
+              if (message.type === 'windows') {
+                lastSize = '';
+                windowsChanged.current();
+              }
               if (!['snapshot', 'output'].includes(message.type)) continue;
               if (message.type === 'snapshot') {
+                if (!lastSize) lastSize = message.cols + 'x' + message.rows;
                 term.resize(message.cols, message.rows);
+                if (ended || inputFailed) return;
                 connected = true;
+                flush();
                 setStatus(info.interactive ? 'You have control' : 'Live · viewing agent output');
               }
               term.write(

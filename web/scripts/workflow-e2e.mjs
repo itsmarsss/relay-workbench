@@ -14,6 +14,9 @@ let server, browser;
 let serverOutput = '';
 const gitEnv = {
   ...process.env,
+  // Keep the interactive fixture independent of the developer's shell and plugins.
+  SHELL: '/bin/sh',
+  ENV: '/dev/null',
   GIT_CONFIG_GLOBAL: '/dev/null',
   GIT_CONFIG_NOSYSTEM: '1',
   GIT_AUTHOR_NAME: 'Fixture',
@@ -381,7 +384,12 @@ console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_messag
   await commentDialog
     .getByLabel('Review comment', { exact: true })
     .fill('Please confirm this changed behavior.');
+  const commentPosted = page.waitForResponse(
+    (r) => r.url().endsWith('/review-comment') && r.request().method() === 'POST',
+  );
   await commentDialog.getByRole('button', { name: 'Add comment', exact: true }).click();
+  const commentResult = await commentPosted;
+  if (!commentResult.ok()) throw Error('Review comment failed: ' + (await commentResult.text()));
   await page
     .locator('.review-comment')
     .getByRole('button', { name: 'Resolve', exact: true })
@@ -504,6 +512,11 @@ console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_messag
     'terminal rows fit their card',
   );
   // Escape belongs to the program in the terminal, not to the page.
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.getAttribute('aria-label')),
+    'Interactive terminal',
+    'Resizing leaves focus on the live terminal',
+  );
   await page.keyboard.type('cat -v > escape.txt');
   await page.keyboard.press('Enter');
   // Only once cat is reading (its output file is open) does Escape go to it; before that the
@@ -516,7 +529,16 @@ console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_messag
       return false;
     }
   }, 'cat is running');
+  const sizes = [];
+  const recordResize = (request) => {
+    if (!request.url().endsWith('/terminal-input')) return;
+    const body = request.postDataJSON();
+    if (body?.type === 'resize') sizes.push([body.cols, body.rows]);
+  };
+  page.on('request', recordResize);
   await new Promise((resolve) => setTimeout(resolve, 300));
+  page.off('request', recordResize);
+  assert.ok(sizes.length <= 1, 'An idle terminal repeatedly resized: ' + JSON.stringify(sizes));
   await page.keyboard.press('Escape');
   await page.keyboard.press('Enter');
   await page.keyboard.press('Control+d');
@@ -531,6 +553,12 @@ console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_messag
     await page.evaluate(() => document.activeElement?.getAttribute('aria-label')),
     'Interactive terminal',
     'Escape leaves focus in the terminal',
+  );
+  await page.keyboard.press('Control+k');
+  assert.equal(
+    await page.locator('dialog[open]').count(),
+    0,
+    'The terminal keeps its line editing shortcuts',
   );
   // A second terminal opens beside the first, takes the typing, and closes on its own tab.
   const tabs = page.getByRole('tablist', { name: 'Terminals' }).getByRole('tab');
@@ -589,7 +617,18 @@ console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_messag
   assert.equal(await readFile(join(resumed.workspaceRoot, 'manual.txt'), 'utf8'), 'terminal-ok');
 
   // Your own terminal beside a task waiting at its plan gate: the task keeps its state and no stage starts while
-  // it is open.
+  // it is open. Force a slow first snapshot while a user starts typing immediately.
+  const ready = Promise.withResolvers();
+  let delayed = false;
+  await page.route(
+    `**/api/tasks/${second.id}/terminal-stream?*`,
+    async (route) => {
+      delayed = true;
+      await ready.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
   await page.getByRole('button', { name: 'New terminal', exact: true }).click();
   await page
     .getByRole('dialog', { name: 'New terminal' })
@@ -600,8 +639,10 @@ console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_messag
     .waitFor({ timeout: 20000 });
   await until(async () => (await tabs.count()) === 1, 'agent terminal opened');
   await page.getByLabel('Interactive terminal', { exact: true }).focus();
+  await until(() => delayed, 'delayed terminal stream');
   await page.keyboard.type('printf agent-ok > agent.txt');
   await page.keyboard.press('Enter');
+  ready.resolve();
   await until(async () => {
     try {
       return (await readFile(join(resumed.workspaceRoot, 'agent.txt'), 'utf8')) === 'agent-ok';
@@ -1067,6 +1108,17 @@ console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_messag
     'React/Go workflow: issue import, approval, verification, repair, debugger recovery, blocker decisions, review, diff, acceptance, pause and resume, confirmed publication, mark ready and pushing a re-accepted update passed.',
   );
 } catch (error) {
+  const page = browser?.contexts()[0]?.pages()[0];
+  if (page && !page.isClosed()) {
+    const terminal = await page
+      .locator('.live-terminal-screen .xterm-accessibility-tree, .terminal-status')
+      .allTextContents();
+    if (terminal.length)
+      console.error(
+        'Terminal state',
+        terminal.map((text) => text.slice(-500)),
+      );
+  }
   if (serverOutput) console.error(serverOutput);
   throw error;
 } finally {
