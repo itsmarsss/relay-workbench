@@ -1,3 +1,4 @@
+import { auditChatDrafts } from './chat-drafts-e2e.mjs';
 import { auditDraftRecovery } from './draft-recovery-e2e.mjs';
 import { auditMemory } from './memory-e2e.mjs';
 import { auditTaskQueue } from './task-queue-e2e.mjs';
@@ -1163,6 +1164,7 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   await page.evaluate(() => localStorage.setItem('relay-low-motion', 'true'));
   await page.reload();
 
+  await auditChatDrafts(page, origin);
   await auditDraftRecovery(page, origin);
   await auditTaskQueue(page, origin);
   await auditMemory(page, origin);

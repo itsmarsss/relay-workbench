@@ -1,11 +1,13 @@
+import { matchTasks, taskOption } from './TaskPicker';
+import { assignChatDraft, chatDraft, forgetChatDraft } from './chat-drafts';
 import { MemoryEditor } from './MemoryEditor';
 import { taskProjects } from './board';
 import { ProposalCard } from './Decisions';
 import { groupProposals, type Proposal } from './approvals';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { useMutation, useResource, useSession, Notice } from './Session';
+import { request, useMutation, useResource, useSession, Notice } from './Session';
 import { Icon, CopyButton, OptionList, Select, ProviderIcon, RelayMark, providerName } from './UI';
 import { Markdown } from './Markdown';
 import { useImageUpload } from './ImageUpload';
@@ -69,7 +71,7 @@ function setChatURL(id: string) {
   const params = new URLSearchParams(query);
   if (id) params.set('chat', id);
   else params.delete('chat');
-  history.replaceState(null, '', base + (params.size ? '?' + params.toString() : ''));
+  history.replaceState(history.state, '', base + (params.size ? '?' + params.toString() : ''));
 }
 export function ChatPanel({
   taskId = '',
@@ -80,17 +82,15 @@ export function ChatPanel({
   compact?: boolean;
   persistSelection?: boolean;
 }) {
-  const { bootstrap, draftFromChat } = useSession(),
+  const { bootstrap, draftFromChat, refresh } = useSession(),
     list = useResource<Chat[]>(
       '/api/chats' + (taskId ? '?taskId=' + encodeURIComponent(taskId) : ''),
     ),
     tasks = useResource<Task[]>('/api/tasks'),
     mutation = useMutation();
   const [selected, setSelected] = useState(() => (persistSelection ? requestedChat() : '')),
-    [draft, setDraft] = useState(''),
     [capture, setCapture] = useState<Message | null>(null),
     [remembered, setRemembered] = useState(''),
-    [editing, setEditing] = useState(''),
     [cursor, setCursor] = useState(0),
     [activeMention, setActiveMention] = useState(0),
     [mentionOpen, setMentionOpen] = useState(false),
@@ -139,6 +139,20 @@ export function ChatPanel({
     operator && selectedProvider !== 'claude'
       ? String(asObject(asObject(bootstrap?.config.harnesses)?.claude)?.model || 'claude')
       : displayModel;
+  const composer = chatDraft(taskId, selected),
+    { text, sending, error: sendError } = useSyncExternalStore(composer.subscribe, composer.read),
+    { draft, editing } = text,
+    hasTarget =
+      !!list.data && (selected ? list.data.some((row) => row.id === selected) : !list.data.length),
+    ready = !!bootstrap && hasTarget && (!selected || !!current);
+  const active = useRef<string | null>(selected);
+  useLayoutEffect(() => {
+    active.current = selected;
+    return () => {
+      active.current = null;
+    };
+  }, [selected]);
+  const setDraft = (value: string | ((draft: string) => string)) => composer.change(value);
   const uploads = useImageUpload((text) => setDraft((value) => value + text));
   const mentionID = useId();
   const chatNavigationID = useId();
@@ -170,13 +184,10 @@ export function ChatPanel({
     suggestions =
       mentionQuery === undefined
         ? []
-        : (tasks.data || [])
-            .filter(
-              (t) =>
-                (!taskId || t.id === taskId) &&
-                `${t.title} ${t.id}`.toLowerCase().includes(mentionQuery),
-            )
-            .slice(0, 7);
+        : matchTasks(
+            (tasks.data || []).filter((t) => !taskId || t.id === taskId),
+            mentionQuery,
+          ).slice(0, 7);
   useAnchoredPopover(suggestions.length > 0, textarea, mentionLayer, () => setMentionOpen(false), {
     maxHeight: 290,
   });
@@ -235,8 +246,8 @@ export function ChatPanel({
     };
   }, [selected]);
   useEffect(() => {
-    setDraft('');
-    setEditing('');
+    setActiveMention(0);
+    setMentionOpen(false);
     follow.current = true;
     setBehind(false);
   }, [selected]);
@@ -300,24 +311,30 @@ export function ChatPanel({
         mode: mode === 'operator' ? 'operator' : '',
       });
       await list.refresh();
-      choose(value.id);
+      if (!selected) assignChatDraft(taskId, value.id, composer);
+      if (active.current === selected) choose(value.id);
       return value;
     } catch {
       return null;
     }
   }
   async function send() {
-    if (uploads.busy) return;
+    if (!bootstrap || !ready || uploads.busy) return;
     // While an answer runs, a new message queues and is sent when it ends.
     if (!draft.trim() || mutation.busy || (running && editing)) return;
+    if (!composer.start(text)) return;
     let value = current;
     if (!value) value = await create();
-    if (!value) return;
+    if (!value) {
+      composer.finish(text, 'Could not start a conversation.');
+      return;
+    }
     const mentions = [
       ...new Set([...draft.matchAll(/#task\/([a-f0-9-]{36})\/overview/g)].map((m) => m[1]!)),
     ];
     try {
-      await mutation.run(`/api/chats/${value.id}/send`, {
+      // Sending belongs to the conversation and can run concurrently with another chat.
+      await request(`/api/chats/${value.id}/send`, bootstrap.token, {
         revision: running ? 0 : value.revision,
         question: draft,
         mentions,
@@ -326,12 +343,18 @@ export function ChatPanel({
         model: operator && provider && provider !== 'claude' ? '' : model,
         effort: operator && provider && provider !== 'claude' ? '' : effort,
       });
-      setDraft('');
-      setEditing('');
+    } catch (error) {
+      composer.finish(text, error instanceof Error ? error.message : 'Could not send message.');
+      return;
+    }
+    composer.finish(text);
+    window.dispatchEvent(new Event('relay-data-change'));
+    void refresh();
+    if (active.current === value.id) {
       follow.current = true;
       await chat.refresh();
-      await list.refresh();
-    } catch {}
+    }
+    await list.refresh();
   }
   // Stop ends the answer; messages queued behind it come back to the composer, unsent.
   async function stop() {
@@ -634,10 +657,9 @@ export function ChatPanel({
                       )}
                       <button
                         className="text-button"
-                        disabled={running}
+                        disabled={running || !!editing || sending}
                         onClick={() => {
-                          setDraft(message.question);
-                          setEditing(message.id);
+                          composer.edit(message.id, message.question);
                           textarea.current?.focus();
                         }}
                       >
@@ -743,8 +765,8 @@ export function ChatPanel({
             void send();
           }}
         >
-          {(list.error || chat.error || mutation.error) && (
-            <Notice>{list.error || chat.error || mutation.error}</Notice>
+          {(list.error || chat.error || mutation.error || sendError) && (
+            <Notice>{list.error || chat.error || mutation.error || sendError}</Notice>
           )}
           {editing && (
             <div className="composer-editing">
@@ -753,8 +775,7 @@ export function ChatPanel({
                 type="button"
                 className="text-button"
                 onClick={() => {
-                  setEditing('');
-                  setDraft('');
+                  composer.cancelEdit();
                 }}
               >
                 Cancel edit
@@ -781,11 +802,7 @@ export function ChatPanel({
                   <OptionList
                     id={mentionID}
                     label="Mention a task"
-                    items={suggestions.map((task) => ({
-                      value: task.id,
-                      label: task.title,
-                      detail: `${task.repository?.name} · ${task.id.slice(0, 8)}`,
-                    }))}
+                    items={suggestions.map(taskOption)}
                     active={activeMention}
                     onActive={setActiveMention}
                     onChoose={(id) => {
@@ -816,6 +833,7 @@ export function ChatPanel({
                     ? 'Ask about this task…'
                     : 'Message Relay · @ to mention a task'
               }
+              disabled={!hasTarget}
               value={draft}
               onChange={(e) => {
                 setMentionOpen(true);
@@ -859,7 +877,7 @@ export function ChatPanel({
                 className="send-message queue-message"
                 aria-label="Queue message"
                 title="Send when Relay finishes"
-                disabled={mutation.busy || uploads.busy || !bootstrap}
+                disabled={sending || mutation.busy || uploads.busy || !ready}
               >
                 <Icon name="send" size={18} />
               </button>
@@ -872,7 +890,7 @@ export function ChatPanel({
                 title={
                   queued.length ? 'Stop response; queued messages return here' : 'Stop response'
                 }
-                disabled={mutation.busy}
+                disabled={mutation.busy || sending}
                 onClick={() => void stop()}
               >
                 <Icon name="stop" size={16} />
@@ -881,7 +899,7 @@ export function ChatPanel({
               <button
                 className="primary send-message"
                 aria-label="Send message"
-                disabled={!draft.trim() || mutation.busy || uploads.busy || !bootstrap}
+                disabled={!draft.trim() || sending || mutation.busy || uploads.busy || !ready}
               >
                 <Icon name="send" size={18} />
               </button>
@@ -1032,6 +1050,7 @@ export function ChatPanel({
             void mutation
               .run(`/api/chats/${deleting.id}`, { revision: deleting.revision }, 'DELETE')
               .then(() => {
+                forgetChatDraft(taskId, deleting.id);
                 setDeleting(null);
                 return list.refresh();
               })
@@ -1109,7 +1128,7 @@ export function SideChat({ taskId }: { taskId: string }) {
       params = new URLSearchParams(q);
     if (next) params.set('ask', '1');
     else params.delete('ask');
-    history.replaceState(null, '', base + (params.size ? '?' + params.toString() : ''));
+    history.replaceState(history.state, '', base + (params.size ? '?' + params.toString() : ''));
     if (!next) launcher.current?.focus({ preventScroll: true });
     else
       requestAnimationFrame(() =>
