@@ -63,6 +63,11 @@ func Summarize(raw json.RawMessage) (map[string]any, error) {
 	if err := json.Unmarshal(raw, &task); err != nil || task == nil {
 		return nil, errors.New("invalid task")
 	}
+	return FromTask(task)
+}
+
+// FromTask builds the same summary from an already decoded task.
+func FromTask(task map[string]any) (map[string]any, error) {
 	id, ok := task["id"].(string)
 	if !ok || id == "" {
 		return nil, errors.New("invalid task ID")

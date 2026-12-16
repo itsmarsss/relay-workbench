@@ -7,19 +7,29 @@ import (
 	"relay.local/relay/internal/tasksummary"
 )
 
-// Health reports recorded progress, never a completion estimate. Repeated
-// identical output and transcript heartbeats do not reset its quiet clock.
+// Health reports progress for a task whose evidence is already available.
 func Health(task map[string]any, events []json.RawMessage, now time.Time) map[string]any {
-	raw, _ := json.Marshal(task)
-	summary, err := tasksummary.Summarize(raw)
+	summary, err := tasksummary.FromTask(task)
 	if err != nil {
 		return map[string]any{"state": "unknown", "summary": "Task state unavailable", "quiet": false}
 	}
+	health, _ := ReadHealth(summary, func(string) ([]json.RawMessage, error) { return events, nil }, now)
+	return health
+}
+
+// ReadHealth uses the task summary to avoid scanning event history unless a run
+// is active. An auxiliary run can still be active after the main task finishes.
+func ReadHealth(summary map[string]any, read func(string) ([]json.RawMessage, error), now time.Time) (map[string]any, error) {
 	run := obj(summary["currentRun"])
-	if run["status"] != "running" || run["auxiliary"] != true && task["status"] != "running" {
+	if run["status"] != "running" || run["auxiliary"] != true && summary["status"] != "running" {
 		descriptions := map[string]string{"queued": "Waiting for an available agent or workspace", "awaiting_plan": "Waiting for an approach", "awaiting_final": "Waiting for final review", "paused": "Paused", "blocked": "Waiting for a blocker resolution", "interrupted": "Waiting to resume interrupted work", "manual": "You have terminal control"}
-		return map[string]any{"state": task["status"], "summary": descriptions[str(task["status"])], "quiet": false}
+		return map[string]any{"state": summary["status"], "summary": descriptions[str(summary["status"])], "quiet": false}, nil
 	}
+	events, err := read(str(summary["id"]))
+	if err != nil {
+		return nil, err
+	}
+	// Repeated identical output and transcript heartbeats do not reset the quiet clock.
 	started, _ := time.Parse(time.RFC3339Nano, str(run["startedAt"]))
 	last := started
 	operation := "Waiting for first output"
@@ -87,5 +97,5 @@ func Health(task map[string]any, events []json.RawMessage, now time.Time) map[st
 	} else {
 		lastAt = run["startedAt"]
 	}
-	return map[string]any{"state": state, "waitingOn": waitingOn, "quiet": quiet, "attemptId": run["id"], "lastAt": lastAt, "operation": operation, "summary": message, "quietAfterMs": 600000}
+	return map[string]any{"state": state, "waitingOn": waitingOn, "quiet": quiet, "attemptId": run["id"], "lastAt": lastAt, "operation": operation, "summary": message, "quietAfterMs": 600000}, nil
 }

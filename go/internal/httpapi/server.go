@@ -36,6 +36,7 @@ var taskID = regexp.MustCompile(`^[a-f0-9-]{36}$`)
 var taskRevision = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 type Server struct {
+	taskList     taskListCache
 	store        *store.Store
 	host, webDir string
 	streams      chan struct{}
@@ -46,6 +47,7 @@ type Server struct {
 	assistant    Assistant
 	updater      Updater
 	usage        *storage.Usage
+	inboxDiffs   inboxDiffCache
 }
 
 // Coordinator is supplied by the local server, never by an HTTP request.
@@ -236,53 +238,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if path == "/api/tasks" {
-		result := []map[string]any{}
-		ranks := map[string]int{}
-		for index, id := range s.boardOrder() {
-			ranks[id] = index
-		}
-		err := s.store.Visit(func(row store.Task) error {
-			summary, err := tasksummary.Summarize(row)
-			if err != nil {
-				return err
-			}
-			if id, ok := summary["id"].(string); !ok || !taskID.MatchString(id) {
-				return errors.New("invalid task ID")
-			}
-			summary["taskRevision"] = store.TaskRevision(row)
-			if rank, ok := ranks[summary["id"].(string)]; ok {
-				summary["boardRank"] = rank
-			}
-			var value map[string]any
-			if json.Unmarshal(row, &value) == nil {
-				// A compact list needs to distinguish a fresh draft from a removed
-				// or read-only checkout without exposing the checkout path.
-				summary["terminalWorkspace"] = value["demo"] != true &&
-					object(value["migration"])["readOnly"] != true &&
-					object(value["workspaceCleanup"])["status"] != "removed" &&
-					(value["status"] == "draft" || text(value["workspaceRoot"]) != "" && value["setupCompleted"] == true)
-				for _, key := range []string{"statusOverride", "ticket", "repositories", "migration"} {
-					if item, ok := value[key]; ok {
-						summary[key] = item
-					}
-				}
-			}
-			result = append(result, summary)
-			return nil
-		})
+		result, err := s.taskSummaries()
 		if err != nil {
 			respond(w, 500, map[string]string{"error": "Could not read tasks"})
 			return
-		}
-		// Asked after the visit: the coordinator takes its own lock and then the store's, so asking
-		// it while the store is locked deadlocks against a workflow action.
-		for _, summary := range result {
-			if state := s.directTerminal(summary["id"].(string)); state != "" {
-				summary["directTerminal"] = state
-			}
-			if waiting := s.waitingFor(summary["id"].(string)); waiting != nil {
-				summary["waitingFor"] = waiting
-			}
 		}
 		respond(w, 200, result)
 		return
@@ -319,15 +278,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					body[key], _ = json.Marshal(value)
 				}
 			}
-			var value map[string]any
-			if json.Unmarshal(task, &value) == nil {
-				evidence, healthErr := s.store.RecentActivity(parts[0])
-				if healthErr != nil {
-					respond(w, 500, map[string]string{"error": "Could not read workflow health"})
-					return
-				}
-				body["health"], _ = json.Marshal(insights.Health(value, evidence, time.Now()))
+			health, healthErr := insights.ReadHealth(summary, s.store.RecentActivity, time.Now())
+			if healthErr != nil {
+				respond(w, 500, map[string]string{"error": "Could not read workflow health"})
+				return
 			}
+			body["health"], _ = json.Marshal(health)
 			if state := s.directTerminal(parts[0]); state != "" {
 				body["directTerminal"], _ = json.Marshal(state)
 			}

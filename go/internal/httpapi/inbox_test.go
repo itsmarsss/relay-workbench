@@ -3,9 +3,16 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"relay.local/relay/internal/assistant"
+	"relay.local/relay/internal/workspace"
 )
 
 type pendingAssistant struct{ items []map[string]any }
@@ -119,18 +126,23 @@ func TestInboxGroupedConfirmationIsTheCardForItsTasks(t *testing.T) {
 
 type diffCoordinator struct {
 	fakeCoordinator
-	diff map[string]any
+	diff  map[string]any
+	calls atomic.Int32
 }
 
-func (c *diffCoordinator) Diff(context.Context, string) (map[string]any, error) { return c.diff, nil }
+func (c *diffCoordinator) Diff(context.Context, string) (map[string]any, error) {
+	c.calls.Add(1)
+	return c.diff, nil
+}
 
 // A task over several repositories offers Publish only for a repository it changed.
 func TestInboxOffersPublishOnlyForChangedRepositories(t *testing.T) {
 	app, db := setup(t)
-	app.SetCoordinator(&diffCoordinator{diff: map[string]any{"repositories": []any{
+	coordinator := &diffCoordinator{diff: map[string]any{"repositories": []any{
 		map[string]any{"repositoryId": "changed", "name": "changed", "diff": map[string]any{"stat": " a.go | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)\n"}},
 		map[string]any{"repositoryId": "untouched", "name": "untouched", "diff": map[string]any{"stat": ""}},
-	}}})
+	}}}
+	app.SetCoordinator(coordinator)
 	approvals := []any{map[string]any{"type": "approach", "option": map[string]any{"id": "a"}}, map[string]any{"type": "final", "fingerprint": "fp", "at": "2026-01-01T00:00:04Z"}}
 	entry := func(id string, published bool) map[string]any {
 		row := map[string]any{"repository": map[string]any{"id": id, "name": id}, "acceptedFingerprint": "fp-" + id, "branch": "relay/" + id}
@@ -146,6 +158,12 @@ func TestInboxOffersPublishOnlyForChangedRepositories(t *testing.T) {
 	if err := db.Save(raw, json.RawMessage(`{"type":"test"}`)); err != nil {
 		t.Fatal(err)
 	}
+	updates, unsubscribe := db.Subscribe()
+	defer unsubscribe()
+	if items := readInbox(t, app); len(items) != 2 || items[0]["diffPending"] != true || items[1]["diffPending"] != true {
+		t.Fatal("a publish decision was hidden before the checkout was inspected")
+	}
+	waitInboxUpdate(t, updates)
 	w := request(app, "GET", "/api/inbox", "127.0.0.1:4311", "", "")
 	var body struct{ Items []map[string]any }
 	if json.Unmarshal(w.Body.Bytes(), &body) != nil {
@@ -154,10 +172,238 @@ func TestInboxOffersPublishOnlyForChangedRepositories(t *testing.T) {
 	publishing := []string{}
 	for _, item := range body.Items {
 		if item["kind"] == "publish" {
+			if item["diffPending"] != nil || item["diffUnavailable"] != nil || item["diff"] == nil {
+				t.Fatal("missing publish summary after the scan finished")
+			}
 			publishing = append(publishing, text(item["repositoryId"]))
 		}
 	}
 	if len(publishing) != 1 || publishing[0] != "changed" {
 		t.Fatalf("publish cards for %v, want only the changed repository: %s", publishing, w.Body.String())
+	}
+	if coordinator.calls.Load() != 1 {
+		t.Fatal("a multi-repository task should need one scan")
+	}
+}
+
+func TestInboxDiffRejectsUnexpectedRevisionsAndMissingCheckouts(t *testing.T) {
+	job := &inboxDiffJob{key: inboxDiffKey{id, "current"}, repositories: []string{"repo"}}
+	diff := inboxPreview()
+	diff["taskRevision"] = "previous"
+	if job.summarize(diff) != nil {
+		t.Fatal("a changed task supplied the preview for an older approval")
+	}
+	diff["taskRevision"] = "current"
+	preview := workspace.DiffPreview{Omitted: true, Text: "private patch"}
+	diff["repositories"] = []map[string]any{{"repositoryId": "repo", "name": "Example", "diff": preview}}
+	if result := job.summarize(diff); result == nil || unchanged(result["repo"]) {
+		t.Fatal("a truncated preview hid a publication")
+	}
+	job.repositories = []string{"missing"}
+	if job.summarize(diff) != nil {
+		t.Fatal("missing repository treated as an unchanged checkout")
+	}
+}
+
+type inboxCoordinator struct {
+	fakeCoordinator
+	fetch func(context.Context, string) (map[string]any, error)
+}
+
+func (c *inboxCoordinator) Diff(ctx context.Context, id string) (map[string]any, error) {
+	return c.fetch(ctx, id)
+}
+
+func readInbox(t *testing.T, app *Server) []map[string]any {
+	t.Helper()
+	w := request(app, "GET", "/api/inbox", app.host, "", "")
+	var body struct{ Items []map[string]any }
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &body) != nil {
+		t.Fatalf("inbox failed: %d", w.Code)
+	}
+	return body.Items
+}
+
+func waitInboxUpdate(t *testing.T, updates <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-updates:
+	case <-time.After(3 * time.Second):
+		t.Fatal("background scan did not notify subscribers")
+	}
+}
+
+func finalInboxTask(t *testing.T, app *Server, id, title string) {
+	t.Helper()
+	raw, _ := json.Marshal(map[string]any{"id": id, "title": title, "status": "awaiting_final", "reviewedFingerprint": "reviewed", "verifiedFingerprint": "reviewed", "repository": map[string]any{"id": "repo", "name": "Example"}})
+	if err := app.store.Save(raw, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func inboxPreview() map[string]any {
+	return map[string]any{"repositories": []map[string]any{{"repositoryId": "repo", "name": "Example", "diff": map[string]any{"stat": " file.go | 1 +\n 1 file changed\n", "text": "private patch"}}}}
+}
+
+func TestInboxReturnsDecisionsWhileScanningOnce(t *testing.T) {
+	app, db := setup(t)
+	finalInboxTask(t, app, id, "Review")
+	updates, unsubscribe := db.Subscribe()
+	defer unsubscribe()
+	started, release := make(chan struct{}, 8), make(chan struct{})
+	app.SetCoordinator(&inboxCoordinator{fetch: func(ctx context.Context, _ string) (map[string]any, error) {
+		started <- struct{}{}
+		select {
+		case <-release:
+			return inboxPreview(), nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}})
+	defer app.inboxDiffs.stop()
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- request(app, "GET", "/api/inbox", app.host, "", "") }()
+	select {
+	case w := <-done:
+		if w.Code != 200 || !strings.Contains(w.Body.String(), `"diffPending":true`) {
+			t.Fatal("initial decision did not mark its pending preview")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("HTTP response blocked on the checkout")
+	}
+	waitInboxUpdate(t, started)
+	first := readInbox(t, app)[0]
+	for range 8 {
+		item := readInbox(t, app)[0]
+		if item["diffPending"] != true || item["diffUnavailable"] != nil || item["taskRevision"] != first["taskRevision"] || item["fingerprint"] != "reviewed" || object(item["verification"])["current"] != true {
+			t.Fatalf("unstable decision during scan: %v", item)
+		}
+	}
+	close(release)
+	waitInboxUpdate(t, updates)
+	item := readInbox(t, app)[0]
+	if item["diffPending"] != nil || item["diffUnavailable"] != nil || text(object(item["diff"])["summary"]) != "1 file changed" || item["taskRevision"] != first["taskRevision"] || len(started) != 0 {
+		t.Fatalf("expected one cached preview with the original approval revision: %v", item)
+	}
+	if raw, _ := json.Marshal(item); strings.Contains(string(raw), "private patch") {
+		t.Fatal("exposed patch contents in an approval summary")
+	}
+}
+
+func TestInboxUnavailableBacksOffAndRecovers(t *testing.T) {
+	app, db := setup(t)
+	finalInboxTask(t, app, id, "Review")
+	updates, unsubscribe := db.Subscribe()
+	defer unsubscribe()
+	var calls atomic.Int32
+	app.SetCoordinator(&inboxCoordinator{fetch: func(context.Context, string) (map[string]any, error) {
+		if calls.Add(1) == 1 {
+			return nil, errors.New("private checkout details")
+		}
+		return inboxPreview(), nil
+	}})
+	defer app.inboxDiffs.stop()
+	if first := readInbox(t, app)[0]; first["diffPending"] != true {
+		t.Fatal("missing pending marker")
+	}
+	waitInboxUpdate(t, updates)
+	for range 6 {
+		item := readInbox(t, app)[0]
+		raw, _ := json.Marshal(item)
+		if item["diffUnavailable"] != true || item["diffPending"] != nil || item["diff"] != nil || strings.Contains(string(raw), "private checkout details") {
+			t.Fatal("failure leaked errors or left a pending decision")
+		}
+	}
+	app.inboxDiffs.mu.Lock()
+	for _, job := range app.inboxDiffs.jobs {
+		if !job.retryAt.After(time.Now()) || job.cancel != nil {
+			t.Error("checkout retried without backoff")
+		}
+		job.retryAt = time.Time{}
+	}
+	app.inboxDiffs.mu.Unlock()
+	if calls.Load() != 1 {
+		t.Fatal("refresh retried an unavailable checkout")
+	}
+	readInbox(t, app)
+	waitInboxUpdate(t, updates)
+	item := readInbox(t, app)[0]
+	if item["diffUnavailable"] != nil || item["diffPending"] != nil || item["diff"] == nil || calls.Load() != 2 {
+		t.Fatal("later refresh did not recover the summary")
+	}
+}
+
+func TestInboxBoundsBackgroundScansAndCancelsOnShutdown(t *testing.T) {
+	app, _ := setup(t)
+	for _, name := range []string{"a", "b", "c", "d"} {
+		finalInboxTask(t, app, name, "Review")
+	}
+	started, stopped := make(chan struct{}, 4), make(chan struct{}, 4)
+	app.SetCoordinator(&inboxCoordinator{fetch: func(ctx context.Context, _ string) (map[string]any, error) {
+		started <- struct{}{}
+		<-ctx.Done()
+		stopped <- struct{}{}
+		return nil, ctx.Err()
+	}})
+	defer app.inboxDiffs.stop()
+	httpServer := &http.Server{}
+	req := httptest.NewRequest("GET", "http://"+app.host+"/api/inbox", nil)
+	ctx, cancel := context.WithCancel(context.WithValue(req.Context(), http.ServerContextKey, httpServer))
+	defer cancel()
+	app.ServeHTTP(httptest.NewRecorder(), req.WithContext(ctx))
+	cancel()
+	waitInboxUpdate(t, started)
+	waitInboxUpdate(t, started)
+	begin := time.Now()
+	for range 20 {
+		items := readInbox(t, app)
+		if len(items) != 4 || items[0]["diffPending"] != true || items[3]["diffPending"] != true {
+			t.Fatal("all decisions should remain visible while two scans are blocked")
+		}
+	}
+	t.Logf("20 inbox requests with two blocked scans: %s", time.Since(begin))
+	app.inboxDiffs.mu.Lock()
+	if app.inboxDiffs.running != 2 || len(app.inboxDiffs.queue) != 2 {
+		t.Error("missing concurrent scan limit")
+	}
+	app.inboxDiffs.mu.Unlock()
+	if err := httpServer.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitInboxUpdate(t, stopped)
+	waitInboxUpdate(t, stopped)
+	if len(started) != 0 {
+		t.Fatal("started queued scans after shutdown")
+	}
+}
+
+func TestInboxInvalidatesScansAcrossTaskRevisions(t *testing.T) {
+	app, db := setup(t)
+	first, cancelled := make(chan struct{}, 1), make(chan struct{}, 1)
+	var calls atomic.Int32
+	app.SetCoordinator(&inboxCoordinator{fetch: func(ctx context.Context, _ string) (map[string]any, error) {
+		if calls.Add(1) == 1 {
+			first <- struct{}{}
+			<-ctx.Done()
+			cancelled <- struct{}{}
+			return nil, ctx.Err()
+		}
+		return inboxPreview(), nil
+	}})
+	defer app.inboxDiffs.stop()
+	finalInboxTask(t, app, id, "Original")
+	before := readInbox(t, app)[0]
+	waitInboxUpdate(t, first)
+	finalInboxTask(t, app, id, "Revised")
+	updates, unsubscribe := db.Subscribe()
+	defer unsubscribe()
+	after := readInbox(t, app)[0]
+	if after["title"] != "Revised" || after["taskRevision"] == before["taskRevision"] || after["diffPending"] != true {
+		t.Fatal("revision change reused an earlier preview")
+	}
+	waitInboxUpdate(t, cancelled)
+	waitInboxUpdate(t, updates)
+	if ready := readInbox(t, app)[0]; ready["diff"] == nil || ready["taskRevision"] != after["taskRevision"] || calls.Load() != 2 {
+		t.Fatal("the latest decision did not get its own summary")
 	}
 }

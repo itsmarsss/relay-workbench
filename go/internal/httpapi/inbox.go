@@ -12,6 +12,7 @@ import (
 	"relay.local/relay/internal/harness"
 	"relay.local/relay/internal/store"
 	"relay.local/relay/internal/workflow"
+	"relay.local/relay/internal/workspace"
 )
 
 // The approval inbox is one queue of every decision waiting on the person: plan approvals, final
@@ -24,31 +25,190 @@ type pendingChats interface {
 	Pending() ([]map[string]any, error)
 }
 
-// diffSummaries caches a final approval's change summary by its reviewed fingerprint: the same
-// reviewed files have the same diff.
-var diffSummaries sync.Map
+// A diff is a preview, never evidence for approval. Keep only summaries for
+// current inbox revisions on this server. One checkout scan serves every
+// publish card for the same task, including repositories with no changes.
+type inboxDiffKey struct{ id, revision string }
+type inboxSummaries map[string]map[string]any
+type inboxDiffState struct {
+	summaries   inboxSummaries
+	unavailable bool
+}
 
-func (s *Server) finalDiff(ctx context.Context, id, fingerprint string, repositoryID ...string) map[string]any {
-	if s.workflow == nil || fingerprint == "" {
+type inboxDiffJob struct {
+	key          inboxDiffKey
+	repositories []string
+	summaries    inboxSummaries
+	cancel       context.CancelFunc
+	retryAt      time.Time
+	backoff      time.Duration
+}
+
+type inboxDiffCache struct {
+	mu              sync.Mutex
+	issued, applied uint64
+	jobs            map[inboxDiffKey]*inboxDiffJob
+	queue           []*inboxDiffJob
+	running         int
+	closed          bool
+}
+
+func (c *inboxDiffCache) snapshot() (uint64, map[inboxDiffKey]inboxDiffState) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.issued++
+	ready := make(map[inboxDiffKey]inboxDiffState, len(c.jobs))
+	for key, job := range c.jobs {
+		ready[key] = inboxDiffState{job.summaries, job.backoff != 0}
+	}
+	return c.issued, ready
+}
+
+func (c *inboxDiffCache) stop() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.closed = true
+	for _, job := range c.jobs {
+		if job.cancel != nil {
+			job.cancel()
+		}
+	}
+	c.jobs, c.queue = nil, nil
+}
+
+// Each refresh replaces pending work. Abandoned revisions cannot populate
+// a newer card, and failed scans retry only when a reader still wants them.
+func (s *Server) queueInboxDiffs(ctx context.Context, generation uint64, wanted map[inboxDiffKey][]string) {
+	c := &s.inboxDiffs
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if s.workflow == nil || generation < c.applied || c.closed || ctx.Err() != nil {
+		return
+	}
+	c.applied = generation
+	if c.jobs == nil {
+		if server, ok := ctx.Value(http.ServerContextKey).(*http.Server); ok {
+			server.RegisterOnShutdown(c.stop)
+		}
+		c.jobs = make(map[inboxDiffKey]*inboxDiffJob)
+	}
+	for key, job := range c.jobs {
+		if _, ok := wanted[key]; !ok {
+			if job.cancel != nil {
+				job.cancel()
+			}
+			delete(c.jobs, key)
+		}
+	}
+	c.queue = nil
+	for key, repos := range wanted {
+		job := c.jobs[key]
+		if job == nil {
+			job = &inboxDiffJob{key: key, repositories: repos}
+			c.jobs[key] = job
+		}
+		if job.cancel == nil && job.summaries == nil && !time.Now().Before(job.retryAt) {
+			c.queue = append(c.queue, job)
+		}
+	}
+	s.startInboxDiffsLocked()
+}
+
+func (s *Server) startInboxDiffsLocked() {
+	c := &s.inboxDiffs
+	for c.running < 2 && len(c.queue) != 0 {
+		job := c.queue[0]
+		c.queue = c.queue[1:]
+		// The request ends before the scan. Server shutdown and revision
+		// replacement cancel it independently of the requesting tab.
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		job.cancel = cancel
+		c.running++
+		go s.loadInboxDiff(ctx, job)
+	}
+}
+
+func (s *Server) loadInboxDiff(ctx context.Context, job *inboxDiffJob) {
+	diff, err := s.workflow.Diff(ctx, job.key.id)
+	var summaries inboxSummaries
+	if err == nil && ctx.Err() == nil {
+		summaries = job.summarize(diff)
+	}
+	c := &s.inboxDiffs
+	c.mu.Lock()
+	job.cancel()
+	job.cancel = nil
+	c.running--
+	notify := false
+	if c.jobs[job.key] == job {
+		if summaries != nil {
+			job.summaries = summaries
+			job.backoff = 0
+			notify = true
+		} else {
+			notify = job.backoff == 0
+			job.backoff = min(max(2*job.backoff, 15*time.Second), 5*time.Minute)
+			job.retryAt = time.Now().Add(job.backoff)
+		}
+	}
+	s.startInboxDiffsLocked()
+	c.mu.Unlock()
+	if notify {
+		s.store.NotifyChange()
+	}
+}
+
+func (job *inboxDiffJob) summarize(diff map[string]any) inboxSummaries {
+	if revision := text(diff["taskRevision"]); revision != "" && revision != job.key.revision {
 		return nil
 	}
-	repository := ""
-	if len(repositoryID) > 0 {
-		repository = repositoryID[0]
+	// Pass only the stats to DiffSummary. The coordinator includes a patch
+	// and untracked contents, potentially megabytes per repository.
+	var rows []map[string]any
+	switch repositories := diff["repositories"].(type) {
+	case []map[string]any:
+		rows = repositories
+	case []any:
+		for _, row := range repositories {
+			rows = append(rows, object(row))
+		}
 	}
-	key := id + "|" + fingerprint + "|" + repository
-	if cached, ok := diffSummaries.Load(key); ok {
-		return cached.(map[string]any)
-	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	diff, err := s.workflow.Diff(ctx, id)
-	if err != nil {
+	if len(rows) == 0 {
 		return nil
 	}
-	summary := assistant.DiffSummary(diff, repository)
-	diffSummaries.Store(key, summary)
-	return summary
+	all := make([]map[string]any, 0, len(rows))
+	byRepo := make(map[string]map[string]any)
+	for _, row := range rows {
+		repo := text(row["repositoryId"])
+		item := map[string]any{"repositoryId": repo, "name": row["name"], "omitted": row["omitted"]}
+		switch preview := row["diff"].(type) {
+		case workspace.DiffPreview:
+			item["diff"] = map[string]any{"stat": preview.Stat, "untracked": make([]struct{}, len(preview.Untracked))}
+			item["omitted"] = preview.Omitted || row["omitted"] == true
+		case map[string]any:
+			item["diff"] = map[string]any{"stat": preview["stat"], "untracked": make([]struct{}, len(list(preview["untracked"])))}
+			item["omitted"] = preview["omitted"] == true || row["omitted"] == true
+		default:
+			if row["omitted"] != true {
+				return nil
+			}
+		}
+		all = append(all, item)
+		byRepo[repo] = item
+	}
+	result := make(inboxSummaries)
+	for _, repo := range job.repositories {
+		selected := all
+		if repo != "" {
+			// Missing evidence is not proof that a checkout was untouched.
+			if byRepo[repo] == nil {
+				return nil
+			}
+			selected = []map[string]any{byRepo[repo]}
+		}
+		result[repo] = assistant.DiffSummary(map[string]any{"repositories": selected}, repo)
+	}
+	return result
 }
 
 // unchanged reports a diff summary that lists no changed or untracked files.
@@ -124,6 +284,8 @@ func latestFinal(task map[string]any) string {
 }
 
 func (s *Server) inboxItems(ctx context.Context) ([]map[string]any, error) {
+	generation, ready := s.inboxDiffs.snapshot()
+	wanted := make(map[inboxDiffKey][]string)
 	rows, err := s.store.All()
 	if err != nil {
 		return nil, err
@@ -136,8 +298,12 @@ func (s *Server) inboxItems(ctx context.Context) ([]map[string]any, error) {
 			continue
 		}
 		id, state := text(task["id"]), text(task["status"])
+		var revision string
 		base := func(kind string) map[string]any {
-			item := map[string]any{"kind": kind, "id": kind + ":" + id, "taskId": id, "title": task["title"], "status": state, "stage": task["stage"], "updatedAt": task["updatedAt"], "at": task["updatedAt"], "summary": task["error"], "taskRevision": store.TaskRevision(raw)}
+			if revision == "" {
+				revision = store.TaskRevision(raw)
+			}
+			item := map[string]any{"kind": kind, "id": kind + ":" + id, "taskId": id, "title": task["title"], "status": state, "stage": task["stage"], "updatedAt": task["updatedAt"], "at": task["updatedAt"], "summary": task["error"], "taskRevision": revision}
 			names := []string{}
 			for _, entry := range entries(task) {
 				if name := text(object(entry["repository"])["name"]); name != "" {
@@ -146,6 +312,25 @@ func (s *Server) inboxItems(ctx context.Context) ([]map[string]any, error) {
 			}
 			item["repositories"] = names
 			return item
+		}
+		summary := func(row map[string]any, repositoryID, fingerprint string) map[string]any {
+			if s.workflow == nil || fingerprint == "" {
+				row["diffUnavailable"] = true
+				return nil
+			}
+			key := inboxDiffKey{id, text(row["taskRevision"])}
+			wanted[key] = append(wanted[key], repositoryID)
+			state := ready[key]
+			if diff := state.summaries[repositoryID]; diff != nil {
+				row["diff"] = diff
+				return diff
+			}
+			if state.unavailable {
+				row["diffUnavailable"] = true
+			} else {
+				row["diffPending"] = true
+			}
+			return nil
 		}
 		if hiddenFromInbox(task) {
 			continue
@@ -164,7 +349,7 @@ func (s *Server) inboxItems(ctx context.Context) ([]map[string]any, error) {
 			verification, review := assistant.GateEvidence(task)
 			item["verification"], item["review"] = verification, review
 			item["fingerprint"] = task["reviewedFingerprint"]
-			item["diff"] = s.finalDiff(ctx, id, text(task["reviewedFingerprint"]))
+			summary(item, "", text(task["reviewedFingerprint"]))
 			item["summary"] = stamp(task["latestSummary"], review["summary"])
 			item["at"] = stamp(lastFinished(task), task["updatedAt"])
 		case "blocked":
@@ -215,18 +400,17 @@ func (s *Server) inboxItems(ctx context.Context) ([]map[string]any, error) {
 				if text(publication["url"]) != "" || text(object(entry["pullRequestLink"])["url"]) != "" || delivery == "running" || delivery == "queued" || text(entry["acceptedFingerprint"]) == "" {
 					continue
 				}
-				diff := s.finalDiff(ctx, id, text(entry["acceptedFingerprint"]), repositoryID)
+				row := base("publish")
+				diff := summary(row, repositoryID, text(entry["acceptedFingerprint"]))
 				// A repository the task never changed has nothing to publish. When the diff cannot
 				// be read, the card stays so nothing waiting is hidden.
 				if len(entries(task)) > 1 && unchanged(diff) {
 					continue
 				}
-				row := base("publish")
 				row["id"] = "publish:" + id + ":" + repositoryID
 				row["repositoryId"], row["repository"], row["branch"] = repositoryID, object(entry["repository"])["name"], entry["branch"]
 				row["summary"] = stamp(object(entry["delivery"])["error"], task["latestSummary"])
 				row["stage"] = nil
-				row["diff"] = diff
 				for _, approval := range list(task["approvals"]) {
 					if a := object(approval); text(a["type"]) == "final" {
 						row["at"] = stamp(a["at"], task["updatedAt"])
@@ -287,6 +471,7 @@ func (s *Server) inboxItems(ctx context.Context) ([]map[string]any, error) {
 		}
 		return a < b
 	})
+	s.queueInboxDiffs(ctx, generation, wanted)
 	return items, nil
 }
 

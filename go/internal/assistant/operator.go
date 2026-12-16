@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"relay.local/relay/internal/harness"
-	"relay.local/relay/internal/insights"
 	"relay.local/relay/internal/process"
 	"relay.local/relay/internal/store"
 	"relay.local/relay/internal/tasksummary"
@@ -108,8 +107,8 @@ func (s *Service) operatorState(chat Chat, message Message) map[string]any {
 		if raw, err := s.Store.Get(chat.TaskID); err == nil {
 			var value map[string]any
 			if json.Unmarshal(raw, &value) == nil {
-				if evidence, err := s.Store.RecentActivity(chat.TaskID); err == nil {
-					value["health"] = insights.Health(value, evidence, time.Now())
+				if health, err := s.taskHealth(value); err == nil {
+					value["health"] = health
 				}
 				state["task"] = compactTask(value)
 			}

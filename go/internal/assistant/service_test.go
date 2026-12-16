@@ -33,6 +33,35 @@ func TestWorkerHelper(t *testing.T) {
 	os.Exit(127)
 }
 
+func TestTaskHealthMatchesInToolAndOperatorContext(t *testing.T) {
+	s, db, _ := fixture(t)
+	const id = "550e8400-e29b-41d4-a716-446655440000"
+	chat := Chat{TaskID: id}
+	for _, status := range []string{"running", "paused"} {
+		task := map[string]any{"id": id, "status": status, "attempts": []any{
+			map[string]any{"id": "run", "status": "running", "startedAt": time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)},
+		}}
+		raw, _ := json.Marshal(task)
+		if err := db.Save(raw, json.RawMessage(`{"type":"activity","attemptId":"run","summary":"Checking results"}`)); err != nil {
+			t.Fatal(err)
+		}
+		result, err := s.call(context.Background(), chat, "get_task", map[string]any{"taskId": id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		operator := s.operatorState(chat, Message{})
+		for _, view := range []map[string]any{obj(result), obj(operator["task"])} {
+			health := obj(view["health"])
+			if status == "running" && (health["state"] != "working" || health["operation"] != "Checking results") {
+				t.Fatalf("lost recorded activity: %#v", health)
+			}
+			if status == "paused" && (health["state"] != "paused" || health["quiet"] != false) {
+				t.Fatalf("paused task reported as active: %#v", health)
+			}
+		}
+	}
+}
+
 type actions struct{ calls int }
 
 func (a *actions) Control(context.Context, string, string, map[string]any) (any, error) {

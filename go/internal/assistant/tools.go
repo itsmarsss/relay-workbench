@@ -34,6 +34,14 @@ type tool struct {
 	InputSchema map[string]any `json:"inputSchema"`
 }
 
+func (s *Service) taskHealth(value map[string]any) (map[string]any, error) {
+	summary, err := tasksummary.FromTask(value)
+	if err != nil {
+		return nil, err
+	}
+	return insights.ReadHealth(summary, s.Store.RecentActivity, time.Now())
+}
+
 func tools() []tool {
 	str := map[string]any{"type": "string"}
 	number := map[string]any{"type": "integer", "minimum": 1, "maximum": 300}
@@ -377,11 +385,11 @@ func (s *Service) call(ctx context.Context, chat Chat, name string, input map[st
 		if err != nil {
 			return nil, err
 		}
-		evidence, err := s.Store.RecentActivity(taskID)
+		health, err := s.taskHealth(value)
 		if err != nil {
 			return nil, err
 		}
-		value["health"] = insights.Health(value, evidence, time.Now())
+		value["health"] = health
 		return compactTask(value), nil
 	case "read_task_activity":
 		if taskID == "" {

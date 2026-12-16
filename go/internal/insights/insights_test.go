@@ -3,6 +3,7 @@ package insights
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"math"
 	"os/exec"
 	"path/filepath"
@@ -90,5 +91,51 @@ func TestHealthCountsDistinctToolOperationsAsProgress(t *testing.T) {
 	}
 	if health := Health(task, events, now); health["quiet"] != false || health["lastAt"] != now.Add(-time.Minute).Format(time.RFC3339) {
 		t.Fatalf("distinct tool operations lost: %#v", health)
+	}
+}
+
+func TestReadHealthSkipsInactiveHistory(t *testing.T) {
+	now := time.Date(2026, 1, 1, 1, 0, 0, 0, time.UTC)
+	for _, tc := range []struct{ status, runStatus string }{
+		{"completed", "complete"}, {"paused", "running"}, {"awaiting_plan", "running"},
+		{"blocked", "failed"}, {"queued", "running"}, {"manual", "running"},
+		{"interrupted", "interrupted"}, {"running", "complete"}, {"draft", ""},
+	} {
+		summary := map[string]any{"id": "task", "status": tc.status}
+		if tc.runStatus != "" {
+			summary["currentRun"] = map[string]any{"id": "run", "status": tc.runStatus}
+		}
+		health, err := ReadHealth(summary, func(string) ([]json.RawMessage, error) {
+			t.Fatalf("read event history for %s task with %s run", tc.status, tc.runStatus)
+			return nil, nil
+		}, now)
+		if err != nil || health["state"] != tc.status || health["quiet"] != false {
+			t.Fatalf("unexpected health for %s: %#v, %v", tc.status, health, err)
+		}
+	}
+}
+
+func TestReadHealthFetchesOnceForActiveAndAuxiliaryRuns(t *testing.T) {
+	now := time.Date(2026, 1, 1, 1, 0, 0, 0, time.UTC)
+	for _, status := range []string{"running", "completed"} {
+		summary := map[string]any{
+			"id": "task", "status": status,
+			"currentRun": map[string]any{"id": "run", "status": "running", "auxiliary": status == "completed", "startedAt": "2026-01-01T00:00:00Z"},
+		}
+		reads := 0
+		health, err := ReadHealth(summary, func(id string) ([]json.RawMessage, error) {
+			reads++
+			if id != "task" {
+				t.Fatalf("read history for %q", id)
+			}
+			return []json.RawMessage{json.RawMessage(`{"at":"2026-01-01T00:59:00Z","type":"activity","attemptId":"run","summary":"Running tests"}`)}, nil
+		}, now)
+		if err != nil || reads != 1 || health["state"] != "working" || health["operation"] != "Running tests" {
+			t.Fatalf("unexpected health for %s after %d reads: %#v, %v", status, reads, health, err)
+		}
+		failure := errors.New("history unavailable")
+		if _, err = ReadHealth(summary, func(string) ([]json.RawMessage, error) { return nil, failure }, now); !errors.Is(err, failure) {
+			t.Fatalf("lost event error: %v", err)
+		}
 	}
 }

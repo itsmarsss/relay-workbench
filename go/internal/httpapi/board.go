@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"relay.local/relay/internal/storage"
-	"relay.local/relay/internal/store"
 )
 
 // workspaceSizesKey holds the last measured size of each task directory.
@@ -119,22 +118,16 @@ func (s *Server) boardRoute(w http.ResponseWriter, r *http.Request) bool {
 			respond(w, 403, map[string]string{"error": "Session token required"})
 			return true
 		}
-		targets := []storage.UsageTarget{}
-		err := s.store.Visit(func(row store.Task) error {
-			var task map[string]any
-			if json.Unmarshal(row, &task) != nil {
-				return nil
-			}
-			id, _ := task["id"].(string)
-			if paths := workspaceDirectories(task); taskID.MatchString(id) && len(paths) > 0 {
-				stamp, _ := task["updatedAt"].(string)
-				targets = append(targets, storage.UsageTarget{ID: id, Paths: paths, Stamp: stamp})
-			}
-			return nil
-		})
+		rows, err := s.taskProjections()
 		if err != nil {
 			respond(w, 500, map[string]string{"error": "Could not read tasks"})
 			return true
+		}
+		targets := []storage.UsageTarget{}
+		for _, entry := range rows {
+			if len(entry.usage.Paths) > 0 {
+				targets = append(targets, entry.usage)
+			}
 		}
 		sizes, measuring, pending := s.usage.Sizes(targets)
 		respond(w, 200, map[string]any{"sizes": sizes, "measuring": measuring, "pending": pending})
