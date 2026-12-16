@@ -14,7 +14,7 @@ export type Memory = {
   source?: { type?: string; taskId?: string; provider?: string; stage?: string };
 };
 
-export const scopeNames = { global: 'Global', project: 'Project', task: 'Task' };
+export const scopeNames = { global: 'Global', project: 'Repository', task: 'Task' };
 export const kindNames = { observation: 'Observation', preference: 'Preference' };
 
 export function memoryState(row: Memory, now: number) {

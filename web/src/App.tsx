@@ -4,7 +4,12 @@ import { useConfirmationNotifications, useTaskNotifications } from './Notificati
 import { ignoreStrayFileDrops } from './ImageUpload';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MotionConfig, motion, useReducedMotion } from 'motion/react';
-import { SessionProvider, type ChatDraft } from './Session';
+import { ProjectsPage } from './ProjectsPage';
+import { DirectPage } from './DirectPage';
+import { requestAgentTerminal } from './TerminalPanel';
+import { withProjects } from './project-links';
+import type { Project } from './projects';
+import { SessionProvider, useResource, type ChatDraft } from './Session';
 import { RelayPage, ChatPanel } from './Chat';
 import { Appearance, type Theme } from './Appearance';
 import { OverviewPage } from './OverviewPage';
@@ -31,7 +36,9 @@ import { parseRoute } from './route';
 const usePageLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 const workspaceNavigation = [
   ['overview', 'Overview', 'grid'],
+  ['direct', 'Direct agent', 'terminal'],
   ['relay', 'Relay agent', 'relay'],
+  ['projects', 'Projects', 'graph'],
   ['tasks', 'All tasks', 'tasks'],
   ['deck', 'Task deck', 'board'],
   ['inbox', 'Approval inbox', 'inbox'],
@@ -50,7 +57,7 @@ function preference(key: string) {
 export default function App() {
   const prefersReducedMotion = useReducedMotion();
   const {
-      tasks,
+      tasks: taskRows,
       bootstrap,
       connected,
       error,
@@ -63,6 +70,16 @@ export default function App() {
       importTicket,
       refresh,
     } = useRelay(),
+    planning = useResource<Project[]>('/api/projects', bootstrap?.token),
+    [savedProject, setSavedProject] = useState<Project | null>(null),
+    projects = useMemo(() => {
+      const rows = Array.isArray(planning.data) ? planning.data : [];
+      return savedProject &&
+        !rows.some((p) => p.id === savedProject.id && p.revision >= savedProject.revision)
+        ? [savedProject, ...rows.filter((p) => p.id !== savedProject.id)]
+        : rows;
+    }, [planning.data, savedProject]),
+    tasks = useMemo(() => withProjects(taskRows, projects), [taskRows, projects]),
     [deck, setDeck, deckUnsaved] = useDeck(),
     [jumpOpen, setJumpOpen] = useState(false),
     [shortcuts, setShortcuts] = useState(() => preference('relay-single-keys') !== 'off'),
@@ -99,6 +116,23 @@ export default function App() {
       revision: string;
       profile?: RepositoryProfile;
     } | null>(null);
+  useEffect(() => {
+    if (
+      savedProject &&
+      Array.isArray(planning.data) &&
+      planning.data.some((p) => p.id === savedProject.id && p.revision >= savedProject.revision)
+    )
+      setSavedProject(null);
+  }, [savedProject, planning.data]);
+  const projectQuery = new URLSearchParams(
+    typeof location === 'undefined' ? '' : location.hash.split('?')[1],
+  );
+  const projectId =
+    (route.kind === 'projects'
+      ? projectQuery.get('id')
+      : ['tasks', 'overview', 'direct'].includes(route.kind)
+        ? projectQuery.get('project')
+        : null) || '';
   const visitID = route.kind === 'task' ? route.id : '';
   const visitTab = route.kind === 'task' ? route.tab : 'overview';
   const validVisit = tasks.some((t) => t.id === visitID);
@@ -127,7 +161,9 @@ export default function App() {
   ).slice(0, 4);
   const returnView = typeof history === 'undefined' ? null : history.state?.board;
   const lastBoard =
-    typeof returnView === 'string' && /^#tasks(?:\?|$)/.test(returnView) ? returnView : '#tasks';
+    typeof returnView === 'string' && /^#(?:tasks|projects|direct)(?:\?|$)/.test(returnView)
+      ? returnView
+      : '#tasks';
   function openTask(id: string, tab: 'overview' | 'diff' = 'overview') {
     navigate('#task/' + id + '/' + tab);
   }
@@ -243,12 +279,19 @@ export default function App() {
   }, []);
   function navigate(hash: string) {
     const wasTasks = location.hash.startsWith('#tasks');
-    const source = wasTasks ? location.hash : lastBoard;
+    const source =
+      wasTasks || location.hash.startsWith('#projects') || location.hash.startsWith('#direct')
+        ? location.hash
+        : lastBoard;
     history.pushState(hash.startsWith('#task/') ? { board: source } : null, '', hash);
     if (wasTasks && hash.startsWith('#tasks'))
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     setRoute(parseRoute(hash));
     setModal(null);
+  }
+  function talk(task: { id: string }) {
+    requestAgentTerminal(task.id);
+    navigate('#task/' + task.id + '/terminals');
   }
   function editRepository(profile?: RepositoryProfile) {
     if (!bootstrap) return;
@@ -298,6 +341,7 @@ export default function App() {
       value={{
         bootstrap,
         refresh,
+        projects,
         plans: inbox.error ? undefined : plans,
         draftFromChat: (seed) => {
           setDraftSeed(seed);
@@ -502,11 +546,23 @@ export default function App() {
             <div className="main-shell">
               <header className="app-topbar">
                 <nav className="breadcrumb" aria-label="Breadcrumb">
-                  {route.kind === 'task' ? <a href={lastBoard}>Tasks</a> : <span>Workspace</span>}
+                  {route.kind === 'task' ? (
+                    <a href={lastBoard}>
+                      {lastBoard.startsWith('#projects')
+                        ? 'Projects'
+                        : lastBoard.startsWith('#direct')
+                          ? 'Direct agent'
+                          : 'Tasks'}
+                    </a>
+                  ) : (
+                    <span>Workspace</span>
+                  )}
                   <Icon name="chevron" size={13} />
                   <span>
                     {
                       {
+                        projects: 'Projects',
+                        direct: 'Direct agent',
                         deck: 'Task deck',
                         tasks: 'Tasks',
                         task:
@@ -594,8 +650,30 @@ export default function App() {
                     onOpen={openTask}
                   />
                 )}
-                {route.kind === 'overview' ? (
+                {route.kind === 'projects' ? (
+                  <ProjectsPage
+                    onSaved={setSavedProject}
+                    projects={projects}
+                    tasks={tasks}
+                    loading={planning.loading || !bootstrap}
+                    error={planning.error}
+                    onNavigate={navigate}
+                    onTalk={talk}
+                    onCreateTask={() => setDraftOpen(true)}
+                  />
+                ) : route.kind === 'direct' ? (
+                  <DirectPage
+                    tasks={tasks}
+                    projects={projects}
+                    config={bootstrap?.config}
+                    projectId={projectId}
+                    onCreate={create}
+                    onTalk={talk}
+                    onNavigate={navigate}
+                  />
+                ) : route.kind === 'overview' ? (
                   <OverviewPage
+                    projects={projects}
                     tasks={tasks}
                     decisions={waiting}
                     loading={!bootstrap}
@@ -639,6 +717,7 @@ export default function App() {
                   />
                 ) : route.kind === 'tasks' ? (
                   <TasksPage
+                    projects={projects}
                     onOpenDeck={openDeck}
                     tasks={tasks}
                     loading={!bootstrap}
@@ -736,6 +815,7 @@ export default function App() {
             <div id="ask-dock" className="ask-dock-slot" />
             {jumpOpen && (
               <QuickSwitch
+                projects={projects}
                 visits={visits}
                 tasks={tasks}
                 pages={[
@@ -810,6 +890,14 @@ export default function App() {
             )}
             {draftOpen && bootstrap && (
               <DraftComposer
+                workProjects={projects}
+                initialProject={projectId}
+                onTalk={(task) => {
+                  setDraftOpen(false);
+                  setDraftSeed(null);
+                  setRelayOpen(false);
+                  talk(task);
+                }}
                 seed={draftSeed}
                 config={bootstrap.config}
                 workflowPreview={bootstrap.workflowPreview}

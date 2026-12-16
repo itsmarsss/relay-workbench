@@ -34,6 +34,7 @@ test('board overrides change presentation without advancing workflow gates', () 
   );
   assert.deepEqual(boardFilters('#tasks?q=fix+it&repo=abc&view=list'), {
     query: 'fix it',
+    project: '',
     repositories: ['abc'],
     cross: false,
     agent: '',
@@ -59,6 +60,7 @@ test('task filters preserve views in URLs and reject unknown values', () => {
     boardFilters('#tasks?view=board&scope=attention&stage=final&sort=recent&empty=1'),
     {
       query: '',
+      project: '',
       repositories: [],
       cross: false,
       agent: '',

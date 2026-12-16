@@ -1,4 +1,6 @@
+import { scopeNames, type Memory } from './memory';
 import { useState } from 'react';
+import { useSession } from './Session';
 import { Markdown } from './Markdown';
 import { Modal } from './Modal';
 import { ExecutionGraph, type FullTask } from './TaskExtras';
@@ -96,6 +98,11 @@ function WorkspaceCard({ task }: { task: FullTask }) {
   );
 }
 export function TaskSidebar({ task }: { task: FullTask }) {
+  const { projects } = useSession();
+  const linked = (projects || []).flatMap((p) => {
+    const row = p.tasks.find((t) => t.taskId === task.id);
+    return !p.archived && row ? [{ project: p, assignee: row.assignee }] : [];
+  });
   const [history, setHistory] = useState(false);
   const attempts = [
     ...(Array.isArray(task.attempts) ? task.attempts : []),
@@ -112,6 +119,27 @@ export function TaskSidebar({ task }: { task: FullTask }) {
     execution = asObject(task.execution);
   return (
     <aside className="task-sidebar" aria-label="Task context">
+      {!!linked.length && (
+        <section className="surface task-project-links">
+          <div className="section-heading">
+            <h2>Projects</h2>
+          </div>
+          {linked.map(({ project: p, assignee }) => (
+            <div key={p.id}>
+              <a href={'#projects?id=' + p.id}>{p.name}</a>
+              <p>
+                {[
+                  assignee ? 'Assigned to ' + assignee : '',
+                  p.owner ? 'Owner · ' + p.owner : '',
+                  ...p.teams,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            </div>
+          ))}
+        </section>
+      )}
       <section className="surface workflow-sidebar">
         <div className="section-heading">
           <h2>Workflow</h2>
@@ -286,7 +314,7 @@ export function TaskSidebar({ task }: { task: FullTask }) {
               {memories.map((entry, index) => (
                 <li key={index}>
                   {asText(asObject(entry)?.title) || 'Untitled memory'}{' '}
-                  <small>{asText(asObject(entry)?.scope)}</small>
+                  <small>{scopeNames[asText(asObject(entry)?.scope) as Memory['scope']]}</small>
                 </li>
               ))}
             </ul>

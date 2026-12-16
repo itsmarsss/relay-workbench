@@ -3979,3 +3979,18 @@ select {
     grid-template-rows: minmax(0, 1fr);
   }
 }
+.terminal-memories {
+  overflow-wrap: anywhere;
+}
+.terminal-memories summary {
+  cursor: pointer;
+}
+.terminal-memories > div {
+  margin-top: 12px;
+}
+.terminal-memories p {
+  margin: 4px 0 0 24px;
+  white-space: pre-wrap;
+  color: var(--muted);
+  font-size: 13px;
+}

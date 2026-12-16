@@ -24,6 +24,11 @@ export type PullRequest = {
   manual: boolean;
 };
 export type Task = {
+  // Joined locally from the planning library, independent of repository profiles.
+  workProjects?: { id: string; name: string; assignee: string; owner: string; teams: string[] }[];
+  directTerminal?: 'opening' | 'open';
+  terminalWorkspace?: boolean;
+  demo?: boolean;
   id: string;
   title: string;
   status: TaskStatus;

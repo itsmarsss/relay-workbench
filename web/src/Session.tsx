@@ -7,10 +7,12 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import type { Project } from './projects';
 import type { InboxItem } from './approvals';
 import { isTask, type Bootstrap } from './types';
 export type ChatDraft = { title: string; description: string; repositories: string[] };
 const Session = createContext<{
+  projects?: Project[];
   plans?: ReadonlyMap<string, InboxItem>;
   draftFromChat?: (seed: ChatDraft) => void;
   bootstrap: Bootstrap | null;
@@ -49,12 +51,12 @@ export async function request<T = Record<string, unknown>>(
     );
   return value as T;
 }
-export function useResource<T>(path: string | null) {
+export function useResource<T>(path: string | null, sessionToken?: string) {
   const [data, setData] = useState<T | null>(null),
     [error, setError] = useState(''),
     [loading, setLoading] = useState(true);
   const { bootstrap } = useSession(),
-    token = bootstrap?.token,
+    token = sessionToken ?? bootstrap?.token,
     refreshRef = useRef<() => Promise<void>>(async () => {});
   useEffect(() => {
     if (!path) {

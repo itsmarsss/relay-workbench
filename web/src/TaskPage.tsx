@@ -34,7 +34,7 @@ import { motion } from 'motion/react';
 import { Markdown } from './Markdown';
 import { ClampedText, DecisionOptions } from './DecisionOptions';
 import { TaskPanel } from './TaskPanel';
-import { requestAgentTerminal } from './TerminalPanel';
+import { canTalkToAgent, requestAgentTerminal } from './TerminalPanel';
 import { asObject, asText, currentBlocker, latestPlan } from './task-data';
 import { isTask, statusLabel, taskViews, type Task, type TaskView } from './types';
 import { Icon } from './Icons';
@@ -497,7 +497,7 @@ export function TaskPage({
       <section className="task-page" data-view={tab}>
         <button className="back" onClick={onBack}>
           <Icon name="back" size={16} />
-          All tasks
+          Back
         </button>
         <p role="status">{error || 'Loading task…'}</p>
       </section>
@@ -540,51 +540,50 @@ export function TaskPage({
     !task.demo &&
     single &&
     pushUpdatePending(task as Record<string, unknown>, task as Record<string, unknown>);
-  const primaryAction =
-    task.status === 'manual' ? (
-      <button className="primary" disabled={busy} onClick={() => void returnControl()}>
-        {busy ? 'Returning…' : 'Return control'}
-      </button>
-    ) : unpublished && implementationPreview ? (
-      <button className="primary" disabled={busy} onClick={publish}>
-        Review and publish…
-      </button>
-    ) : updatePending && implementationPreview ? (
-      <button
-        className="primary"
-        disabled={busy}
-        onClick={() => {
-          setActionError('');
-          setPushing(true);
-        }}
-      >
-        Review and push update…
-      </button>
-    ) : allMerged(task as FullTask) && canCleanUp(task as FullTask) ? (
-      <button className="primary" onClick={() => setCleaning(true)}>
-        Clean up worktree
-      </button>
-    ) : workflowPreview && task.status === 'draft' ? (
-      <button className="primary" disabled={busy} onClick={() => void runAction('start')}>
-        {busy ? 'Starting…' : task.demo ? 'Run demo' : 'Start investigation'}
-      </button>
-    ) : workflowPreview &&
-      ['paused', 'interrupted', 'blocked'].includes(task.status) &&
-      !blocker &&
-      ['triage', 'investigate', 'plan', 'implement', 'verify', 'review'].includes(
-        task.stage || '',
-      ) ? (
-      <button className="primary" disabled={busy} onClick={() => void runAction('resume')}>
-        {/* A blocked stage is run again; a paused or interrupted one carries on. */}
-        {task.status === 'blocked'
-          ? busy
-            ? 'Retrying…'
-            : `Retry ${(stageNames[task.stage || ''] || 'stage').toLowerCase()}`
-          : busy
-            ? 'Resuming…'
-            : 'Resume'}
-      </button>
-    ) : null;
+  const primaryAction = task.directTerminal ? null : task.status === 'manual' ? (
+    <button className="primary" disabled={busy} onClick={() => void returnControl()}>
+      {busy ? 'Returning…' : 'Return control'}
+    </button>
+  ) : unpublished && implementationPreview ? (
+    <button className="primary" disabled={busy} onClick={publish}>
+      Review and publish…
+    </button>
+  ) : updatePending && implementationPreview ? (
+    <button
+      className="primary"
+      disabled={busy}
+      onClick={() => {
+        setActionError('');
+        setPushing(true);
+      }}
+    >
+      Review and push update…
+    </button>
+  ) : allMerged(task as FullTask) && canCleanUp(task as FullTask) ? (
+    <button className="primary" onClick={() => setCleaning(true)}>
+      Clean up worktree
+    </button>
+  ) : workflowPreview && task.status === 'draft' ? (
+    <button className="primary" disabled={busy} onClick={() => void runAction('start')}>
+      {busy ? 'Starting…' : task.demo ? 'Run demo' : 'Start investigation'}
+    </button>
+  ) : workflowPreview &&
+    ['paused', 'interrupted', 'blocked'].includes(task.status) &&
+    !blocker &&
+    ['triage', 'investigate', 'plan', 'implement', 'verify', 'review'].includes(
+      task.stage || '',
+    ) ? (
+    <button className="primary" disabled={busy} onClick={() => void runAction('resume')}>
+      {/* A blocked stage is run again; a paused or interrupted one carries on. */}
+      {task.status === 'blocked'
+        ? busy
+          ? 'Retrying…'
+          : `Retry ${(stageNames[task.stage || ''] || 'stage').toLowerCase()}`
+        : busy
+          ? 'Resuming…'
+          : 'Resume'}
+    </button>
+  ) : null;
   const kicker = (
     <div className="status-kicker">
       <span>{banner.kicker}</span>
@@ -647,16 +646,20 @@ export function TaskPage({
             !['completed', 'finished', 'cancelled'].includes(task.status) && (
               <AutoControl task={task as FullTask} />
             )}
-          {asText(task.workspaceRoot) && !['running', 'queued', 'manual'].includes(task.status) && (
+          {canTalkToAgent(task) && (
             <button
-              title="Open an agent or a shell in this task’s worktree, briefed on the task"
+              title={
+                task.directTerminal
+                  ? 'Return to your direct session'
+                  : 'Choose a coding CLI for this task without starting a workflow stage'
+              }
               onClick={() => {
                 requestAgentTerminal(task.id);
                 onTab('terminals');
               }}
             >
               <Icon name="terminal" size={15} />
-              Agent terminal
+              {task.directTerminal ? 'Return to terminal' : 'Talk to agent'}
             </button>
           )}
           <SideChat taskId={task.id} />
@@ -692,7 +695,9 @@ export function TaskPage({
                       )}
                       {plainSummary(summary) ||
                         (task.status === 'draft'
-                          ? 'Relay will investigate, propose an approach and ask before implementing.'
+                          ? canTalkToAgent(task)
+                            ? 'Talk to agent opens your coding CLI directly. Start investigation sends the task through Relay’s workflow.'
+                            : 'Relay will investigate, propose an approach and ask before implementing.'
                           : 'No update yet.')}
                     </p>
                   )}

@@ -57,11 +57,13 @@ test('unfinished tasks keep independent slots, including a partially edited over
   const key = saveRecovery(storage, sample);
   const other = saveRecovery(storage, {
     ...sample,
+    projectId: 'launch',
     title: 'Other repo',
     projects: draftProjects({ repositories }, ['one']),
   });
   assert.notEqual(key, other);
   assert.equal(recoveries(storage).length, 2);
+  assert.equal(recoveries(storage).find((item) => item.key === other)?.draft.projectId, 'launch');
   assert.deepEqual(recoveries(storage).find((item) => item.key === key)?.draft, sample);
   assert.equal(storage.getItem(key)?.includes('not part of a draft'), false);
   saveRecovery(storage, { ...sample, ticket: 'ISSUE-2' }, key);

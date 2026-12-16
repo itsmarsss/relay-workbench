@@ -1,16 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Project } from './projects';
 import { Modal } from './Modal';
 import { Icon } from './UI';
 import { projectLoad, taskDestinations, type Destination, type Visit } from './switcher';
 import type { Task } from './types';
 
 export function QuickSwitch({
+  projects: planning,
   tasks,
   visits,
   pages,
   onClose,
   onNavigate,
 }: {
+  projects: Project[];
   tasks: Task[];
   visits: Visit[];
   pages: Destination[];
@@ -28,19 +31,30 @@ export function QuickSwitch({
         .split(/\s+/)
         .every((word) => (v.label + ' ' + v.detail).toLowerCase().includes(word));
     const links = pages.filter(matches);
-    const projects = projectLoad(tasks)
+    const projects = planning
+      .filter((p) => !p.archived)
       .map((p) => ({
         label: p.name,
-        detail: 'Project · ' + p.total + ' tasks',
+        detail: ['Project', p.owner, ...p.teams, ...p.people, ...p.tasks.map((t) => t.assignee)]
+          .filter(Boolean)
+          .join(' · '),
+        icon: 'graph',
+        hash: '#projects?id=' + p.id,
+      }))
+      .filter(matches);
+    const repos = projectLoad(tasks)
+      .map((p) => ({
+        label: p.name,
+        detail: 'Repository · ' + p.total + ' tasks',
         icon: 'repository',
         hash: '#tasks?repo=' + encodeURIComponent(p.id),
       }))
       .filter(matches);
     const hits = taskDestinations(tasks, visits, query);
     return query.trim()
-      ? [...links, ...projects, ...hits]
-      : [...hits.slice(0, 6), ...links, ...projects];
-  }, [tasks, visits, pages, query]);
+      ? [...links, ...projects, ...hits, ...repos]
+      : [...hits.slice(0, 6), ...links, ...projects, ...repos];
+  }, [tasks, visits, pages, query, planning]);
   const selected = Math.min(cursor, results.length - 1);
   useEffect(() => {
     list.current?.children[selected]?.scrollIntoView({ block: 'nearest' });

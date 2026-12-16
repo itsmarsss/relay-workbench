@@ -90,6 +90,7 @@ export function boardFilters(
   const q = new URLSearchParams(hash.split('?')[1]);
   return {
     query: q.get('q') || '',
+    project: q.get('project') || '',
     repositories: [...new Set(q.getAll('repo').filter(Boolean))],
     cross: q.get('cross') === '1',
     agent: q.get('agent') || '',
@@ -110,6 +111,7 @@ export type BoardFilters = ReturnType<typeof boardFilters>;
 // A saved view restores the same URL a person can bookmark. No cached task data.
 export function boardURL(filters: BoardFilters) {
   const p = new URLSearchParams();
+  if (filters.project) p.set('project', filters.project);
   if (filters.query) p.set('q', filters.query);
   for (const id of filters.repositories) p.append('repo', id);
   if (filters.cross) p.set('cross', '1');
@@ -204,6 +206,7 @@ export function filteredTasks(
   return tasks
     .filter((task) => {
       if (
+        (filters.project && !task.workProjects?.some((p) => p.id === filters.project)) ||
         !inTaskScope(task, filters.scope) ||
         (filters.stage && taskLane(task) !== filters.stage) ||
         (filters.agent && task.currentRun?.harness !== filters.agent)
@@ -216,6 +219,7 @@ export function filteredTasks(
       if (!terms.length) return true;
       const text = [
         task.title,
+        ...(task.workProjects || []).flatMap((p) => [p.name, p.owner, p.assignee, ...p.teams]),
         ...projects.map((repo) => repo.name),
         task.id,
         task.ticket,

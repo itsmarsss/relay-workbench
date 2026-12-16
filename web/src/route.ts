@@ -1,6 +1,8 @@
 import { taskViews, type TaskView } from './types.ts';
 export type Route =
   | { kind: 'overview' }
+  | { kind: 'projects' }
+  | { kind: 'direct' }
   | { kind: 'agents' }
   | { kind: 'deck' }
   | { kind: 'tasks' }
@@ -27,6 +29,8 @@ export function parseRoute(hash: string): Route {
   }
   if (
     path === 'tasks' ||
+    path === 'direct' ||
+    path === 'projects' ||
     path === 'overview' ||
     path === 'agents' ||
     path === 'repositories' ||

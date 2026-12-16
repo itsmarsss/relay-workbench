@@ -10,6 +10,7 @@ export function matchTasks(tasks: Task[], query: string): Task[] {
     matchesQuery(
       [
         task.title,
+        ...(task.workProjects || []).flatMap((p) => [p.name, p.owner, p.assignee, ...p.teams]),
         repositoryNames(task),
         task.ticket,
         ticketRef(task.ticket),

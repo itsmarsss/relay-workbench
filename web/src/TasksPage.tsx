@@ -1,3 +1,5 @@
+import type { Project } from './projects';
+import { projectOptions } from './project-links';
 import { TaskViews } from './TaskViews';
 import { QuickApprove } from './AttentionList';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -165,13 +167,25 @@ function readSelection(): string[] {
   }
 }
 
+function ProjectLine({ task, focus }: { task: Task; focus: string }) {
+  const linked = (task.workProjects || []).filter((p) => !focus || p.id === focus);
+  if (!linked.length) return null;
+  const title = linked.map((p) => [p.name, p.assignee].filter(Boolean).join(' · ')).join(' / ');
+  return (
+    <span className="task-project-line" title={title}>
+      {title}
+    </span>
+  );
+}
 export function TasksPage({
+  projects = [],
   tasks: loaded,
   onOpen,
   onOpenDeck,
   onCreate,
   loading = false,
 }: {
+  projects?: Project[];
   tasks: Task[];
   onOpen: (id: string) => void;
   onOpenDeck?: (ids: string[]) => boolean;
@@ -274,7 +288,15 @@ export function TasksPage({
   );
   const visible = narrowed.filter((task) => inTaskScope(task, filters.scope));
   const reset = () =>
-    filter({ query: '', repositories: [], agent: '', cross: false, stage: '', scope: 'all' });
+    filter({
+      query: '',
+      project: '',
+      repositories: [],
+      agent: '',
+      cross: false,
+      stage: '',
+      scope: 'all',
+    });
   // A selection belongs to this browser tab until it is opened or cleared.
   useEffect(() => {
     try {
@@ -505,6 +527,7 @@ export function TasksPage({
             <strong className="board-task-title" title={task.title}>
               {task.title}
             </strong>
+            <ProjectLine task={task} focus={filters.project} />
             <span className="board-task-repository">
               <Icon name="repository" size={13} />
               <span>{repositoryNames(task)}</span>
@@ -518,11 +541,13 @@ export function TasksPage({
             <span className="board-task-next">
               <span>
                 {task.statusOverride && 'Moved · '}
-                {task.status === 'queued'
-                  ? nextStep(task)
-                  : stageNote(task)
-                    ? `${waitingKind(task)} · ${stageNote(task)}`
-                    : nextStep(task)}
+                {task.directTerminal
+                  ? 'Direct terminal'
+                  : task.status === 'queued'
+                    ? nextStep(task)
+                    : stageNote(task)
+                      ? `${waitingKind(task)} · ${stageNote(task)}`
+                      : nextStep(task)}
               </span>
               {task.currentRun?.harness && (
                 <ProviderIcon provider={task.currentRun.harness} size={17} />
@@ -534,9 +559,11 @@ export function TasksPage({
           <>
             <span className="task-card-copy">
               <strong title={task.title}>{task.title}</strong>
+              <ProjectLine task={task} focus={filters.project} />
               <small>
                 <Icon name="repository" size={13} />
                 {repositoryNames(task)}
+                {task.directTerminal && ' · Direct terminal'}
                 {ticketText(task) && <> · {ticketText(task)}</>}
                 {stageNote(task) && ` · ${stageNote(task)}`}
               </small>
@@ -656,6 +683,19 @@ export function TasksPage({
           ))}
         </div>
       </div>
+      {(projects.some((p) => !p.archived) || filters.project) && (
+        <div className="project-queue-filter">
+          <Select
+            label="Filter project"
+            options={projectOptions(projects, filters.project, 'All projects')}
+            value={filters.project}
+            onChange={(project) => filter({ project })}
+          />
+          {filters.project && (
+            <a href={'#projects?id=' + encodeURIComponent(filters.project)}>View project</a>
+          )}
+        </div>
+      )}
       <nav className="task-scopes" aria-label="Task status filters">
         {taskScopes.map(([scope, label]) => (
           <button
@@ -790,6 +830,7 @@ export function TasksPage({
         )}
         <div className="inline">
           {!!(
+            filters.project ||
             filters.query ||
             filters.repositories.length ||
             filters.agent ||

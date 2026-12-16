@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo } from 'react';
+import type { Project } from './projects';
 import { GettingStarted } from './GettingStarted';
 import { Icon, ProviderIcon, providerName } from './UI';
 import { projectLoad } from './switcher';
@@ -11,12 +12,14 @@ import { statusLabel, type Task } from './types';
 const newest = (a: Task, b: Task) => (b.updatedAt || '').localeCompare(a.updatedAt || '');
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 export function OverviewPage({
+  projects: planning = [],
   tasks,
   loading,
   onNavigate,
   onCreate,
   decisions,
 }: {
+  projects?: Project[];
   tasks: Task[];
   loading: boolean;
   // Decisions in the approval inbox, the same count as its nav badge.
@@ -24,22 +27,36 @@ export function OverviewPage({
   onNavigate: (hash: string) => void;
   onCreate: () => void;
 }) {
-  const project = new URLSearchParams(
+  const params = new URLSearchParams(
     typeof location === 'undefined' ? '' : location.hash.split('?')[1],
-  ).get('repo');
+  );
+  const focus = params.get('project') || '';
+  const project = params.get('repo');
+  const activeProjects = planning.filter((p) => !p.archived);
+  const selectedProject = activeProjects.find((p) => p.id === focus);
+  const inProject = useMemo(
+    () => (focus ? tasks.filter((t) => t.workProjects?.some((p) => p.id === focus)) : tasks),
+    [tasks, focus],
+  );
   function setProject(id: string) {
     if (id === (project || '')) return;
     setShowAll(false);
-    onNavigate(id ? '#overview?repo=' + encodeURIComponent(id) : '#overview');
+    const q = new URLSearchParams();
+    if (focus) q.set('project', focus);
+    if (id) q.set('repo', id);
+    onNavigate('#overview' + (q.size ? '?' + q.toString() : ''));
   }
   const [showAll, setShowAll] = useState(false);
-  const projects = useMemo(() => projectLoad(tasks), [tasks]);
+  const projects = useMemo(() => projectLoad(inProject), [inProject]);
   const selected = projects.find((item) => item.id === project);
   const scoped = selected
-    ? tasks.filter((t) => taskProjects(t).some((p) => p.id === selected.id))
-    : tasks;
+    ? inProject.filter((t) => taskProjects(t).some((p) => p.id === selected.id))
+    : inProject;
   const target = (scope: string) =>
-    '#tasks?scope=' + scope + (selected ? '&repo=' + encodeURIComponent(selected.id) : '');
+    '#tasks?scope=' +
+    scope +
+    (focus ? '&project=' + encodeURIComponent(focus) : '') +
+    (selected ? '&repo=' + encodeURIComponent(selected.id) : '');
   const waiting = scoped.filter((task) => inTaskScope(task, 'attention')).sort(newest);
   const active = scoped.filter((t) => inTaskScope(t, 'active')).sort(newest);
   const queued = active.filter(isQueued).length;
@@ -113,7 +130,7 @@ export function OverviewPage({
           {!!tasks.length && (
             <p>
               {plural(scoped.length, 'task', 'tasks')} ·{' '}
-              {selected ? selected.name : plural(projects.length, 'project', 'projects')}
+              {selected ? selected.name : plural(projects.length, 'repository', 'repositories')}
               {!!agents.size && ' · ' + [...agents].map((id) => providerName(id!)).join(', ')}
             </p>
           )}
@@ -126,10 +143,46 @@ export function OverviewPage({
         )}
       </div>
       <GettingStarted tasks={tasks} onNavigate={onNavigate} onCreate={onCreate} />
-      {projects.length > 1 && (
+      {(activeProjects.length > 0 || focus) && (
         <div className="project-strip" role="group" aria-label="Focus on a project">
-          <button aria-pressed={!selected} onClick={() => setProject('')}>
+          <button aria-pressed={!focus} onClick={() => onNavigate('#overview')}>
             All projects
+          </button>
+          {activeProjects.map((p) => (
+            <button
+              key={p.id}
+              aria-pressed={p.id === focus}
+              onClick={() => {
+                setShowAll(false);
+                onNavigate('#overview?project=' + p.id);
+              }}
+            >
+              <Icon name="graph" size={15} />
+              <span>{p.name}</span>
+              <small>{p.tasks.length}</small>
+            </button>
+          ))}
+        </div>
+      )}
+      {focus && (
+        <div className="project-queue-filter">
+          {selectedProject ? (
+            <>
+              <a href={'#projects?id=' + focus}>View project</a>
+              <span>
+                {[selectedProject.owner, ...selectedProject.teams].filter(Boolean).join(' · ')}
+              </span>
+              <a href={'#direct?project=' + focus}>Talk to agent</a>
+            </>
+          ) : (
+            <span>Project unavailable</span>
+          )}
+        </div>
+      )}
+      {projects.length > 1 && (
+        <div className="project-strip" role="group" aria-label="Focus on a repository">
+          <button aria-pressed={!selected} onClick={() => setProject('')}>
+            All repositories
           </button>
           {projects.map((item) => (
             <button
@@ -271,7 +324,7 @@ export function OverviewPage({
             {projects.length > 0 && (
               <section className="overview-section project-load" aria-labelledby="projects-heading">
                 <div className="section-heading">
-                  <h2 id="projects-heading">Project activity</h2>
+                  <h2 id="projects-heading">Repository activity</h2>
                   <button className="text-button" onClick={() => onNavigate('#repositories')}>
                     Repositories <Icon name="arrow" size={16} />
                   </button>
@@ -281,7 +334,13 @@ export function OverviewPage({
                     <button
                       key={p.id}
                       className="quiet-row"
-                      onClick={() => onNavigate('#tasks?repo=' + encodeURIComponent(p.id))}
+                      onClick={() =>
+                        onNavigate(
+                          '#tasks?repo=' +
+                            encodeURIComponent(p.id) +
+                            (focus ? '&project=' + encodeURIComponent(focus) : ''),
+                        )
+                      }
                     >
                       <span className="project-monogram" aria-hidden="true">
                         {Array.from(p.name)[0]?.toUpperCase()}

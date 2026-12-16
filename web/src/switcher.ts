@@ -69,6 +69,7 @@ export function taskDestinations(tasks: Task[], recent: Visit[], query: string):
       const lookup = [
         title,
         task.id,
+        ...(task.workProjects || []).flatMap((p) => [p.name, p.owner, p.assignee, ...p.teams]),
         task.ticket,
         ticketRef(task.ticket),
         detail,

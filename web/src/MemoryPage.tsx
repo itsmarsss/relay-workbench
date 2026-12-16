@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { Project } from './projects';
 import { Markdown } from './Markdown';
 import { Modal } from './Modal';
 import { Notice, useMutation, useResource, useSession } from './Session';
@@ -36,9 +37,15 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
   const { bootstrap } = useSession();
   const selected = tasks.find((t) => t.id === taskId);
   const library = useResource<Memory[]>('/api/memories');
-  const preview = useResource<{ entries: Memory[]; omitted: number }>(
-    selected ? '/api/tasks/' + encodeURIComponent(selected.id) + '/memories?details=1' : null,
-  );
+  const preview = useResource<{
+    entries: Memory[];
+    omitted: number;
+    projects?: (Omit<Project, 'tasks' | 'archived'> & {
+      assignee: string;
+      truncated?: boolean;
+      omittedProjects?: number;
+    })[];
+  }>(selected ? '/api/tasks/' + encodeURIComponent(selected.id) + '/memories?details=1' : null);
   const mutation = useMutation();
   const [edit, setEdit] = useState<Edit | null>(add ? {} : null);
   const [remove, setRemove] = useState<Memory | null>(null);
@@ -59,7 +66,7 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
   const titles = new Map(tasks.map((t) => [t.id, t.title]));
   const projects = new Map(repos.map((r) => [r.value, r.label]));
   function target(row: Memory) {
-    if (row.scope === 'global') return 'All projects';
+    if (row.scope === 'global') return 'All work';
     const label = (row.scope === 'project' ? projects : titles).get(row.targetId);
     return label || 'Unavailable · ' + row.targetId.slice(0, 8);
   }
@@ -137,8 +144,8 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
         <div>
           <h1>Memory</h1>
           <p>
-            Agents use approved context in order of priority. Task comes first, then project, then
-            global.
+            Approved memories apply to a task, a repository or all work. Manage shared goals and
+            notes in <a href="#projects">Projects</a>.
           </p>
         </div>
         <button className="primary" disabled={missing || !bootstrap} onClick={() => start({})}>
@@ -177,6 +184,22 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
         <p role="status">Waiting for a matching task. If it was removed, return to the library.</p>
       ) : (
         <>
+          {selected &&
+            preview.data?.projects?.map((p) => (
+              <details key={p.id} className="surface project-note">
+                <summary>Project · {p.name}</summary>
+                {!!p.goal && <p>{p.goal}</p>}
+                {!!p.assignee && <p>Assigned to {p.assignee}</p>}
+                {!!p.owner && <p>Owner · {p.owner}</p>}
+                {!!p.teams.length && <p>Teams · {p.teams.join(', ')}</p>}
+                {!!p.people.length && <p>People · {p.people.join(', ')}</p>}
+                {!!p.notes && <p>{p.notes}</p>}
+                {(p.truncated || !!p.omittedProjects) && (
+                  <p>Only part of the project context fits in this handoff.</p>
+                )}
+                <a href={'#projects?id=' + p.id}>View project</a>
+              </details>
+            ))}
           {selected && !!preview.data?.omitted && (
             <p role="status">
               {preview.data.omitted} lower-priority memories exceed the 128 KiB prompt budget.
@@ -197,12 +220,12 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
               options={[
                 { value: '', label: 'All scopes' },
                 { value: 'global', label: 'Global' },
-                { value: 'project', label: 'All projects' },
+                { value: 'project', label: 'All repositories' },
                 { value: 'task', label: 'All tasks' },
                 ...repos.map((repo) => ({
                   value: 'project/' + repo.value,
                   label: repo.label,
-                  detail: 'Project',
+                  detail: 'Repository',
                 })),
                 ...taskOptions
                   .filter((task) => memoryTasks.has(task.value))
@@ -249,7 +272,7 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
                   <p>
                     {selected
                       ? 'Add task context here or review suggestions in the library.'
-                      : 'Save a project convention, a task decision or a preference for all your work.'}
+                      : 'Save a repository convention, a task decision or a preference for all your work.'}
                   </p>
                 </>
               )}

@@ -1,3 +1,4 @@
+import { withProjects } from './project-links';
 import { matchTasks, taskOption } from './TaskPicker';
 import { assignChatDraft, chatDraft, forgetChatDraft } from './chat-drafts';
 import { MemoryEditor } from './MemoryEditor';
@@ -82,7 +83,7 @@ export function ChatPanel({
   compact?: boolean;
   persistSelection?: boolean;
 }) {
-  const { bootstrap, draftFromChat, refresh } = useSession(),
+  const { bootstrap, projects = [], draftFromChat, refresh } = useSession(),
     list = useResource<Chat[]>(
       '/api/chats' + (taskId ? '?taskId=' + encodeURIComponent(taskId) : ''),
     ),
@@ -185,7 +186,10 @@ export function ChatPanel({
       mentionQuery === undefined
         ? []
         : matchTasks(
-            (tasks.data || []).filter((t) => !taskId || t.id === taskId),
+            withProjects(
+              (tasks.data || []).filter((t) => !taskId || t.id === taskId),
+              projects,
+            ),
             mentionQuery,
           ).slice(0, 7);
   useAnchoredPopover(suggestions.length > 0, textarea, mentionLayer, () => setMentionOpen(false), {

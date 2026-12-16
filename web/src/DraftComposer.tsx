@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Project } from './projects';
+import { projectFields, projectOptions } from './project-links';
+import { Select } from './UI';
 import type { ChatDraft } from './Session';
 import { Modal } from './Modal';
 import { MarkdownEditor } from './MarkdownEditor';
@@ -37,6 +40,9 @@ const presets = [
   { id: '', label: 'Custom' },
 ];
 export function DraftComposer({
+  workProjects = [],
+  initialProject = '',
+  onTalk,
   seed,
   config,
   workflowPreview,
@@ -47,6 +53,9 @@ export function DraftComposer({
   onClose,
   onCreated,
 }: {
+  workProjects?: Project[];
+  initialProject?: string;
+  onTalk?: (task: Task) => void;
   seed?: ChatDraft | null;
   config: RelayConfig;
   workflowPreview: boolean;
@@ -61,6 +70,7 @@ export function DraftComposer({
   const [title, setTitle] = useState(seed?.title || ''),
     [description, setDescription] = useState(seed?.description || ''),
     [ticket, setTicket] = useState(''),
+    [projectId, setProjectId] = useState(initialProject),
     [demo, setDemo] = useState(false),
     [projects, setProjects] = useState(() =>
       draftProjects(config, seed ? seed.repositories : initialRepositories(config)),
@@ -91,6 +101,7 @@ export function DraftComposer({
   const draft = useMemo(
     () => ({
       title,
+      projectId,
       description,
       ticket,
       demo,
@@ -101,7 +112,19 @@ export function DraftComposer({
       agents,
       imported: importMarker(description, priorImport),
     }),
-    [title, description, ticket, demo, projects, primary, preset, advanced, agents, priorImport],
+    [
+      title,
+      projectId,
+      description,
+      ticket,
+      demo,
+      projects,
+      primary,
+      preset,
+      advanced,
+      agents,
+      priorImport,
+    ],
   );
   const initial = useRef(draft);
   const unchanged =
@@ -160,6 +183,7 @@ export function DraftComposer({
     const row = item.draft;
     setPriorImport(scopeChanged(row.projects, config) ? null : restoredImport(row));
     setTitle(row.title);
+    setProjectId(row.projectId || '');
     setDescription(row.description);
     setTicket(row.ticket);
     setDemo(row.demo);
@@ -256,6 +280,8 @@ export function DraftComposer({
       onClose={close}
       onSubmit={async (event) => {
         event.preventDefault();
+        const talk =
+          (event.nativeEvent as SubmitEvent).submitter?.getAttribute('data-direct') === 'true';
         const start =
           (event.nativeEvent as SubmitEvent).submitter?.getAttribute('data-start') === 'true';
         if (busy || importing || uploads.busy) return;
@@ -279,7 +305,7 @@ export function DraftComposer({
           setBusy(true);
           // A late edit must never be cleared with the submitted version.
           if (fields) fields.inert = true;
-          const task = await onCreate(request);
+          const task = await onCreate({ ...request, ...projectFields(workProjects, projectId) });
           created.current = true;
           try {
             if (slot.current) sessionStorage.removeItem(slot.current);
@@ -287,6 +313,10 @@ export function DraftComposer({
           try {
             if (!demo) localStorage.setItem(lastRepositoriesKey, JSON.stringify(selected));
           } catch {}
+          if (talk && onTalk && !demo) {
+            onTalk(task);
+            return;
+          }
           if (start && onStart) await onStart(task).catch(() => {});
           onCreated(task);
         } catch (failure) {
@@ -301,7 +331,7 @@ export function DraftComposer({
           <span className="form-note">
             {keep && !unchanged && !storageError && 'Saved in this tab. '}
             {workflowPreview
-              ? 'You approve the approach before any code is written.'
+              ? 'Staged work waits for approval. Direct chat uses your CLI’s permissions.'
               : 'Creates a draft. Agent execution is still being ported.'}
           </span>
           <button type="button" onClick={close} disabled={busy}>
@@ -316,6 +346,16 @@ export function DraftComposer({
               disabled={busy || importing || uploads.busy || (changedScope && !demo)}
             >
               {busy ? 'Starting…' : 'Create and start'}
+            </button>
+          )}
+          {onTalk && workflowPreview && !demo && selected.length > 0 && (
+            <button
+              type="submit"
+              data-direct="true"
+              disabled={busy || importing || uploads.busy || changedScope}
+              title="Create a draft and choose a CLI without starting the workflow"
+            >
+              Create and chat
             </button>
           )}
           <button
@@ -416,6 +456,17 @@ export function DraftComposer({
           autoFocus
         />
       </label>
+      {(workProjects.some((p) => !p.archived) || projectId) && (
+        <div className="field">
+          Project
+          <Select
+            label="Task project"
+            value={projectId}
+            options={projectOptions(workProjects, projectId)}
+            onChange={setProjectId}
+          />
+        </div>
+      )}
       <label className="check-row draft-recovery-option">
         <input type="checkbox" checked={keep} onChange={(event) => setKeep(event.target.checked)} />
         Keep a recovery copy in this tab

@@ -1,6 +1,8 @@
 import { terminalChunk } from './terminal-input';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useResource, useSession, request, Notice } from './Session';
+import { MemoryEditor } from './MemoryEditor';
+import { scopeNames, type Memory } from './memory';
 import { Modal } from './Modal';
 import { Select, ProviderIcon, providerName } from './UI';
 import { Icon } from './Icons';
@@ -10,6 +12,8 @@ import type { FullTask } from './TaskExtras';
 
 export type LiveTerminal = {
   available: boolean;
+  starting?: boolean;
+  openingId?: string;
   message?: string;
   // Why the last interactive terminal failed to start, when it did.
   stopped?: string;
@@ -401,7 +405,7 @@ export function requestAgentTerminal(taskId: string) {
   } catch {}
   window.dispatchEvent(new CustomEvent(openAgentEvent, { detail: taskId }));
 }
-// The agent (or "shell") last opened in a terminal; null before the first time.
+// Remember the preferred CLI independently of shells opened in other windows.
 function lastAgent(): string | null {
   try {
     return localStorage.getItem(lastAgentKey);
@@ -409,6 +413,17 @@ function lastAgent(): string | null {
     return null;
   }
 }
+export function canTalkToAgent(task: FullTask) {
+  return (
+    !!task.repository?.id &&
+    !task.demo &&
+    asObject(task.migration)?.readOnly !== true &&
+    asObject(task.workspaceCleanup)?.status !== 'removed' &&
+    (task.status === 'draft' || (!!asText(task.workspaceRoot) && task.setupCompleted === true)) &&
+    !['running', 'queued', 'manual'].includes(task.status)
+  );
+}
+
 export function TerminalPanel({ taskId }: { taskId: string }) {
   const { bootstrap } = useSession(),
     catalog = useResource<Record<string, unknown>>('/api/models'),
@@ -431,10 +446,18 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
     // A running agent is shown in words by default; its raw event stream is one click away.
     [raw, setRaw] = useState(false),
     [provider, setProvider] = useState(''),
+    [includeBrief, setIncludeBrief] = useState(true),
+    [selectedMemory, setSelectedMemory] = useState<Record<string, number>>({}),
+    [writingMemory, setWritingMemory] = useState(false),
+    [memorySaved, setMemorySaved] = useState(false),
+    [draftRevision, setDraftRevision] = useState(''),
+    [retrySetup, setRetrySetup] = useState(false),
     [model, setModel] = useState(''),
     [effort, setEffort] = useState(''),
     [repositoryId, setRepository] = useState('');
   const task = current.data,
+    draft = task?.status === 'draft',
+    starting = !!live.data?.starting,
     terminal = live.data?.available ? live.data.terminal : undefined,
     windows = terminal ? live.data?.windows : undefined,
     rows =
@@ -443,44 +466,87 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
         : task
           ? [task]
           : [];
+  const shareBrief = !!provider && includeBrief;
+  const memories = useResource<Memory[]>(
+    opening && shareBrief ? '/api/tasks/' + taskId + '/memories' : null,
+  );
+  const choices = Array.isArray(memories.data) ? memories.data : [];
+  const count = Object.keys(selectedMemory).length;
+  const staleSelection =
+    count > 0 &&
+    (memories.error ||
+      choices.filter((row) => selectedMemory[row.id] === row.revision).length !== count);
+  const briefOptions = {
+    skipBrief: !includeBrief,
+    ...(shareBrief && count ? { memoryRevisions: selectedMemory } : {}),
+  };
+  const selectedRepo =
+    repositoryId || task?.repository?.id || asText(asObject(rows[0]?.repository)?.id);
+  const interrupted =
+    draft && !starting && !terminal ? rows.filter((row) => row?.setupRunning === true) : [];
+  const attached = rows.filter((row) => asObject(row?.repository)?.strategy === 'attach');
   // Under manual control with no terminal left (it closed, failed, or Relay restarted), another
   // one can be opened without handing control back first.
   const lost = task?.status === 'manual' && live.data?.available === false;
   // Not while the person's own agent terminal is open: Relay refuses that (close it first).
   const canTakeover =
     task &&
+    !task.demo &&
+    asObject(task.migration)?.readOnly !== true &&
+    asObject(task.workspaceCleanup)?.status !== 'removed' &&
     asText(task.workspaceRoot) &&
+    !starting &&
     !live.data?.agent &&
     (lost || !['draft', 'manual'].includes(task.status));
   // Your own agent opens beside a task that is not running; its state is left alone.
-  const canOpenAgent =
-    !!task &&
-    !!asText(task.workspaceRoot) &&
-    !['running', 'queued', 'manual'].includes(task.status) &&
-    !terminal;
+  const canOpenAgent = !!task && canTalkToAgent(task) && !starting && !terminal;
   // Extra terminals open beside the first once a person has control.
   const canAdd = Boolean(terminal?.interactive && windows);
-  async function act(operation: string, chosen = provider) {
-    const latest = await request<FullTask>(`/api/tasks/${taskId}`);
+  const draftChanged = !!draftRevision && (draftRevision !== task?.taskRevision || !draft);
+  const canSubmit =
+    !mutation.busy &&
+    !draftChanged &&
+    !staleSelection &&
+    (!interrupted.length || retrySetup) &&
+    (opening === 'window' ? canAdd : mode === 'agent' ? canOpenAgent : canTakeover) &&
+    (!provider || agents.includes(provider));
+  async function act(operation: string) {
+    const latest =
+      draft && task?.taskRevision ? task : await request<FullTask>(`/api/tasks/${taskId}`);
     if (operation === 'agent-terminal' || operation === 'takeover')
       try {
-        localStorage.setItem(lastAgentKey, chosen || 'shell');
+        if (provider) localStorage.setItem(lastAgentKey, provider);
       } catch {}
     await mutation.run(`/api/tasks/${taskId}/${operation}`, {
       taskRevision: latest.taskRevision,
       ...(operation === 'takeover' || operation === 'agent-terminal'
         ? {
-            provider: chosen,
-            model: chosen === provider ? model : '',
-            effort: chosen === provider ? effort : '',
-            repositoryId: repositoryId || asObject(latest.repository)?.id,
+            provider,
+            model,
+            effort,
+            ...briefOptions,
+            ...(interrupted.length && retrySetup ? { retryInterruptedSetup: true } : {}),
+            repositoryId: selectedRepo,
           }
         : { session: terminal?.session }),
     });
     setOpening('');
     void live.refresh();
   }
-  // "Agent terminal" in the task header lands here: every click, not only the first, is a
+  function showDialog(chosen = '') {
+    mutation.clearError();
+    setProvider(chosen);
+    setModel('');
+    setEffort('');
+    setIncludeBrief(true);
+    setSelectedMemory({});
+    setRetrySetup(false);
+    setDraftRevision(draft ? task?.taskRevision || '' : '');
+    setRepository('');
+    setMode(canOpenAgent ? 'agent' : 'control');
+    setOpening(canAdd ? 'window' : 'control');
+  }
+  // "Talk to agent" in the task header lands here: every click, not only the first, is a
   // request. With a terminal already open it simply shows that terminal; otherwise it asks how
   // to open one.
   const [requests, setRequests] = useState(0);
@@ -500,31 +566,13 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
     try {
       sessionStorage.removeItem(openAgentKey);
     } catch {}
-    mutation.clearError();
-    if (terminal) {
+    if (terminal || starting) {
       setOpening('');
       return;
     }
-    if (!canOpenAgent) {
-      // Nothing to open beside: under manual control with the terminal gone, open it again.
-      if (canTakeover) {
-        setMode('control');
-        setOpening('control');
-      }
-      return;
-    }
+    if (!canOpenAgent && !lost) return;
     const remembered = lastAgent();
-    setProvider(
-      remembered === 'shell'
-        ? ''
-        : remembered && agents.includes(remembered)
-          ? remembered
-          : agents[0] || '',
-    );
-    setModel('');
-    setEffort('');
-    setMode('agent');
-    setOpening('control');
+    showDialog(remembered && agents.includes(remembered) ? remembered : agents[0] || '');
   }, [taskId, !!task, live.loading, canOpenAgent, requests]);
   async function windowAction(body: Record<string, unknown>) {
     await mutation.run(`/api/tasks/${taskId}/terminal-window`, {
@@ -538,10 +586,7 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
     <button
       type="button"
       className="terminal-tab-add"
-      onClick={() => {
-        setMode(canOpenAgent ? 'agent' : 'control');
-        setOpening(canAdd ? 'window' : 'control');
-      }}
+      onClick={() => showDialog()}
       disabled={mutation.busy || !(canAdd || canTakeover || canOpenAgent)}
     >
       <Icon name="plus" size={14} />
@@ -560,10 +605,23 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
                 ? 'Your terminal · Relay runs no stage on this task while it is open'
                 : terminal
                   ? 'Watching the agent · open a terminal to take control'
-                  : 'Open a shell or an agent in this task’s worktree'}
+                  : draft
+                    ? 'Talk directly to your coding CLI or open a shell'
+                    : 'Open a shell or an agent in this task’s workspace'}
           </small>
         </div>
         <div className="inline">
+          {terminal?.interactive && task && (
+            <button
+              type="button"
+              onClick={() => {
+                setMemorySaved(false);
+                setWritingMemory(true);
+              }}
+            >
+              <Icon name="memory" size={14} /> Add memory
+            </button>
+          )}
           {task?.status === 'manual' && (
             <button
               onClick={() => void act('return-control').catch(() => {})}
@@ -584,6 +642,28 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
           )}
         </div>
       </div>
+      {writingMemory && task && (
+        <MemoryEditor
+          edit={{}}
+          tasks={[task]}
+          taskId={taskId}
+          selected={task}
+          taskOptions={[{ value: task.id, label: task.title }]}
+          repos={(bootstrap?.config.repositories || []).map((r) => ({
+            value: r.id,
+            label: r.name,
+          }))}
+          current={null}
+          onClose={() => setWritingMemory(false)}
+          onSave={() => {
+            setWritingMemory(false);
+            setMemorySaved(true);
+          }}
+        />
+      )}
+      {memorySaved && (
+        <small role="status">Memory saved. You can include it in a new agent brief.</small>
+      )}
       {(live.error || current.error || (!opening && mutation.error)) && (
         <Notice>{live.error || current.error || mutation.error}</Notice>
       )}
@@ -617,7 +697,11 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
                       type="button"
                       className="terminal-tab-close"
                       aria-label={`Close ${windowName(item.name)} terminal`}
-                      title={at > 0 ? 'Close this terminal' : 'Close the terminal and keep control'}
+                      title={
+                        at > 0 || live.data?.agent
+                          ? 'Close this terminal'
+                          : 'Close the terminal and keep control'
+                      }
                       disabled={mutation.busy}
                       onClick={() =>
                         void windowAction(
@@ -674,23 +758,45 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
         </div>
       ) : (
         <div className="terminal-empty">
-          <strong>
-            {lost && live.data?.stopped
-              ? 'The terminal could not start'
-              : live.loading && !live.data
-                ? 'Looking for terminals…'
-                : 'No terminals open'}
+          <strong role="status">
+            {live.data?.stopped
+              ? 'The terminal stopped'
+              : starting
+                ? 'Opening your terminal…'
+                : live.loading && !live.data
+                  ? 'Looking for terminals…'
+                  : 'No terminals open'}
           </strong>
           <p>
-            {lost && live.data?.stopped
+            {live.data?.stopped
               ? live.data.stopped
                   .replace(/^./, (first) => first.toUpperCase())
                   .replace(/[.\s]*$/, '.')
-              : asText(task?.workspaceRoot)
-                ? 'An agent’s terminal appears here while it runs. Open your own to work in this worktree with a shell or an agent.'
-                : 'A workspace is created when the task starts.'}
+              : starting
+                ? 'Follow setup in Activity. If you interrupt a setup command, inspect the workspace before continuing.'
+                : interrupted.length
+                  ? 'Setup was interrupted. Inspect the retained workspace before choosing a CLI to retry.'
+                  : canOpenAgent
+                    ? 'Pick a coding CLI to work directly in this task’s workspace. Relay waits for you to close the terminal before running a stage.'
+                    : lost
+                      ? 'Reopen this workspace or return control to Relay.'
+                      : 'A live terminal appears here while a workflow agent runs.'}
           </p>
-          {asText(task?.workspaceRoot) && (
+          {starting && live.data?.openingId && (
+            <button
+              type="button"
+              disabled={mutation.busy}
+              onClick={() =>
+                void windowAction({
+                  action: 'cancel-opening',
+                  session: live.data?.openingId,
+                }).catch(() => {})
+              }
+            >
+              Stop opening
+            </button>
+          )}
+          {(canOpenAgent || canTakeover) && (
             <div className="inline">
               {canOpenAgent &&
                 agents.map((name, index) => (
@@ -698,10 +804,10 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
                     key={name}
                     className={index === 0 ? 'primary' : undefined}
                     disabled={mutation.busy}
-                    onClick={() => void act('agent-terminal', name).catch(() => {})}
+                    onClick={() => showDialog(name)}
                   >
                     <ProviderIcon provider={name} size={16} />
-                    Open {providerName(name)}
+                    {providerName(name)}…
                   </button>
                 ))}
               {add}
@@ -721,10 +827,11 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
           onClose={() => setOpening('')}
           onSubmit={(e) => {
             e.preventDefault();
+            if (!canSubmit) return;
             void (
               opening === 'window'
-                ? windowAction({ action: 'new', provider, model, effort })
-                : act(mode === 'agent' && canOpenAgent ? 'agent-terminal' : 'takeover')
+                ? windowAction({ action: 'new', provider, model, effort, ...briefOptions })
+                : act(mode === 'agent' ? 'agent-terminal' : 'takeover')
             ).catch(() => {});
           }}
           footer={
@@ -732,13 +839,48 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
               <button type="button" onClick={() => setOpening('')}>
                 Cancel
               </button>
-              <button className="primary" disabled={mutation.busy}>
+              <button className="primary" disabled={!canSubmit}>
                 Open terminal
               </button>
             </>
           }
         >
-          {opening === 'control' && canOpenAgent && (
+          {draftChanged && (
+            <Notice>
+              This draft changed. Close this dialog and review it before opening a terminal.
+            </Notice>
+          )}
+          {opening === 'control' && draft && (
+            <p>
+              Relay prepares {rows.length > 1 ? 'all repositories in this draft' : 'this workspace'}{' '}
+              and runs any configured setup. The task stays a draft until you start investigation.
+            </p>
+          )}
+          {opening === 'control' && !!interrupted.length && (
+            <div>
+              <p>Setup was interrupted. Check these folders for partial changes.</p>
+              {interrupted.map((row) => (
+                <p key={asText(row?.workspaceRoot)}>
+                  <code>{asText(row?.workspaceRoot)}</code>
+                </p>
+              ))}
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={retrySetup}
+                  onChange={(event) => setRetrySetup(event.target.checked)}
+                />
+                I inspected the workspace. Retry interrupted setup from the beginning.
+              </label>
+            </div>
+          )}
+          {opening === 'control' && !!attached.length && (
+            <p>
+              <strong>Attached checkout.</strong> Changes go directly into{' '}
+              {attached.map((row) => asText(asObject(row?.repository)?.name)).join(', ')}.
+            </p>
+          )}
+          {opening === 'control' && canOpenAgent && canTakeover && (
             <label className="field">
               How
               <Select
@@ -760,7 +902,7 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
               />
             </label>
           )}
-          {opening === 'control' && (mode === 'control' || !canOpenAgent) && (
+          {opening === 'control' && mode === 'control' && (
             <p>
               {lost
                 ? 'Opens this worktree for you again. Returning control requires fresh verification.'
@@ -774,7 +916,7 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
               Repository
               <Select
                 label="Repository"
-                value={repositoryId || asText(asObject(rows[0]?.repository)?.id)}
+                value={selectedRepo}
                 onChange={setRepository}
                 options={rows.map((row) => ({
                   value: asText(asObject(row?.repository)?.id),
@@ -790,6 +932,7 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
               value={provider}
               onChange={(value) => {
                 setProvider(value);
+                setSelectedMemory({});
                 setModel('');
                 setEffort('');
               }}
@@ -803,8 +946,75 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
               ]}
             />
           </label>
-          {provider && (
+          {provider && agents.length > 0 && !agents.includes(provider) && (
+            <Notice>{providerName(provider)} is unavailable. Choose another CLI or a shell.</Notice>
+          )}
+          {!agents.length && !catalog.loading && (
+            <p className="muted">
+              Enable an installed coding CLI in Settings to talk to an agent. You can still open a
+              shell.
+            </p>
+          )}
+          {provider && agents.includes(provider) && (
             <>
+              <p className="muted">
+                {providerName(provider)} uses its own permissions and can edit files before workflow
+                approval. Relay does not save a chat transcript.
+              </p>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={includeBrief}
+                  onChange={(event) => {
+                    setSelectedMemory({});
+                    setIncludeBrief(event.target.checked);
+                  }}
+                />
+                Send the task brief and linked project context to {providerName(provider)}
+              </label>
+              {includeBrief && (
+                <p className="muted">
+                  The opening message is passed as a command-line argument. Include only details you
+                  want to share with this provider.
+                </p>
+              )}
+              {includeBrief && memories.error && <Notice>{memories.error}</Notice>}
+              {staleSelection && (
+                <p role="alert">
+                  A selected memory changed.{' '}
+                  <button type="button" onClick={() => setSelectedMemory({})}>
+                    Clear selection
+                  </button>
+                </p>
+              )}
+              {includeBrief && !!choices.length && (
+                <details className="terminal-memories">
+                  <summary>Include approved memories · {count} selected</summary>
+                  <small>
+                    Choose up to eight entries (16 KiB total). Only the title, content, scope and
+                    kind are sent.
+                  </small>
+                  {choices.map((row) => (
+                    <div key={row.id}>
+                      <label className="check-row">
+                        <input
+                          type="checkbox"
+                          checked={selectedMemory[row.id] === row.revision}
+                          disabled={count >= 8 && !selectedMemory[row.id]}
+                          onChange={(e) => {
+                            const next = { ...selectedMemory };
+                            if (e.target.checked) next[row.id] = row.revision;
+                            else delete next[row.id];
+                            setSelectedMemory(next);
+                          }}
+                        />
+                        {scopeNames[row.scope]} · {row.title}
+                      </label>
+                      <p>{row.content}</p>
+                    </div>
+                  ))}
+                </details>
+              )}
               <label className="field">
                 Model
                 <ModelSelect provider={provider} value={model} onChange={setModel} />

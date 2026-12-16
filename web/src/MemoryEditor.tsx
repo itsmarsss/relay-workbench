@@ -141,8 +141,8 @@ export function MemoryEditor({
             label="Memory scope"
             value={draft.scope}
             options={[
-              { value: 'global', label: 'Global · All projects' },
-              { value: 'project', label: 'Project · One repository' },
+              { value: 'global', label: 'Global · All work' },
+              { value: 'project', label: 'Repository · One codebase' },
               { value: 'task', label: 'Task · One task' },
             ]}
             onChange={(value) => {
@@ -236,7 +236,7 @@ export function MemoryEditor({
         <p className="memory-move">
           This moves the original memory.{' '}
           {draft.scope === 'global'
-            ? 'All projects will be in scope.'
+            ? 'All work will be in scope.'
             : target && 'New scope — ' + target.label}
         </p>
       )}

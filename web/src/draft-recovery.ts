@@ -45,6 +45,7 @@ export function restoredImport(draft: UnfinishedDraft): ImportedContext | null {
   };
 }
 export type UnfinishedDraft = {
+  projectId?: string;
   imported?: ImportMarker;
   title: string;
   description: string;
@@ -111,6 +112,7 @@ function validAgents(value: unknown): value is AgentOptions {
 function validDraft(value: unknown): value is UnfinishedDraft {
   if (
     !object(value) ||
+    (value.projectId !== undefined && typeof value.projectId !== 'string') ||
     typeof value.title !== 'string' ||
     value.title.length > 240 ||
     typeof value.description !== 'string' ||
