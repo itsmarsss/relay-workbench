@@ -41,9 +41,17 @@ func TestQueuedMessagesWaitTheirTurnAndStopDropsThem(t *testing.T) {
 	if m := second.Messages[1]; m.Status != "queued" {
 		t.Fatalf("a message sent during a turn was not queued: %#v", m)
 	}
+	stale := map[string]any{"messageId": second.Messages[0].ID, "queuedIds": []any{second.Messages[1].ID}}
 	third, err := s.Send(chat.ID, map[string]any{"revision": float64(0), "question": "Third"})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// A different tab queued the third question after the stopping tab last refreshed.
+	if _, err = s.Handle(context.Background(), "POST", chat.ID, "stop", stale); err == nil {
+		t.Fatal("a stale stop dropped a new queued question")
+	}
+	if current, _ := s.Get(chat.ID); len(current.Messages) != 3 || current.Messages[0].Status != "running" || current.Messages[1].Status != "queued" || current.Messages[2].Status != "queued" {
+		t.Fatalf("a rejected stop changed the conversation: %#v", current.Messages)
 	}
 	if _, err = s.Send(chat.ID, map[string]any{"revision": float64(0), "question": "Edit", "revisionOf": third.Messages[0].ID}); err == nil {
 		t.Fatal("a question was edited while a turn ran")
@@ -70,6 +78,9 @@ func TestQueuedMessagesWaitTheirTurnAndStopDropsThem(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+	if _, err = s.Handle(context.Background(), "POST", chat.ID, "stop", stale); err == nil {
+		t.Fatal("a late stop cancelled the next turn")
+	}
 	if err = os.WriteFile(gate, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -91,10 +102,11 @@ func TestQueuedMessagesWaitTheirTurnAndStopDropsThem(t *testing.T) {
 	if _, err = s.Send(chat.ID, map[string]any{"revision": float64(0), "appendAfter": current.Messages[1].ID, "question": "Long one"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.Send(chat.ID, map[string]any{"revision": float64(0), "question": "After"}); err != nil {
+	if current, err = s.Send(chat.ID, map[string]any{"revision": float64(0), "question": "After"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.Handle(context.Background(), "POST", chat.ID, "stop", map[string]any{}); err != nil {
+	stop := map[string]any{"messageId": current.Messages[2].ID, "queuedIds": []any{current.Messages[3].ID}}
+	if _, err = s.Handle(context.Background(), "POST", chat.ID, "stop", stop); err != nil {
 		t.Fatal(err)
 	}
 	current, _ = s.Get(chat.ID)

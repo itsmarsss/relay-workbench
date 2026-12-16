@@ -168,7 +168,7 @@ func TestStreamingPersistsTextToolEventsAndCancellation(t *testing.T) {
 				t.Fatal(err)
 			}
 			c, _ := s.Create("Chat", "")
-			_, err := s.Send(c.ID, map[string]any{"revision": float64(c.Revision), "question": "Literal $(do-not-run)"})
+			sent, err := s.Send(c.ID, map[string]any{"revision": float64(c.Revision), "question": "Literal $(do-not-run)"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -184,7 +184,7 @@ func TestStreamingPersistsTextToolEventsAndCancellation(t *testing.T) {
 				time.Sleep(10 * time.Millisecond)
 			}
 			if cancel {
-				if _, err = s.Handle(context.Background(), "POST", c.ID, "stop", map[string]any{}); err != nil {
+				if _, err = s.Handle(context.Background(), "POST", c.ID, "stop", map[string]any{"messageId": sent.Messages[0].ID, "queuedIds": []any{}}); err != nil {
 					t.Fatal(err)
 				}
 			}

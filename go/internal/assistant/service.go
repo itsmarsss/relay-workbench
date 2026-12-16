@@ -76,8 +76,9 @@ type Chat struct {
 	Messages  []Message `json:"messages"`
 }
 type job struct {
-	cancel context.CancelFunc
-	done   chan struct{}
+	cancel   context.CancelFunc
+	done     chan struct{}
+	stopping bool
 }
 type Actions interface {
 	Control(context.Context, string, string, map[string]any) (any, error)
@@ -391,33 +392,21 @@ func (s *Service) Handle(ctx context.Context, method, id, operation string, body
 		return s.view(id)
 	}
 	if operation == "stop" {
-		if err := checkFields(body); err != nil {
+		if err := checkFields(body, "messageId", "queuedIds"); err != nil {
 			return nil, err
 		}
-		s.mu.Lock()
-		j := s.jobs[id]
-		if j != nil {
-			// Stopping means stop: messages queued behind this turn are not sent. The page puts
-			// their text back in the composer.
-			_, _ = s.update(id, func(c *Chat) error {
-				kept := c.Messages[:0]
-				for _, m := range c.Messages {
-					if m.Status != "queued" {
-						kept = append(kept, m)
-					}
-				}
-				c.Messages = kept
-				return nil
-			})
-			j.cancel()
+		queued, ok := body["queuedIds"].([]any)
+		if !ok || len(queued) > maxQueued || text(body["messageId"]) == "" {
+			return nil, errors.New("refresh the conversation before stopping the response")
 		}
-		s.mu.Unlock()
-		if j != nil {
-			select {
-			case <-j.done:
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			}
+		j, err := s.stopTurn(id, text(body["messageId"]), queued)
+		if err != nil {
+			return nil, err
+		}
+		select {
+		case <-j.done:
+		case <-ctx.Done():
+			return nil, ctx.Err()
 		}
 		return s.view(id)
 	}
@@ -475,6 +464,47 @@ func (s *Service) Handle(ctx context.Context, method, id, operation string, body
 	}
 	return nil, errors.New("unsupported conversation action")
 }
+
+// The page restores the displayed queue to its composer. Check those exact messages
+// under the same lock as Send and dequeue, independent of streaming text revisions.
+func (s *Service) stopTurn(id, messageID string, queued []any) (*job, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j := s.jobs[id]
+	changed := errors.New("the response or queue changed. Review it before stopping")
+	if j == nil || j.stopping || s.turns[id] != messageID {
+		return nil, changed
+	}
+	_, err := s.update(id, func(c *Chat) error {
+		running := false
+		kept := c.Messages[:0]
+		for _, m := range c.Messages {
+			if m.Status == "queued" {
+				if len(queued) == 0 || text(queued[0]) != m.ID {
+					return changed
+				}
+				queued = queued[1:]
+				continue
+			}
+			if m.ID == messageID && m.Status == "running" {
+				running = true
+			}
+			kept = append(kept, m)
+		}
+		if !running || len(queued) != 0 {
+			return changed
+		}
+		c.Messages = kept
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	j.stopping = true
+	j.cancel()
+	return j, nil
+}
+
 func (s *Service) Send(id string, body map[string]any) (Chat, error) {
 	if err := checkFields(body, "revision", "question", "revisionOf", "appendAfter", "mentions", "provider", "model", "effort"); err != nil {
 		return Chat{}, err
@@ -488,6 +518,9 @@ func (s *Service) Send(id string, body map[string]any) (Chat, error) {
 	// While this chat is answering, a new message waits its turn (it is sent when the current one
 	// ends), like typing ahead in a terminal agent.
 	busy := s.jobs[id] != nil
+	if busy && s.jobs[id].stopping {
+		return Chat{}, errors.New("wait for the response to stop before sending")
+	}
 	if s.closed || (!busy && len(s.jobs) >= 4) {
 		return Chat{}, errors.New("assistant is busy")
 	}

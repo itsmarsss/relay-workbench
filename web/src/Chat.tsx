@@ -153,7 +153,7 @@ export function ChatPanel({
       (chat.data.taskId || '') === taskId
         ? chat.data
         : null,
-    running = current?.messages?.some((m) => m.status === 'running'),
+    running = current?.messages?.find((m) => m.status === 'running')?.id,
     queued = current?.messages?.filter((m) => m.status === 'queued') || [],
     waiting = current?.messages?.some((m) => m.approvals?.some((a) => a.status === 'pending')),
     // The open conversation's mode; before one exists, the mode a new one will get.
@@ -175,6 +175,7 @@ export function ChatPanel({
       hasTarget &&
       (!selected || !!current);
   const active = useRef<string | null>(selected);
+  const awaitingList = useRef('');
   useLayoutEffect(() => {
     active.current = selected;
     return () => {
@@ -236,12 +237,17 @@ export function ChatPanel({
     };
   }, [persistSelection]);
   useEffect(() => {
-    if (list.data && !list.data.some((c) => c.id === selected)) {
-      const id = list.data.find((c) => c.orchestrator)?.id || list.data[0]?.id || '';
-      setSelected(id);
-      if (persistSelection) setChatURL(id);
-    }
-  }, [list.data, selected, persistSelection]);
+    if (!list.data) return;
+    const listed = list.data.some((c) => c.id === selected);
+    // A poll started before creation can finish before the requested refresh.
+    // Keep the new selection until the list catches up or the detail request fails.
+    if (selected && awaitingList.current === selected && !listed && !chat.error) return;
+    awaitingList.current = '';
+    if (listed) return;
+    const id = list.data.find((c) => c.orchestrator)?.id || list.data[0]?.id || '';
+    setSelected(id);
+    if (persistSelection) setChatURL(id);
+  }, [list.data, selected, persistSelection, chat.error]);
   useEffect(() => {
     const el = textarea.current;
     if (el) {
@@ -349,9 +355,12 @@ export function ChatPanel({
               mode: mode === 'operator' ? 'operator' : '',
             },
       );
-      await list.refresh();
       if (!selected) assignChatDraft(scope, value.id, composer);
-      if (active.current === selected) choose(value.id);
+      if (active.current === selected) {
+        awaitingList.current = value.id;
+        choose(value.id);
+      }
+      void list.refresh();
       return value;
     } catch {
       return null;
@@ -398,14 +407,20 @@ export function ChatPanel({
   }
   // Stop ends the answer; messages queued behind it come back to the composer, unsent.
   async function stop() {
-    if (!current) return;
+    if (!current || !running) return;
     const held = queued.map((m) => m.question);
     try {
-      await mutation.run(`/api/chats/${current.id}/stop`, {});
+      await mutation.run(`/api/chats/${current.id}/stop`, {
+        messageId: running,
+        queuedIds: queued.map((m) => m.id),
+      });
       if (held.length)
         setDraft((value) => [...held, value].filter((text) => text.trim()).join('\n\n'));
+    } catch {
+      // A different tab may have added a message or the next turn may already be running.
+    } finally {
       await chat.refresh();
-    } catch {}
+    }
   }
   function unqueue(id: string) {
     if (!current) return;
@@ -756,7 +771,7 @@ export function ChatPanel({
                       )}
                       <button
                         className="text-button"
-                        disabled={running || !!editing || sending}
+                        disabled={!!running || !!editing || sending}
                         onClick={() => {
                           composer.edit(message.id, message.question);
                           textarea.current?.focus();
