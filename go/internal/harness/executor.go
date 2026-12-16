@@ -28,6 +28,7 @@ var fenceEnd = regexp.MustCompile("\\s*```$")
 
 type EventSink func(context.Context, map[string]any) error
 type RunRequest struct {
+	AgentURL                                      string
 	Store                                         *store.Store
 	TaskID, AttemptID, Stage, Provider, SessionID string
 	Config                                        Config
@@ -434,6 +435,10 @@ func Execute(ctx context.Context, request RunRequest) (RunResult, error) {
 				return storageError(err)
 			}
 			invocation, err := Build(request.Provider, request.Config, schemaPath, executionStage, request.SessionID)
+			if err != nil {
+				return err
+			}
+			invocation, err = withCoordination(invocation, request)
 			if err != nil {
 				return err
 			}

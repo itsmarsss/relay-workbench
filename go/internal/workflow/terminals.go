@@ -15,6 +15,7 @@ import (
 	"relay.local/relay/internal/memory"
 	"relay.local/relay/internal/process"
 	"relay.local/relay/internal/projects"
+	"relay.local/relay/internal/store"
 	"relay.local/relay/internal/task"
 	"relay.local/relay/internal/terminal"
 	"relay.local/relay/internal/workspace"
@@ -25,29 +26,35 @@ func (c *Coordinator) EnableTerminals() {
 	c.terminals = terminal.Available()
 	c.mu.Unlock()
 }
-func (c *Coordinator) terminalInfo(id string) (terminal.Info, bool, error) {
-	var info terminal.Info
-	raw, exists, err := c.store.GetMeta("terminal:" + id)
-	if err != nil || !exists {
-		return info, false, err
-	}
-	var record struct {
-		Info   terminal.Info `json:"terminal"`
-		Active bool          `json:"active"`
-	}
-	if json.Unmarshal([]byte(raw), &record) != nil {
-		return info, false, errors.New("invalid terminal record")
-	}
-	return record.Info, record.Active, nil
+
+type terminalRecord struct {
+	Info             terminal.Info `json:"terminal"`
+	Active           bool          `json:"active"`
+	Mode             string        `json:"mode"`
+	Stopped          string        `json:"stopped"`
+	RepositoryID     string        `json:"repositoryId"`
+	TaskAgent        bool          `json:"taskAgent"`
+	TaskAgentSession string        `json:"taskAgentSessionId"`
 }
 
-// terminalStopped is why the task's last interactive terminal failed, when it did.
-func (c *Coordinator) terminalStopped(id string) string {
-	raw, _, _ := c.store.GetMeta("terminal:" + id)
-	var record struct {
-		Stopped string `json:"stopped"`
+func (c *Coordinator) terminalRecord(id string) (terminalRecord, error) {
+	var record terminalRecord
+	raw, exists, err := c.store.GetMeta("terminal:" + id)
+	if err != nil || !exists {
+		return record, err
 	}
-	_ = json.Unmarshal([]byte(raw), &record)
+	if json.Unmarshal([]byte(raw), &record) != nil {
+		return terminalRecord{}, errors.New("invalid terminal record")
+	}
+	return record, nil
+}
+func (c *Coordinator) terminalInfo(id string) (terminal.Info, bool, error) {
+	record, err := c.terminalRecord(id)
+	return record.Info, record.Active, err
+}
+
+func (c *Coordinator) terminalStopped(id string) string {
+	record, _ := c.terminalRecord(id)
 	return record.Stopped
 }
 
@@ -94,6 +101,22 @@ func returnsToPlanGate(value map[string]any) bool {
 	return object(value["manualReturn"])["status"] == "awaiting_plan" && !harness.HasApprovedApproach(value)
 }
 
+// The UI replaces its task from terminal mutations before the next background
+// refresh. Return a revision from the exact saved bytes so an immediate handoff
+// can use the normal stale-task check even if no refresh has completed.
+func (c *Coordinator) terminalTask(id string) (map[string]any, error) {
+	raw, err := c.store.Get(id)
+	if err != nil {
+		return nil, err
+	}
+	var result map[string]any
+	if err = json.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	result["taskRevision"] = store.TaskRevision(raw)
+	return result, nil
+}
+
 func (c *Coordinator) Terminal(ctx context.Context, id, operation string, body map[string]any) (any, error) {
 	if operation == "takeover" || operation == "agent" {
 		c.yieldMonitor(id)
@@ -137,7 +160,7 @@ func (c *Coordinator) Terminal(ctx context.Context, id, operation string, body m
 		if toGate {
 			summary = "Returned control. The plan is waiting for your approval again."
 		}
-		return c.update(id, func(value map[string]any) error {
+		_, err = c.update(id, func(value map[string]any) error {
 			if value["status"] != "manual" {
 				return errors.New("this task is no longer under manual control; refresh the page")
 			}
@@ -152,24 +175,29 @@ func (c *Coordinator) Terminal(ctx context.Context, id, operation string, body m
 			delete(value, "manualReturn")
 			return nil
 		}, map[string]any{"type": "manual", "source": "user", "summary": summary})
+		if err != nil {
+			return nil, err
+		}
+		return c.terminalTask(id)
 	}
-	info, active, err := c.terminalInfo(id)
+	record, err := c.terminalRecord(id)
 	if err != nil {
 		return nil, err
 	}
+	info, active := record.Info, record.Active
 	if operation == "snapshot" {
 		agent := c.agentTerminal(id)
-		if active && !agent {
-			// An agent or setup terminal whose job is gone (closed, or Relay restarted) is not open.
-			raw, _, _ := c.store.GetMeta("terminal:" + id)
-			if strings.Contains(raw, `"mode":"agent"`) || strings.Contains(raw, `"mode":"setup"`) {
-				active = false
-			}
+		result := map[string]any{"available": false}
+		if record.TaskAgent {
+			result["taskAgent"], result["taskAgentSessionId"], result["repositoryId"] = true, record.TaskAgentSession, record.RepositoryID
+		}
+		if active && !agent && (record.Mode == "agent" || record.Mode == "setup") {
+			active = false
 		}
 		if !active {
-			result := map[string]any{"available": false, "message": "No live terminal. Retained agent output is available in Activity and Logs."}
-			if stopped := c.terminalStopped(id); stopped != "" {
-				result["stopped"] = stopped
+			result["message"] = "No live terminal. Retained agent output is available in Activity and Logs."
+			if record.Stopped != "" {
+				result["stopped"] = record.Stopped
 			} else if agent {
 				c.mu.Lock()
 				if job := c.jobs[id]; job != nil && job.openingID != "" {
@@ -181,9 +209,10 @@ func (c *Coordinator) Terminal(ctx context.Context, id, operation string, body m
 		}
 		output, err := terminal.Capture(ctx, info)
 		if err != nil {
-			return map[string]any{"available": false, "starting": agent, "message": "Terminal is starting or has closed."}, nil
+			result["starting"], result["message"] = agent, "Terminal is starting or has closed."
+			return result, nil
 		}
-		result := map[string]any{"available": true, "terminal": info, "output": output, "agent": agent}
+		result["available"], result["terminal"], result["output"], result["agent"] = true, info, output, agent
 		if windows, err := terminal.Windows(ctx, info); err == nil {
 			result["windows"] = windows
 		}
@@ -359,11 +388,12 @@ func manualBrief(value map[string]any) string {
 }
 
 type interactiveCommand struct {
-	program  string
-	args     []string
-	name     string
-	brief    bool
-	memories map[string]int
+	program   string
+	args      []string
+	name      string
+	brief     bool
+	memories  map[string]int
+	taskAgent *taskAgentLaunch
 }
 
 // manualCommand is what a person asked to run in a terminal: a shell, or an enabled agent with
@@ -528,7 +558,7 @@ func (c *Coordinator) takeover(ctx context.Context, id string, body map[string]a
 	if job := c.jobs[id]; job != nil {
 		return nil, busyLocked(job)
 	}
-	value, err = c.update(id, func(value map[string]any) error {
+	_, err = c.update(id, func(value map[string]any) error {
 		if value["status"] == "manual" {
 			if reopening {
 				return nil
@@ -558,7 +588,7 @@ func (c *Coordinator) takeover(ctx context.Context, id string, body map[string]a
 	job = &coordinatorJob{cancel: cancel, done: make(chan struct{}), kind: "manual"}
 	c.jobs[id] = job
 	go c.runTerminal(jobCtx, id, repoID, command, job, nil)
-	return value, nil
+	return c.terminalTask(id)
 }
 
 type draftTerminalSetup struct {
@@ -593,7 +623,7 @@ func (c *Coordinator) acknowledgeInterruptedSetup(id string, repositories []stri
 // openAgentTerminal reserves the task without changing its workflow state.
 // A fresh draft prepares its workspaces and runs configured setup only.
 func (c *Coordinator) openAgentTerminal(ctx context.Context, id string, body map[string]any) (any, error) {
-	if err := fields(body, "repositoryId", "provider", "model", "effort", "skipBrief", "memoryRevisions", "retryInterruptedSetup"); err != nil {
+	if err := fields(body, "repositoryId", "provider", "model", "effort", "skipBrief", "memoryRevisions", "retryInterruptedSetup", "taskAgent", "freshTaskAgent"); err != nil {
 		return nil, err
 	}
 	c.mu.Lock()
@@ -605,6 +635,7 @@ func (c *Coordinator) openAgentTerminal(ctx context.Context, id string, body map
 	if err != nil {
 		return nil, err
 	}
+	value["taskRevision"] = body["taskRevision"]
 	if !c.terminals {
 		return nil, errors.New("install tmux to open terminals")
 	}
@@ -614,12 +645,6 @@ func (c *Coordinator) openAgentTerminal(ctx context.Context, id string, body map
 	if status := text(value["status"]); status == "running" || status == "queued" || status == "manual" {
 		return nil, errors.New("this task is " + status + "; pause it, or use its terminal, before opening your own")
 	}
-	if job := c.jobs[id]; job != nil {
-		if job.kind == "agent-terminal" {
-			return value, nil // The page attaches to the existing terminal.
-		}
-		return nil, busyLocked(job)
-	}
 	repoID := text(body["repositoryId"])
 	if repoID == "" {
 		repoID = text(object(value["repository"])["id"])
@@ -627,6 +652,28 @@ func (c *Coordinator) openAgentTerminal(ctx context.Context, id string, body map
 	entry := publicationEntry(value, repoID)
 	if entry == nil || repoID == "" {
 		return nil, errors.New("select a repository in this task")
+	}
+	if object(entry["workspaceCleanup"])["status"] == "removed" {
+		return nil, errors.New("this workspace was cleaned up; continue in a new task")
+	}
+	launch, err := c.taskAgentLaunch(id, repoID, body)
+	if err != nil {
+		return nil, err
+	}
+	if job := c.jobs[id]; job != nil {
+		if job.kind != "agent-terminal" {
+			return nil, busyLocked(job)
+		}
+		if launch != nil {
+			record, err := c.terminalRecord(id)
+			if err != nil {
+				return nil, err
+			}
+			if !record.TaskAgent || record.RepositoryID != repoID || body["freshTaskAgent"] == true {
+				return nil, errors.New("close the current terminal before opening a different task agent session")
+			}
+		}
+		return value, nil // Reattach without opening another writer.
 	}
 	var setup *draftTerminalSetup
 	if value["status"] == "draft" {
@@ -678,7 +725,10 @@ func (c *Coordinator) openAgentTerminal(ctx context.Context, id string, body map
 	if err != nil {
 		return nil, err
 	}
-	if err = c.store.SetMeta("terminal:"+id, `{"active":false,"mode":"agent"}`); err != nil {
+	command.taskAgent = launch
+	opening := map[string]any{"active": false, "mode": "agent", "repositoryId": repoID}
+	launch.describe(opening)
+	if err = c.store.SetMeta("terminal:"+id, string(mustJSON(opening))); err != nil {
 		return nil, err
 	}
 	jobCtx, cancel := context.WithCancel(context.Background())
@@ -753,9 +803,19 @@ func (c *Coordinator) runTerminal(ctx context.Context, id, repoID string, comman
 			if err != nil {
 				return err
 			}
-			args, err := c.manualArgs(command, value, entry)
-			if err != nil {
-				return err
+			var args []string
+			if launch := command.taskAgent; launch != nil {
+				var cleanup func()
+				args, cleanup, err = launch.args(c.store, command.args, value, entry)
+				if err != nil {
+					return err
+				}
+				defer cleanup()
+			} else {
+				args, err = c.manualArgs(command, value, entry)
+				if err != nil {
+					return err
+				}
 			}
 			if err = guard.Check(ctx, []string{text(entry["workspaceRoot"])}); err != nil {
 				return err
@@ -775,12 +835,17 @@ func (c *Coordinator) runTerminal(ctx context.Context, id, repoID string, comman
 			if agent {
 				record["mode"] = "agent"
 			}
+			command.taskAgent.describe(record)
 			encoded, _ := json.Marshal(record)
 			// Swap the cancellable launch for a live session under the same lock
 			// as endTerminal. A late cancellation must not close a newer session.
 			c.mu.Lock()
 			if err = ctx.Err(); err == nil {
-				err = c.store.SetMeta("terminal:"+id, string(encoded))
+				if launch := command.taskAgent; launch != nil {
+					err = launch.activate(c.store, id, raw, string(encoded))
+				} else {
+					err = c.store.SetMeta("terminal:"+id, string(encoded))
+				}
 				job.openingID = ""
 			}
 			c.mu.Unlock()
@@ -796,6 +861,12 @@ func (c *Coordinator) runTerminal(ctx context.Context, id, repoID string, comman
 			}()
 			result, err := process.Run(ctx, process.Options{WorkerExecutable: c.worker, WorkerArgs: c.args, Command: c.worker, Args: []string{"--internal-terminal-worker", path}, Directory: text(entry["workspace"]), Environment: c.env, Timeout: 24 * time.Hour, MaxOutputBytes: 8 * 1024 * 1024})
 			if err == nil && result.ExitCode != 0 {
+				if launch := command.taskAgent; launch != nil {
+					if launch.resume {
+						return fmt.Errorf("Claude exited with code %d. If the saved conversation is unavailable, start fresh to keep working in this checkout", result.ExitCode)
+					}
+					return fmt.Errorf("Claude exited with code %d. Check tmux, Claude Code 2.1.257 or later, and sign-in", result.ExitCode)
+				}
 				return fmt.Errorf("terminal exited with code %d; check tmux and the selected CLI", result.ExitCode)
 			}
 			return err
@@ -812,6 +883,7 @@ func (c *Coordinator) runTerminal(ctx context.Context, id, repoID string, comman
 		if agent {
 			stopped["mode"] = "agent"
 		}
+		command.taskAgent.describe(stopped)
 		encoded, _ := json.Marshal(stopped)
 		_ = c.store.SetMeta("terminal:"+id, string(encoded))
 		c.store.NotifyChange()

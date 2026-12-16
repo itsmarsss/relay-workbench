@@ -128,6 +128,7 @@ func run(args []string) (result error) {
 	}
 	defer coordinator.Close()
 	coordinator.EnableTerminals()
+	coordinator.SetTaskAgentURL("http://" + listener.Addr().String())
 	chats, err := assistant.New(db, worker, []string{"--internal-worker"}, nil, coordinator)
 	if err != nil {
 		return err

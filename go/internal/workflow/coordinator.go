@@ -59,21 +59,22 @@ type Coordinator struct {
 	// waits says what each queued job is waiting for; checkoutUse what each task holds its
 	// checkout lease for; gitOps what each repository lock holder is doing; gitQueue and slotQueue
 	// keep waiters for the repository lock and for work slots in order.
-	waits       map[string]waitNote
-	checkoutUse map[string]string
-	gitOps      map[string]string
-	gitQueue    []*gitTicket
-	slotQueue   []uint64
-	slotSeq     uint64
-	scans       chan struct{}
-	active      int
-	watching    int
-	changed     chan struct{}
-	closed      bool
-	terminals   bool
-	catalog     *catalog.Catalog
-	monitorStop chan struct{}
-	monitorDone chan struct{}
+	waits        map[string]waitNote
+	checkoutUse  map[string]string
+	gitOps       map[string]string
+	gitQueue     []*gitTicket
+	slotQueue    []uint64
+	slotSeq      uint64
+	scans        chan struct{}
+	active       int
+	watching     int
+	changed      chan struct{}
+	closed       bool
+	terminals    bool
+	taskAgentURL string
+	catalog      *catalog.Catalog
+	monitorStop  chan struct{}
+	monitorDone  chan struct{}
 }
 
 func NewCoordinator(db *store.Store, worker string, args []string, env map[string]string) (*Coordinator, error) {
@@ -1412,7 +1413,7 @@ func (c *Coordinator) run(ctx context.Context, id string, limit int, timeout tim
 				break
 			}
 			inspector := workspace.Runner{WorkerExecutable: c.worker, WorkerArgs: c.args, Environment: c.env}
-			err = c.stages.Run(ctx, id, StageOptions{Terminals: c.terminals, Config: configs[provider], Harnesses: configs, EnabledProviders: enabled, Admission: guard, Inspector: inspector, WorkerExecutable: c.worker, WorkerArgs: c.args, Environment: c.env, Timeout: timeout, CheckGate: c.checks, MaxRepairRounds: repairLimit, MaxRecoveryAttempts: recoveryLimit, GitLock: c.stageGitLock(id)})
+			err = c.stages.Run(ctx, id, StageOptions{AgentURL: c.taskAgentURL, Terminals: c.terminals, Config: configs[provider], Harnesses: configs, EnabledProviders: enabled, Admission: guard, Inspector: inspector, WorkerExecutable: c.worker, WorkerArgs: c.args, Environment: c.env, Timeout: timeout, CheckGate: c.checks, MaxRepairRounds: repairLimit, MaxRecoveryAttempts: recoveryLimit, GitLock: c.stageGitLock(id)})
 			if err == nil {
 				// Checkpoint refs live in the shared repository.
 				err = c.withGitLock(ctx, id, "saving a checkpoint", func(lockCtx context.Context, _ func() error) error {

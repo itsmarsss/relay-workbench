@@ -591,19 +591,50 @@ console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_messag
   await page.getByRole('button', { name: 'Close Shell terminal', exact: true }).click();
   await page.getByText('No terminals open', { exact: true }).waitFor({ timeout: 20000 });
   assert.equal((await (await fetch(`${base}/api/tasks/${second.id}`)).json()).status, 'manual');
-  await page.getByRole('button', { name: 'New terminal', exact: true }).click();
-  await page
-    .getByRole('dialog', { name: 'New terminal' })
-    .getByRole('button', { name: 'Open terminal' })
-    .click();
-  await until(async () => (await tabs.count()) === 1, 'terminal reopened');
-  await page.getByRole('button', { name: 'Close Shell terminal', exact: true }).click();
-  await page.getByText('No terminals open', { exact: true }).waitFor({ timeout: 20000 });
-  // The banner offers it too; the task needs no open terminal to be handed back.
-  await page
-    .getByRole('region', { name: 'Current status', exact: true })
-    .getByRole('button', { name: 'Return control', exact: true })
-    .click();
+  // Hold task refreshes after reopening. Return control must use the revision
+  // from the takeover response even if no background GET has finished yet.
+  const detailPath = `**/api/tasks/${second.id}`;
+  const detailReady = Promise.withResolvers();
+  let reopening = false;
+  const waitingDetails = [];
+  const holdDetail = (route) => {
+    if (!reopening || route.request().method() !== 'GET') return route.continue();
+    const pending = detailReady.promise.then(() => route.continue());
+    waitingDetails.push(pending);
+    return pending;
+  };
+  const watchReopen = (request) => {
+    if (request.url().endsWith('/takeover') && request.method() === 'POST') reopening = true;
+  };
+  page.on('request', watchReopen);
+  await page.route(detailPath, holdDetail);
+  try {
+    await page.getByRole('button', { name: 'New terminal', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'New terminal' })
+      .getByRole('button', { name: 'Open terminal' })
+      .click();
+    await until(async () => (await tabs.count()) === 1, 'terminal reopened');
+    await page.getByRole('button', { name: 'Close Shell terminal', exact: true }).click();
+    await page.getByText('No terminals open', { exact: true }).waitFor({ timeout: 20000 });
+    const handBack = page.waitForResponse(
+      (r) => r.url().endsWith('/return-control') && r.request().method() === 'POST',
+    );
+    // The banner offers it too; the task needs no open terminal to be handed back.
+    await page
+      .getByRole('region', { name: 'Current status', exact: true })
+      .getByRole('button', { name: 'Return control', exact: true })
+      .click();
+    const handBackResponse = await handBack;
+    assert.equal(handBackResponse.status(), 200, await handBackResponse.text());
+    assert.match((await handBackResponse.json()).taskRevision, /^[a-f0-9]{64}$/);
+  } finally {
+    page.off('request', watchReopen);
+    reopening = false;
+    detailReady.resolve();
+    await Promise.all(waitingDetails);
+    await page.unroute(detailPath, holdDetail);
+  }
   await until(
     async () =>
       (await (await fetch(`${base}/api/tasks/${second.id}`)).json()).status === 'awaiting_plan',

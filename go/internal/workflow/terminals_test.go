@@ -49,7 +49,8 @@ func TestTakingControlAtThePlanGateKeepsThePlan(t *testing.T) {
 	}
 	attempts := len(array(before["attempts"]))
 	raw, _ := db.Get(id)
-	if _, err := c.Terminal(context.Background(), id, "takeover", map[string]any{"taskRevision": store.TaskRevision(raw)}); err != nil {
+	taken, err := c.Terminal(context.Background(), id, "takeover", map[string]any{"taskRevision": store.TaskRevision(raw)})
+	if err != nil {
 		t.Fatal(err)
 	}
 	during := coordinatorTask(t, db, id)
@@ -58,9 +59,14 @@ func TestTakingControlAtThePlanGateKeepsThePlan(t *testing.T) {
 	}
 	// The session itself needs Relay's terminal worker; here it ends at once.
 	waitCoordinator(t, c, id)
-	raw, _ = db.Get(id)
-	if _, err := c.Terminal(context.Background(), id, "release", map[string]any{"taskRevision": store.TaskRevision(raw)}); err != nil {
+	// The banner can return control before any task GET has completed.
+	released, err := c.Terminal(context.Background(), id, "release", map[string]any{"taskRevision": object(taken)["taskRevision"]})
+	if err != nil {
 		t.Fatal(err)
+	}
+	raw, _ = db.Get(id)
+	if object(released)["taskRevision"] != store.TaskRevision(raw) {
+		t.Fatal("returning control did not include the restored plan revision")
 	}
 	after := coordinatorTask(t, db, id)
 	if after["status"] != "awaiting_plan" || after["stage"] != before["stage"] || len(array(after["attempts"])) != attempts || after["manualReturn"] != nil {
