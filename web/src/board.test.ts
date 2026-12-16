@@ -43,6 +43,7 @@ test('board overrides change presentation without advancing workflow gates', () 
     stage: '',
     sort: 'priority',
     showEmpty: false,
+    hideFinished: false,
   });
 });
 test('task views restore preferences while explicit URLs win', () => {
@@ -69,6 +70,7 @@ test('task filters preserve views in URLs and reject unknown values', () => {
       stage: 'final',
       sort: 'recent',
       showEmpty: true,
+      hideFinished: false,
     },
   );
   const invalid = boardFilters('#tasks?view=unknown&scope=unknown&stage=unknown&sort=unknown');
@@ -292,4 +294,74 @@ test('live work follows the process even if someone moved its board card', () =>
     ),
     false,
   );
+});
+
+test('hiding finished work keeps open PRs, ongoing work, and decisions visible on both layouts', () => {
+  const quiet: Task = { id: 'accepted', title: 'Ship changes', status: 'completed' };
+  const pr = {
+    url: 'https://example.org/pull/9',
+    number: '9',
+    state: 'open',
+    manual: false,
+    checks: '',
+    review: '',
+    checkedAt: '',
+  };
+  const finished = { value: 'finished', lane: 'finished' };
+  const tasks: Task[] = [
+    quiet,
+    { ...quiet, id: 'shipped', pullRequests: [{ ...pr, state: 'merged' }] },
+    { ...quiet, id: 'closed', pullRequests: [{ ...pr, state: 'closed' }] },
+    { ...quiet, id: 'review', pullRequests: [pr, { ...pr, state: 'merged' }] },
+    { ...quiet, id: 'cancelled', status: 'cancelled' },
+    { ...quiet, id: 'investigated', preset: 'investigate' },
+    { ...quiet, id: 'manual', status: 'manual', statusOverride: finished },
+    { ...quiet, id: 'queued', waitingFor: { reason: 'slot' } },
+    { ...quiet, id: 'follow-up', currentRun: { id: 'run', status: 'running' } },
+    { ...quiet, id: 'final', status: 'awaiting_final', statusOverride: finished },
+    { ...quiet, id: 'backlog', status: 'draft' },
+    { ...quiet, id: 'blocked', status: 'blocked' },
+  ];
+  const original = structuredClone(tasks);
+  for (const layout of ['list', 'board']) {
+    const view = boardFilters('#tasks?view=' + layout + '&hideFinished=1');
+    const show = (hash: string) =>
+      filteredTasks(tasks, boardFilters(boardURL(view) + hash))
+        .map((t) => t.id)
+        .sort();
+    assert.deepEqual(show(''), [
+      'backlog',
+      'blocked',
+      'final',
+      'follow-up',
+      'manual',
+      'queued',
+      'review',
+    ]);
+    assert.deepEqual(show('&scope=investigated'), ['investigated']);
+    assert.deepEqual(show('&stage=cancelled'), ['cancelled']);
+    assert.deepEqual(show('&scope=attention'), ['blocked']);
+    assert.deepEqual(show('&scope=active'), ['follow-up', 'queued']);
+    assert.deepEqual(show('&q=shipped'), []);
+  }
+  assert.deepEqual(tasks, original);
+});
+
+test('the unfinished preference is opt-in and bookmarks and saved views pin both states', () => {
+  const url =
+    '#tasks?project=release&q=notes+review&repo=a&repo=b&cross=1&agent=codex&view=board&sort=recent&empty=1';
+  const defaults = { hideFinished: true };
+  const all = boardFilters(url);
+  const active = boardFilters(url, defaults);
+  assert.deepEqual(active, { ...all, hideFinished: true });
+  assert.equal(boardFilters(url + '&hideFinished=0', defaults).hideFinished, false);
+  assert.equal(boardFilters(url + '&hideFinished=bogus').hideFinished, false);
+  const presets = savedTaskViews(
+    JSON.stringify([
+      { name: 'Old', url },
+      { name: 'Open', url: boardURL(active) },
+    ]),
+  );
+  assert.deepEqual(boardFilters(presets[0]!.url, defaults), all);
+  assert.deepEqual(boardFilters(presets[1]!.url), active);
 });

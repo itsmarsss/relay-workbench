@@ -17,6 +17,7 @@ import {
   filteredTasks,
   taskScopes,
   inTaskScope,
+  inTaskView,
   foldedLanes,
   toggleLane,
   boardOrder,
@@ -41,12 +42,18 @@ export { taskLane } from './board';
 const useClientLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 function currentFilters() {
   let layout: 'board' | 'list' = 'list',
-    showEmpty = false;
+    showEmpty = false,
+    hideFinished = false;
   try {
     layout = localStorage.getItem('relay-task-layout') === 'board' ? 'board' : 'list';
     showEmpty = localStorage.getItem('relay-task-show-empty-v2') === 'true';
+    hideFinished = localStorage.getItem('relay-task-hide-finished') === 'true';
   } catch {}
-  return boardFilters(typeof location === 'undefined' ? '' : location.hash, { layout, showEmpty });
+  return boardFilters(typeof location === 'undefined' ? '' : location.hash, {
+    layout,
+    showEmpty,
+    hideFinished,
+  });
 }
 function savedFolds() {
   try {
@@ -280,13 +287,31 @@ export function TasksPage({
   function filter(patch: Partial<typeof filters>) {
     const next = { ...filters, ...patch };
     setFilters(next);
-    history.replaceState(null, '', boardURL(next));
+    history.replaceState(history.state, '', boardURL(next));
+  }
+  function setHideFinished(hideFinished: boolean) {
+    // Opening a bookmark or saved view should not change the person's default.
+    try {
+      localStorage.setItem('relay-task-hide-finished', String(hideFinished));
+    } catch {}
+    filter({ hideFinished });
   }
   const narrowed = useMemo(
-    () => filteredTasks(tasks, { ...filters, scope: 'all' }, filters.layout === 'board'),
+    () =>
+      filteredTasks(
+        tasks,
+        { ...filters, scope: 'all', hideFinished: false },
+        filters.layout === 'board',
+      ),
     [tasks, filters],
   );
-  const visible = narrowed.filter((task) => inTaskScope(task, filters.scope));
+  const allView = { ...filters, scope: 'all' };
+  const allRows = filters.hideFinished
+    ? narrowed.filter((task) => inTaskView(task, allView))
+    : narrowed;
+  const visible =
+    filters.scope === 'all' ? allRows : narrowed.filter((task) => inTaskScope(task, filters.scope));
+  const hiddenCount = filters.scope === 'all' ? narrowed.length - allRows.length : 0;
   const reset = () =>
     filter({
       query: '',
@@ -704,7 +729,11 @@ export function TasksPage({
             onClick={() => filter({ scope })}
           >
             {label}
-            <span>{narrowed.filter((task) => inTaskScope(task, scope)).length}</span>
+            <span>
+              {scope === 'all'
+                ? allRows.length
+                : narrowed.filter((task) => inTaskScope(task, scope)).length}
+            </span>
             {filters.scope === scope && (
               <motion.span className="scope-indicator" layoutId="task-scope" />
             )}
@@ -808,6 +837,9 @@ export function TasksPage({
       <div className="task-results-toolbar">
         <p role="status">
           {loading ? 'Loading tasks…' : `${visible.length} of ${tasks.length} tasks`}
+          {!loading && !!hiddenCount && (
+            <span className="sr-only"> · {hiddenCount} finished tasks hidden</span>
+          )}
         </p>
         {onOpenDeck && !!available.length && !!room && (
           <button
@@ -841,6 +873,21 @@ export function TasksPage({
             <button className="text-button" onClick={reset}>
               Clear filters
             </button>
+          )}
+          {filters.scope === 'all' && !filters.stage && (
+            <label
+              className="inline"
+              title="Hide accepted, investigated, shipped and cancelled tasks. Open pull requests, live runs and pending decisions stay visible."
+            >
+              <input
+                type="checkbox"
+                aria-label="Hide finished"
+                checked={filters.hideFinished}
+                onChange={(e) => setHideFinished(e.target.checked)}
+              />
+              Hide finished
+              {!!hiddenCount && <span aria-hidden="true">({hiddenCount})</span>}
+            </label>
           )}
           <label className="inline">
             <input
@@ -907,6 +954,14 @@ export function TasksPage({
             <Icon name="plus" size={16} />
             Create task
           </button>
+        </div>
+      ) : hiddenCount > 0 && !visible.length ? (
+        <div className="empty-state">
+          <h2>Only finished tasks match</h2>
+          <p>
+            {hiddenCount} finished {hiddenCount === 1 ? 'task is' : 'tasks are'} hidden.
+          </p>
+          <button onClick={() => setHideFinished(false)}>Show finished tasks</button>
         </div>
       ) : tasks.length > 0 &&
         !visible.length &&

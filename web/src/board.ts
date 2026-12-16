@@ -85,7 +85,7 @@ export const toggleLane = (folded: string[], lane: string) =>
   folded.includes(lane) ? folded.filter((id) => id !== lane) : [...folded, lane];
 export function boardFilters(
   hash: string,
-  defaults: { layout?: 'list' | 'board'; showEmpty?: boolean } = {},
+  defaults: { layout?: 'list' | 'board'; showEmpty?: boolean; hideFinished?: boolean } = {},
 ) {
   const q = new URLSearchParams(hash.split('?')[1]);
   return {
@@ -102,6 +102,9 @@ export function boardFilters(
     sort: ['priority', 'recent', 'title'].includes(q.get('sort') || '')
       ? q.get('sort')!
       : 'priority',
+    hideFinished: q.has('hideFinished')
+      ? q.get('hideFinished') === '1'
+      : (defaults.hideFinished ?? false),
     showEmpty: q.has('empty') ? q.get('empty') === '1' : (defaults.showEmpty ?? false),
   };
 }
@@ -120,6 +123,7 @@ export function boardURL(filters: BoardFilters) {
   if (filters.scope !== 'all') p.set('scope', filters.scope);
   if (filters.stage) p.set('stage', filters.stage);
   if (filters.sort !== 'priority') p.set('sort', filters.sort);
+  p.set('hideFinished', filters.hideFinished ? '1' : '0');
   p.set('empty', filters.showEmpty ? '1' : '0');
   return '#tasks?' + p.toString();
 }
@@ -185,6 +189,24 @@ export function inTaskScope(task: Task, scope: string) {
   );
 }
 
+// Explicit status tabs and stage links still open their complete results. The
+// preference narrows All tasks only, and a card move never conceals a live run
+// or a pending approval. An accepted task with an open PR still has work to do.
+export function inTaskView(
+  task: Task,
+  filters: Pick<BoardFilters, 'scope' | 'stage' | 'hideFinished'>,
+) {
+  if (!inTaskScope(task, filters.scope)) return false;
+  if (filters.stage) return taskLane(task) === filters.stage;
+  if (!filters.hideFinished || filters.scope !== 'all') return true;
+  if (!['investigated', 'done', 'finished', 'cancelled'].includes(taskLane(task))) return true;
+  return (
+    inTaskScope(task, 'active') ||
+    ['awaiting_plan', 'awaiting_final', 'manual'].includes(task.status) ||
+    !!task.pullRequests?.some((pr) => !['merged', 'closed'].includes(pr.state))
+  );
+}
+
 // With `placed`, cards the user dragged keep their place under the default sort. Cards never
 // placed lead, so new work shows up at the top of its stage.
 export function filteredTasks(
@@ -207,8 +229,7 @@ export function filteredTasks(
     .filter((task) => {
       if (
         (filters.project && !task.workProjects?.some((p) => p.id === filters.project)) ||
-        !inTaskScope(task, filters.scope) ||
-        (filters.stage && taskLane(task) !== filters.stage) ||
+        !inTaskView(task, filters) ||
         (filters.agent && task.currentRun?.harness !== filters.agent)
       )
         return false;

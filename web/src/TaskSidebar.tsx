@@ -1,4 +1,5 @@
 import { scopeNames, type Memory } from './memory';
+import { TaskHandoff } from './TaskHandoff';
 import { useState } from 'react';
 import { useSession } from './Session';
 import { Markdown } from './Markdown';
@@ -119,6 +120,7 @@ export function TaskSidebar({ task }: { task: FullTask }) {
     execution = asObject(task.execution);
   return (
     <aside className="task-sidebar" aria-label="Task context">
+      <TaskHandoff task={task} />
       {!!linked.length && (
         <section className="surface task-project-links">
           <div className="section-heading">
