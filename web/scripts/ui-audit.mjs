@@ -541,6 +541,20 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   await page.getByRole('button', { name: 'Run demo', exact: true }).click();
   await page.getByRole('radio', { name: 'Select Focused repair', exact: true }).waitFor();
   await audit('approach-approval');
+  await page.locator('.task-page-heading .notebook-button').click();
+  const notebook = page.locator('.notebook-modal');
+  await notebook.getByLabel('Markdown notes').fill('# Release checklist\nReview the rollout.');
+  await notebook
+    .getByLabel('Link to pin')
+    .fill('https://example.invalid/issue/' + 'long'.repeat(80));
+  await notebook.getByRole('button', { name: 'Pin link' }).click();
+  await audit('task-notebook');
+  await page.setViewportSize({ width: 320, height: 640 });
+  await notebook.getByRole('button', { name: 'Preview', exact: true }).click();
+  await audit('task-notebook-mobile');
+  await notebook.getByRole('button', { name: 'Save notes' }).click();
+  await notebook.waitFor({ state: 'hidden' });
+  await page.setViewportSize({ width: 1512, height: 982 });
   await page.getByRole('radio', { name: 'Select Focused repair', exact: true }).check();
   await page.getByRole('button', { name: 'Approve approach', exact: true }).click();
   await page.getByRole('button', { name: 'Accept result', exact: true }).waitFor();
@@ -719,6 +733,7 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
     side.x >= 0 && side.y >= 0 && side.x + side.width <= 320 && side.y + side.height <= 568,
   );
   await audit('side-chat-small-screen');
+  assert.ok(await page.locator('.main-shell').evaluate((el) => el.inert));
   await page
     .getByRole('textbox', { name: 'Ask Relay about this task', exact: true })
     .press('Escape');

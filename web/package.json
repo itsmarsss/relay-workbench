@@ -10,7 +10,7 @@
     "test": "node --test --experimental-strip-types src/*.test.ts && node scripts/smoke.mjs",
     "test:e2e": "pnpm run build && node scripts/workflow-e2e.mjs",
     "test:workspace": "pnpm run build && node scripts/workspace-e2e.mjs",
-    "test:ui": "pnpm run build && node scripts/ui-audit.mjs"
+    "test:ui": "pnpm run build && node scripts/context-drop-e2e.mjs && node scripts/ui-audit.mjs"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.11.0",

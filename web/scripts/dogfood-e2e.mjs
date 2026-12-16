@@ -102,6 +102,38 @@ assert.ok(liveGroups([task],0).some(([, , rows])=>rows.some(t=>t.id===task.id)))
 function fixture(testSource) {
   const fs = require('node:fs');
   const { spawnSync } = require('node:child_process');
+  if (process.stdin.isTTY && process.argv.includes('--append-system-prompt-file')) {
+    const flag = (name) => process.argv[process.argv.indexOf(name) + 1];
+    const prompt = fs.readFileSync(flag('--append-system-prompt-file'), 'utf8');
+    for (const part of [
+      'Follow up with design',
+      'Team Blue',
+      'Design checklist',
+      'example.invalid/review',
+      'Waiting on mockups',
+    ]) {
+      if (!prompt.includes(part)) throw Error('Missing task context ' + part);
+    }
+    const resumed = process.argv.includes('--resume');
+    const mode = resumed ? '--resume' : '--session-id';
+    if (!process.argv.includes(mode) || prompt.includes('Trace rendering'))
+      throw Error('Invalid launch');
+    const client = JSON.parse(flag('--mcp-config')).mcpServers.relay;
+    const message = {
+      jsonrpc: '2.0',
+      method: 'tools/call',
+      id: 1,
+      params: { name: 'message_agent', arguments: { target: 'relay', message: mode } },
+    };
+    const reply = spawnSync(client.command, client.args, {
+      input: JSON.stringify(message) + '\n',
+      encoding: 'utf8',
+    });
+    if (JSON.parse(reply.stdout).result.isError) throw Error('Agent reply failed');
+    fs.writeFileSync(resumed ? 'second.txt' : 'first.txt', flag(mode));
+    process.stdin.resume();
+    return;
+  }
   // The interactive CLI receives a literal opening brief, then reads the
   // person's messages from the PTY without Relay's workflow protocol.
   if (process.stdin.isTTY && process.argv.at(-1)?.includes('Context for this session.')) {
@@ -131,6 +163,33 @@ function fixture(testSource) {
     return;
   }
   const input = fs.readFileSync(0, 'utf8');
+  if (process.argv.includes('--input-format')) {
+    console.log(
+      JSON.stringify({
+        type: 'control_response',
+        response: {
+          request_id: 'models',
+          subtype: 'success',
+          response: { models: [{ value: 'fixture-model', displayName: 'Fixture model' }] },
+        },
+      }),
+    );
+    return;
+  }
+  if (process.argv.includes('--print')) {
+    const scoped = process.argv.includes('--strict-mcp-config');
+    if (!input.includes('Follow up with design') || scoped === input.includes('Trace rendering'))
+      throw Error('Unexpected project boundary');
+    if (!scoped && !input.includes('--resume')) throw Error('Missing Relay inbox');
+    console.log(
+      JSON.stringify({
+        type: 'result',
+        is_error: false,
+        result: scoped ? 'Project context received' : 'Workspace context received',
+      }),
+    );
+    return;
+  }
   if (!input.includes('TASK CONTEXT:')) process.exit(0);
   const included = input.includes('Release window Thursday');
   if (input.includes('"title":"Trace rendering"') === included)
@@ -466,6 +525,67 @@ try {
   assert.equal(untouched.attempts.length, 0);
   assert.ok(!untouched.workspaceRoot);
   console.log('Board session passed. Cancel kept the linked draft without preparing a checkout.');
+  tool('update_config', {
+    changes: { harnesses: { claude: { command: executable, enabled: true } } },
+  });
+  tool('message_agent', { target: 'task:' + follow.id, message: 'Waiting on mockups' });
+  await direct.reload();
+  const notes = direct.getByRole('button', { name: 'Follow up with design notes and links' });
+  await notes.click();
+  const book = direct.getByRole('dialog', { name: /Notes and links/ });
+  await book
+    .getByLabel('Markdown notes')
+    .fill('**Design checklist** https://example.invalid/design');
+  await book.getByLabel('Link to pin').fill('https://example.invalid/review');
+  await book.getByRole('button', { name: 'Pin link' }).click();
+  await book.getByRole('button', { name: 'Save notes' }).click();
+  await book.waitFor({ state: 'hidden' });
+  await notes.click();
+  await book.locator('a[href="https://example.invalid/design"]').waitFor();
+  await book.locator('a[href="https://example.invalid/review"]').waitFor();
+  await book.getByText(/Agent messages · 1/).click();
+  await book.getByText('Waiting on mockups').waitFor();
+  await direct.keyboard.press('Escape');
+  await book.waitFor({ state: 'hidden' });
+  let session;
+  for (const marker of ['first.txt', 'second.txt']) {
+    await direct.getByRole('button', { name: 'Talk to agent', exact: true }).click();
+    if (!session) await direct.getByRole('button', { name: 'Open Claude', exact: true }).click();
+    await direct.getByText('You have control', { exact: true }).waitFor();
+    const current = await state(follow.id, 'draft');
+    const id = await until(
+      () => readFile(join(current.workspaceRoot, marker), 'utf8').catch(() => ''),
+      marker,
+    );
+    assert.match(id, /^[0-9a-f-]{36}$/);
+    if (session) assert.equal(id, session);
+    session = id;
+    const received = tool('agent_inbox', {}).messages.at(-1);
+    assert.equal(received.from, 'task:' + follow.id);
+    assert.equal(received.message, marker === 'first.txt' ? '--session-id' : '--resume');
+    await direct
+      .getByRole('button', { name: /^Close .* terminal$/ })
+      .first()
+      .click();
+    await direct.getByText('No terminals open', { exact: true }).waitFor();
+    await direct.reload();
+  }
+  assert.equal((await state(follow.id, 'draft')).attempts.length, 0);
+  console.log('Task agent resumed its conversation, received notes and sent two MCP replies.');
+  await direct.goto(origin + '/#projects?id=' + project.id);
+  await direct.getByRole('button', { name: 'Project agent', exact: true }).click();
+  const chat = direct.getByLabel('Message Relay', { exact: true });
+  await chat.fill('Review linked tasks');
+  await chat.press('Enter');
+  await direct.getByText('Project context received', { exact: true }).first().waitFor();
+  await direct.reload();
+  await direct.getByText('Project context received', { exact: true }).first().waitFor();
+  await direct.goto(origin + '/#relay');
+  await chat.fill('Review all projects');
+  await chat.press('Enter');
+  await direct.getByText('Workspace context received', { exact: true }).first().waitFor();
+  assert.equal(await direct.getByText('Project context received', { exact: true }).count(), 0);
+  console.log('Project and workspace orchestrators received separate, scoped context.');
   assert.deepEqual(errors, []);
   console.log(
     'Session 3 passed. Accepted just one result, preserved direction, other tasks and local work.',
