@@ -11,3 +11,6 @@ playwright-report/
 
 # React migration build output
 web/dist/
+
+# Local developer notes and instructions
+/dev/
