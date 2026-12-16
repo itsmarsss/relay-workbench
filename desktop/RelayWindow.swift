@@ -261,8 +261,8 @@ final class RelayWindow: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let script = """
             (() => {
               const root = document.querySelector('#root') || document.body;
-              return document.readyState === 'complete' && root.innerText.trim().length > 0 &&
-                root.getBoundingClientRect().width > 0 && !!root.querySelector('button, input, main, nav, h1');
+              const ready = root.querySelector('.topbar-actions button[aria-label="New task"]:enabled');
+              return document.readyState === 'complete' && !!ready && ready.getBoundingClientRect().width > 0;
             })()
             """
         web.evaluateJavaScript(script) { result, error in
