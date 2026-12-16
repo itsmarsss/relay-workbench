@@ -13,11 +13,17 @@ const app = join(tmp, 'Relay.app');
 const output = join(build, 'Relay.app');
 const mac = join(app, 'Contents/MacOS');
 const resources = join(app, 'Contents/Resources');
+const minimumOS = '13.0';
 const run = (command, args, cwd = root) =>
   execFileSync(command, args, {
     cwd,
     stdio: 'inherit',
-    env: { ...process.env, MACOSX_DEPLOYMENT_TARGET: '13.0' },
+    env: {
+      ...process.env,
+      MACOSX_DEPLOYMENT_TARGET: minimumOS,
+      // Include the target in Go's build cache key for native SQLite objects.
+      CGO_CFLAGS: `${process.env.CGO_CFLAGS || '-O2 -g'} -mmacosx-version-min=${minimumOS}`,
+    },
   });
 try {
   mkdirSync(mac, { recursive: true });
@@ -49,7 +55,7 @@ try {
     'swiftc',
     '-O',
     '-target',
-    (process.arch === 'arm64' ? 'arm64' : 'x86_64') + '-apple-macosx13.0',
+    (process.arch === 'arm64' ? 'arm64' : 'x86_64') + '-apple-macosx' + minimumOS,
     'desktop/RelayWindow.swift',
     '-o',
     join(mac, 'RelayWindow'),
