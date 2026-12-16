@@ -290,8 +290,14 @@ func TestRepositoryLockSerialisesSharedGitOperations(t *testing.T) {
 	}
 	// A cancelled wait leaves nothing queued, and the lock is free once its holder lets go.
 	cancelled, cancel := context.WithCancel(context.Background())
-	go func() { time.Sleep(50 * time.Millisecond); cancel() }()
-	if err = c.withGitLock(cancelled, id, "fetching", hold(id, nil, nil)); !errors.Is(err, context.Canceled) {
+	defer cancel()
+	// Wait for the lock itself. Resolving the Git directory can take longer than
+	// a fixed delay, especially when several agents are using the machine.
+	gitLockWait = previous
+	go func() { done <- c.withGitLock(cancelled, id, "fetching", hold(id, nil, nil)) }()
+	waitFor(t, func() bool { return c.waitingReason(id) != "" })
+	cancel()
+	if err = <-done; !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled wait: %v", err)
 	}
 	outside.Release()
