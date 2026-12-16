@@ -1,0 +1,56 @@
+.context-drop {
+  margin: 0 0 14px;
+  padding: 8px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  background: var(--sidebar);
+}
+.context-drop:focus-within,
+.context-drop[data-hover='true'] {
+  border-color: var(--accent);
+}
+.context-drop[data-hover='true'] {
+  background: var(--accent-soft);
+}
+.context-source,
+.context-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.context-drop .context-source textarea {
+  font: inherit;
+  color: var(--text);
+  line-height: 1.5;
+  resize: vertical;
+  flex: 1 1 240px;
+  width: 100%;
+  min-width: 0;
+  max-height: 200px;
+  min-height: 34px;
+  padding: 7px;
+  background: var(--surface);
+  border-radius: 5px;
+  border: 1px solid var(--line);
+}
+.context-drop button {
+  min-height: 32px;
+  font-size: 12px;
+}
+.context-drop .context-actions,
+.context-drop small {
+  margin-top: 8px;
+}
+.context-drop .context-actions span {
+  flex: 1 1 180px;
+}
+.context-drop small {
+  display: block;
+}
+.direct-start .context-drop {
+  margin-top: 14px;
+}

@@ -1,3 +1,4 @@
+import { ContextDrop } from './ContextDrop';
 import { useState } from 'react';
 import { Modal } from './Modal';
 import { Notice, useMutation } from './Session';
@@ -134,6 +135,9 @@ export function MemoryEditor({
         Title
         <input required value={draft.title} onChange={(e) => update({ title: e.target.value })} />
       </label>
+      {!row && (
+        <ContextDrop kind="memory" current={draft} onFill={update} disabled={mutation.busy} />
+      )}
       <div className="form-grid">
         <div className="field">
           Scope

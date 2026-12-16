@@ -5555,7 +5555,7 @@ p.error::first-letter,
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-.pr-merged {
+.pr-merged[role='status'] {
   margin-top: 12px;
   padding: 10px 12px;
   border-radius: var(--radius);
@@ -5568,7 +5568,7 @@ p.error::first-letter,
   justify-content: space-between;
   font-size: 13px;
 }
-.pr-merged p {
+.pr-merged[role='status'] p {
   margin: 0;
 }
 .push-preview ul {

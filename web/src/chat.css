@@ -282,3 +282,23 @@
     background: var(--soft);
   }
 }
+
+.relay-conversations.project-chat:not(.compact) {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 1150px;
+  margin-inline: auto;
+}
+.relay-conversations.project-chat .chat-conversation {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.project-chat .chat-header a {
+  font-size: 13px;
+  color: var(--accent);
+}
+.project-chat .chat-header .inline {
+  flex-wrap: wrap;
+}

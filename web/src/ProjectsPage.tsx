@@ -1,3 +1,5 @@
+import { NotebookButton } from './Notebook';
+import { ContextDrop } from './ContextDrop';
 import { useEffect, useRef, useState } from 'react';
 import { columns, inTaskScope, isQueued, taskLane, taskProjects } from './board';
 import { Modal } from './Modal';
@@ -200,6 +202,16 @@ export function ProjectsPage({
             <div className="project-toolbar">
               {back}
               <div>
+                <NotebookButton address={'project:' + project.id} name={project.name} />
+                {!project.archived && (
+                  <button
+                    className="primary"
+                    onClick={() => onNavigate('#relay?project=' + project.id)}
+                  >
+                    <Icon name="relay" size={16} />
+                    Project agent
+                  </button>
+                )}
                 <button
                   disabled={mutation.busy}
                   onClick={() => void save({ ...project, archived: !project.archived })}
@@ -554,6 +566,13 @@ function ProjectDialog({
     project.tasks.find((t) => t.taskId === taskId)?.assignee || '',
   );
   const [name, setName] = useState(project.name);
+  const [profile, setProfile] = useState({
+    goal: project.goal,
+    owner: project.owner,
+    teams: project.teams.join(', '),
+    people: project.people.join(', '),
+    notes: project.notes,
+  });
   const linked = new Set(project.tasks.map((t) => t.taskId));
   const available =
     kind === 'link'
@@ -658,13 +677,25 @@ function ProjectDialog({
                 onChange={(e) => setName(e.target.value)}
               />
             </label>
+            {!project.id && (
+              <ContextDrop
+                kind="project"
+                current={{ name, ...profile }}
+                disabled={busy}
+                onFill={({ name: projectName, ...fields }) => {
+                  if (projectName) setName(projectName);
+                  setProfile({ ...profile, ...fields });
+                }}
+              />
+            )}
             <label className="field">
               Goal
               <textarea
                 aria-label="Goal"
                 name="goal"
                 maxLength={4000}
-                defaultValue={project.goal}
+                value={profile.goal}
+                onChange={(event) => setProfile({ ...profile, goal: event.target.value })}
                 placeholder="What outcome are you working toward?"
               />
             </label>
@@ -674,7 +705,8 @@ function ProjectDialog({
                 <input
                   name="owner"
                   maxLength={160}
-                  defaultValue={project.owner}
+                  value={profile.owner}
+                  onChange={(event) => setProfile({ ...profile, owner: event.target.value })}
                   placeholder="Name or handle"
                 />
               </label>
@@ -682,7 +714,8 @@ function ProjectDialog({
                 Teams
                 <input
                   name="teams"
-                  defaultValue={project.teams.join(', ')}
+                  value={profile.teams}
+                  onChange={(event) => setProfile({ ...profile, teams: event.target.value })}
                   placeholder="Separate with commas"
                 />
               </label>
@@ -691,7 +724,8 @@ function ProjectDialog({
               People
               <input
                 name="people"
-                defaultValue={project.people.join(', ')}
+                value={profile.people}
+                onChange={(event) => setProfile({ ...profile, people: event.target.value })}
                 placeholder="Separate names or handles with commas"
               />
             </label>
@@ -701,7 +735,8 @@ function ProjectDialog({
                 aria-label="Agent notes"
                 name="notes"
                 maxLength={16000}
-                defaultValue={project.notes}
+                value={profile.notes}
+                onChange={(event) => setProfile({ ...profile, notes: event.target.value })}
                 placeholder="Decisions, constraints or links for future work"
               />
             </label>

@@ -1,3 +1,4 @@
+import { NotebookButton } from './Notebook';
 import { withProjects } from './project-links';
 import { matchTasks, taskOption } from './TaskPicker';
 import { assignChatDraft, chatDraft, forgetChatDraft } from './chat-drafts';
@@ -39,6 +40,8 @@ type Chat = {
   id: string;
   name: string;
   taskId?: string;
+  projectId?: string;
+  orchestrator?: boolean;
   // operator: the working agent with shell, files, git and Relay task actions; otherwise Ask Relay.
   mode?: string;
   // Confirmation rules the person allowed for the rest of this chat.
@@ -75,20 +78,30 @@ function setChatURL(id: string) {
   history.replaceState(history.state, '', base + (params.size ? '?' + params.toString() : ''));
 }
 export function ChatPanel({
+  projectId = '',
   taskId = '',
   compact = false,
   persistSelection = true,
 }: {
+  projectId?: string;
   taskId?: string;
   compact?: boolean;
   persistSelection?: boolean;
 }) {
   const { bootstrap, projects = [], draftFromChat, refresh } = useSession(),
     list = useResource<Chat[]>(
-      '/api/chats' + (taskId ? '?taskId=' + encodeURIComponent(taskId) : ''),
+      '/api/chats' +
+        (projectId
+          ? '?projectId=' + encodeURIComponent(projectId)
+          : taskId
+            ? '?taskId=' + encodeURIComponent(taskId)
+            : ''),
     ),
     tasks = useResource<Task[]>('/api/tasks'),
     mutation = useMutation();
+  const project = projects.find((p) => p.id === projectId);
+  const projectTasks = new Set(project?.tasks.map((t) => t.taskId));
+  const scope = projectId ? 'project:' + projectId : taskId;
   const [selected, setSelected] = useState(() => (persistSelection ? requestedChat() : '')),
     [capture, setCapture] = useState<Message | null>(null),
     [remembered, setRemembered] = useState(''),
@@ -114,7 +127,9 @@ export function ChatPanel({
     toggled = useRef(0),
     follow = useRef(true);
   const workspaceAgent = asObject(bootstrap?.config.workspaceAgent),
-    selectedProvider = provider || String(workspaceAgent?.provider || 'claude'),
+    selectedProvider = projectId
+      ? 'claude'
+      : provider || String(workspaceAgent?.provider || 'claude'),
     configuredModel =
       selectedProvider === String(workspaceAgent?.provider || 'claude')
         ? workspaceAgent?.model
@@ -127,8 +142,17 @@ export function ChatPanel({
           providerName(selectedProvider),
       );
   const claudeEnabled = asObject(asObject(bootstrap?.config.harnesses)?.claude)?.enabled === true,
-    newMode: ChatMode = claudeEnabled && preferredMode !== 'ask' ? 'operator' : 'ask';
-  const current = chat.data?.id === selected ? chat.data : null,
+    newMode: ChatMode = projectId
+      ? 'operator'
+      : claudeEnabled && preferredMode !== 'ask'
+        ? 'operator'
+        : 'ask';
+  const current =
+      chat.data?.id === selected &&
+      (chat.data.projectId || '') === projectId &&
+      (chat.data.taskId || '') === taskId
+        ? chat.data
+        : null,
     running = current?.messages?.some((m) => m.status === 'running'),
     queued = current?.messages?.filter((m) => m.status === 'queued') || [],
     waiting = current?.messages?.some((m) => m.approvals?.some((a) => a.status === 'pending')),
@@ -140,12 +164,16 @@ export function ChatPanel({
     operator && selectedProvider !== 'claude'
       ? String(asObject(asObject(bootstrap?.config.harnesses)?.claude)?.model || 'claude')
       : displayModel;
-  const composer = chatDraft(taskId, selected),
+  const composer = chatDraft(scope, selected),
     { text, sending, error: sendError } = useSyncExternalStore(composer.subscribe, composer.read),
     { draft, editing } = text,
     hasTarget =
       !!list.data && (selected ? list.data.some((row) => row.id === selected) : !list.data.length),
-    ready = !!bootstrap && hasTarget && (!selected || !!current);
+    ready =
+      !!bootstrap &&
+      (!projectId || (!!project && !project.archived && claudeEnabled)) &&
+      hasTarget &&
+      (!selected || !!current);
   const active = useRef<string | null>(selected);
   useLayoutEffect(() => {
     active.current = selected;
@@ -187,7 +215,9 @@ export function ChatPanel({
         ? []
         : matchTasks(
             withProjects(
-              (tasks.data || []).filter((t) => !taskId || t.id === taskId),
+              (tasks.data || []).filter((t) =>
+                projectId ? projectTasks.has(t.id) : !taskId || t.id === taskId,
+              ),
               projects,
             ),
             mentionQuery,
@@ -207,7 +237,7 @@ export function ChatPanel({
   }, [persistSelection]);
   useEffect(() => {
     if (list.data && !list.data.some((c) => c.id === selected)) {
-      const id = list.data[0]?.id || '';
+      const id = list.data.find((c) => c.orchestrator)?.id || list.data[0]?.id || '';
       setSelected(id);
       if (persistSelection) setChatURL(id);
     }
@@ -307,15 +337,20 @@ export function ChatPanel({
     if (persistSelection) setChatURL(id);
     setChatListOpen(false);
   }
-  async function create(mode: ChatMode = newMode) {
+  async function create(mode: ChatMode = newMode, orchestrator = false) {
     try {
-      const value = await mutation.run<Chat>('/api/chats', {
-        taskId,
-        name: mode === 'operator' ? 'New operator chat' : 'New conversation',
-        mode: mode === 'operator' ? 'operator' : '',
-      });
+      const value = await mutation.run<Chat>(
+        '/api/chats',
+        projectId || orchestrator
+          ? { orchestrator: true, ...(projectId ? { projectId } : {}) }
+          : {
+              taskId,
+              name: mode === 'operator' ? 'New operator chat' : 'New conversation',
+              mode: mode === 'operator' ? 'operator' : '',
+            },
+      );
       await list.refresh();
-      if (!selected) assignChatDraft(taskId, value.id, composer);
+      if (!selected) assignChatDraft(scope, value.id, composer);
       if (active.current === selected) choose(value.id);
       return value;
     } catch {
@@ -328,7 +363,7 @@ export function ChatPanel({
     if (!draft.trim() || mutation.busy || (running && editing)) return;
     if (!composer.start(text)) return;
     let value = current;
-    if (!value) value = await create();
+    if (!value) value = await create(newMode, !taskId && operator);
     if (!value) {
       composer.finish(text, 'Could not start a conversation.');
       return;
@@ -340,6 +375,7 @@ export function ChatPanel({
       // Sending belongs to the conversation and can run concurrently with another chat.
       await request(`/api/chats/${value.id}/send`, bootstrap.token, {
         revision: running ? 0 : value.revision,
+        ...(running ? { appendAfter: value.messages.at(-1)?.id } : {}),
         question: draft,
         mentions,
         ...(editing ? { revisionOf: editing } : {}),
@@ -395,10 +431,10 @@ export function ChatPanel({
   }
   return (
     <section
-      className={`relay-conversations ${compact ? 'compact' : ''} ${chatListOpen ? 'chat-list-open' : ''} ${!current?.messages.length ? 'empty-conversation' : ''}`}
+      className={`relay-conversations ${projectId ? 'project-chat' : ''} ${compact ? 'compact' : ''} ${chatListOpen ? 'chat-list-open' : ''} ${!current?.messages.length ? 'empty-conversation' : ''}`}
       aria-label={taskId ? 'Ask Relay' : 'Relay conversations'}
     >
-      {!compact && (
+      {!compact && !projectId && (
         <div className="chat-mobile-bar">
           <button
             type="button"
@@ -419,7 +455,7 @@ export function ChatPanel({
           </button>
         </div>
       )}
-      {!compact && (
+      {!compact && !projectId && (
         <aside
           className="chat-navigation"
           ref={chatNavigation}
@@ -431,6 +467,17 @@ export function ChatPanel({
               Chats <span>{list.data?.length || 0}</span>
             </strong>
           </div>
+          {!taskId && claudeEnabled && (
+            <button
+              type="button"
+              className="new-chat-button"
+              disabled={mutation.busy}
+              onClick={() => void create('operator', true)}
+            >
+              <Icon name="relay" size={16} />
+              Relay orchestrator
+            </button>
+          )}
           <button
             type="button"
             className="new-chat-button"
@@ -506,19 +553,46 @@ export function ChatPanel({
             ) : compact ? (
               current && <h2>{current.name}</h2>
             ) : (
-              <h1>{current?.name || 'Relay'}</h1>
+              <h1>{projectId ? project?.name || 'Project agent' : current?.name || 'Relay'}</h1>
             )}
           </div>
           <div className="inline">
+            {projectId && (
+              <>
+                <a href={'#projects?id=' + encodeURIComponent(projectId)}>View project</a>
+                <NotebookButton address={scope} name={project?.name || 'Project'} />
+                {current && (
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label="Project conversation settings"
+                    onClick={() => {
+                      setRename(current.name);
+                      setRenaming(current);
+                    }}
+                  >
+                    <Icon name="more" size={16} />
+                  </button>
+                )}
+              </>
+            )}
             <span
               className={`chat-mode ${operator ? 'operator' : 'ask'}`}
               title={
-                operator
-                  ? 'Operator: works in your tools and asks before pushing, posting or deleting'
-                  : 'Ask: reads and answers; changes go through proposals'
+                projectId
+                  ? 'Coordinates linked tasks using Relay tools'
+                  : operator
+                    ? 'Operator: works in your tools and asks before pushing, posting or deleting'
+                    : 'Ask: reads and answers; changes go through proposals'
               }
             >
-              {operator ? 'Operator' : 'Ask'}
+              {projectId
+                ? 'Project agent'
+                : current?.orchestrator
+                  ? 'Workspace agent'
+                  : operator
+                    ? 'Operator'
+                    : 'Ask'}
             </span>
             {compact && (
               <button
@@ -550,6 +624,9 @@ export function ChatPanel({
             setBehind(!follow.current);
           }}
         >
+          {projectId && project?.archived && (
+            <Notice>Restore this project to continue the conversation.</Notice>
+          )}
           {capture && bootstrap && (
             <MemoryEditor
               edit={{
@@ -587,13 +664,15 @@ export function ChatPanel({
             {(!current || current.messages.length === 0) && (
               <div className="chat-welcome">
                 <h2>
-                  {operator
-                    ? taskId
-                      ? 'What should I do on this task?'
-                      : 'What should I get done?'
-                    : taskId
-                      ? 'Ask about this task'
-                      : 'What are we working on?'}
+                  {projectId
+                    ? 'What should we coordinate?'
+                    : operator
+                      ? taskId
+                        ? 'What should I do on this task?'
+                        : 'What should I get done?'
+                      : taskId
+                        ? 'Ask about this task'
+                        : 'What are we working on?'}
                 </h2>
                 {taskId && (
                   <p>
@@ -602,7 +681,17 @@ export function ChatPanel({
                       : 'Inspect the task and its worktree without interrupting the pipeline.'}
                   </p>
                 )}
-                {!taskId && operator && (
+                {projectId && (
+                  <p>
+                    {project?.goal ||
+                      'Review linked tasks, discuss decisions and coordinate agents.'}{' '}
+                    · {projectTasks.size} linked tasks
+                  </p>
+                )}
+                {projectId && !claudeEnabled && (
+                  <p>Enable Claude in Agents to start this project conversation.</p>
+                )}
+                {!taskId && !projectId && operator && (
                   <p>
                     Your agent with its usual tools, plus Relay: it can fix things directly or
                     start, retry and update tasks. It stops and asks before anything leaves this
@@ -611,23 +700,29 @@ export function ChatPanel({
                 )}
                 {(!taskId || operator) && (
                   <div className="chat-starters">
-                    {(operator
-                      ? taskId
-                        ? [
-                            'Is this ready to push?',
-                            'Why is this task stuck?',
-                            'Fix the failing check',
-                          ]
+                    {(projectId
+                      ? [
+                          'Summarize progress and blockers',
+                          'Which tasks can run in parallel?',
+                          'Check for agent messages',
+                        ]
+                      : operator
+                        ? taskId
+                          ? [
+                              'Is this ready to push?',
+                              'Why is this task stuck?',
+                              'Fix the failing check',
+                            ]
+                          : [
+                              'What needs my attention?',
+                              'Update branches that are behind main',
+                              'Retry tasks blocked by flaky checks',
+                            ]
                         : [
                             'What needs my attention?',
-                            'Update branches that are behind main',
-                            'Retry tasks blocked by flaky checks',
+                            'Check the active workflows',
+                            'Help me plan my next task',
                           ]
-                      : [
-                          'What needs my attention?',
-                          'Check the active workflows',
-                          'Help me plan my next task',
-                        ]
                     ).map((text) => (
                       <button
                         key={text}
@@ -937,53 +1032,61 @@ export function ChatPanel({
           footer={<button className="primary">Done</button>}
         >
           <p className="muted">Model and effort apply to the next message in this view.</p>
-          <label className="field">
-            New chats
-            <Select
-              label="Mode for new chats"
-              value={newMode}
-              options={[
-                {
-                  value: 'operator',
-                  label: 'Operator',
-                  detail: 'Works with your tools; asks before pushing, posting or deleting',
-                  disabled: !claudeEnabled,
-                },
-                { value: 'ask', label: 'Ask', detail: 'Reads and answers; changes need proposals' },
-              ]}
-              onChange={(value) => {
-                const mode = value === 'ask' ? 'ask' : 'operator';
-                setPreferredMode(mode);
-                try {
-                  localStorage.setItem(modeKey, mode);
-                } catch {}
-              }}
-            />
-          </label>
+          {!projectId && (
+            <label className="field">
+              New chats
+              <Select
+                label="Mode for new chats"
+                value={newMode}
+                options={[
+                  {
+                    value: 'operator',
+                    label: 'Operator',
+                    detail: 'Works with your tools; asks before pushing, posting or deleting',
+                    disabled: !claudeEnabled,
+                  },
+                  {
+                    value: 'ask',
+                    label: 'Ask',
+                    detail: 'Reads and answers; changes need proposals',
+                  },
+                ]}
+                onChange={(value) => {
+                  const mode = value === 'ask' ? 'ask' : 'operator';
+                  setPreferredMode(mode);
+                  try {
+                    localStorage.setItem(modeKey, mode);
+                  } catch {}
+                }}
+              />
+            </label>
+          )}
           {current?.allowed?.length ? (
             <p className="muted">
               Allowed without asking in this chat: {current.allowed.join(', ')}
             </p>
           ) : null}
-          <label className="field">
-            Agent
-            <Select
-              label="Chat agent"
-              value={selectedProvider}
-              options={['codex', 'claude', 'pi'].map((value) => ({
-                value,
-                label: value === 'codex' ? 'Codex' : value === 'claude' ? 'Claude' : 'Pi',
-                icon: <ProviderIcon provider={value} size={22} />,
-                disabled:
-                  asObject(asObject(bootstrap?.config.harnesses)?.[value])?.enabled !== true,
-              }))}
-              onChange={(value) => {
-                setProvider(value);
-                setModel('');
-                setEffort('');
-              }}
-            />
-          </label>
+          {!projectId && (
+            <label className="field">
+              Agent
+              <Select
+                label="Chat agent"
+                value={selectedProvider}
+                options={['codex', 'claude', 'pi'].map((value) => ({
+                  value,
+                  label: value === 'codex' ? 'Codex' : value === 'claude' ? 'Claude' : 'Pi',
+                  icon: <ProviderIcon provider={value} size={22} />,
+                  disabled:
+                    asObject(asObject(bootstrap?.config.harnesses)?.[value])?.enabled !== true,
+                }))}
+                onChange={(value) => {
+                  setProvider(value);
+                  setModel('');
+                  setEffort('');
+                }}
+              />
+            </label>
+          )}
           <label className="field">
             Model
             <ModelSelect provider={selectedProvider} value={model} onChange={setModel} />
@@ -1055,7 +1158,7 @@ export function ChatPanel({
             void mutation
               .run(`/api/chats/${deleting.id}`, { revision: deleting.revision }, 'DELETE')
               .then(() => {
-                forgetChatDraft(taskId, deleting.id);
+                forgetChatDraft(scope, deleting.id);
                 setDeleting(null);
                 return list.refresh();
               })
@@ -1079,8 +1182,8 @@ export function ChatPanel({
     </section>
   );
 }
-export function RelayPage() {
-  return <ChatPanel />;
+export function RelayPage({ projectId = '' }: { projectId?: string }) {
+  return <ChatPanel projectId={projectId} />;
 }
 const askWidthKey = 'relay-ask-width';
 // Docked beside the page the conversation leaves the task at least 920px; on narrower windows it
@@ -1109,6 +1212,23 @@ export function SideChat({ taskId }: { taskId: string }) {
     [slot, setSlot] = useState<HTMLElement | null>(null);
   const launcher = useRef<HTMLButtonElement>(null),
     drag = useRef<{ x: number; width: number } | null>(null);
+  // When the conversation covers the entire screen, its siblings must also
+  // leave keyboard navigation until the task becomes visible again.
+  const fullscreen = open && width >= viewport;
+  useEffect(() => {
+    if (!slot || !fullscreen) return;
+    const behind = Array.from(
+      slot.parentElement!.querySelectorAll<HTMLElement>(
+        ':scope > .sidebar, :scope > .main-shell, :scope > .confirm-pending-pill',
+      ),
+    ).filter((element) => !element.inert);
+    behind.forEach((element) => (element.inert = true));
+    if (!slot.contains(document.activeElement))
+      slot.querySelector<HTMLElement>('textarea')?.focus({ preventScroll: true });
+    return () => {
+      behind.forEach((element) => (element.inert = false));
+    };
+  }, [slot, fullscreen]);
   useEffect(() => {
     setSlot(document.getElementById('ask-dock'));
     const followURL = () =>
@@ -1134,8 +1254,11 @@ export function SideChat({ taskId }: { taskId: string }) {
     if (next) params.set('ask', '1');
     else params.delete('ask');
     history.replaceState(history.state, '', base + (params.size ? '?' + params.toString() : ''));
-    if (!next) launcher.current?.focus({ preventScroll: true });
-    else
+    if (!next) {
+      const restore = () => launcher.current?.focus({ preventScroll: true });
+      if (fullscreen) requestAnimationFrame(restore);
+      else restore();
+    } else
       requestAnimationFrame(() =>
         document
           .querySelector<HTMLElement>(`#side-chat-${CSS.escape(taskId)} textarea`)

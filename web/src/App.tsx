@@ -1,3 +1,4 @@
+import { NotebookButton } from './Notebook';
 import { QuickSwitch } from './QuickSwitch';
 import { readVisits, remember, taskDestinations } from './switcher';
 import { useConfirmationNotifications, useTaskNotifications } from './Notifications';
@@ -130,7 +131,7 @@ export default function App() {
   const projectId =
     (route.kind === 'projects'
       ? projectQuery.get('id')
-      : ['tasks', 'overview', 'direct'].includes(route.kind)
+      : ['tasks', 'overview', 'direct', 'relay'].includes(route.kind)
         ? projectQuery.get('project')
         : null) || '';
   const visitID = route.kind === 'task' ? route.id : '';
@@ -232,6 +233,24 @@ export default function App() {
     document.title = pageTitle('Relay — Development workbench', waiting, confirmations);
   }, [waiting, confirmations]);
   useConfirmationNotifications(inbox.items);
+  useEffect(() => {
+    function desktop(event: Event) {
+      const command = (event as CustomEvent<string>).detail;
+      if (command === 'relay' && relayOpen) {
+        setRelayOpen(false);
+        return;
+      }
+      if (document.querySelector('dialog[open]')) return;
+      if (command === 'new-task') setDraftOpen(true);
+      if (command === 'quick-switch') setJumpOpen(true);
+      if (command === 'relay') setRelayOpen(true);
+      if (command === 'direct') location.hash = 'direct';
+      if (command === 'notes')
+        document.querySelector<HTMLButtonElement>('.topbar-actions .notebook-button')?.click();
+    }
+    window.addEventListener('relay-desktop', desktop);
+    return () => window.removeEventListener('relay-desktop', desktop);
+  }, [relayOpen]);
   useEffect(ignoreStrayFileDrops, []);
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -289,8 +308,8 @@ export default function App() {
     setRoute(parseRoute(hash));
     setModal(null);
   }
-  function talk(task: { id: string }) {
-    requestAgentTerminal(task.id);
+  function talk(task: { id: string }, choose = false) {
+    requestAgentTerminal(task.id, choose);
     navigate('#task/' + task.id + '/terminals');
   }
   function editRepository(profile?: RepositoryProfile) {
@@ -581,6 +600,7 @@ export default function App() {
                   </span>
                 </nav>
                 <div className="topbar-actions">
+                  <NotebookButton compact />
                   <button
                     className="jump-trigger"
                     aria-label="Jump to a task, project or page"
@@ -740,7 +760,7 @@ export default function App() {
                     <p>Loading settings…</p>
                   )
                 ) : route.kind === 'relay' ? (
-                  <RelayPage />
+                  <RelayPage key={projectId} projectId={projectId} />
                 ) : route.kind === 'repositories' ? (
                   bootstrap ? (
                     <RepositoriesPage

@@ -1,0 +1,104 @@
+dialog.editor-modal.notebook-modal {
+  width: min(980px, 96vw);
+  max-width: 96vw;
+}
+.notebook-modal header h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notebook-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 20px;
+}
+.notebook-modal .notebook-grid .section-heading {
+  min-height: 36px;
+  margin-bottom: 8px;
+}
+.notebook-grid h3,
+.notebook-grid h4 {
+  margin: 0;
+  font-size: 14px;
+}
+.notebook-grid h4 {
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.notebook-grid section {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.notebook-grid section + section {
+  max-height: min(54vh, 580px);
+  overflow: auto;
+}
+.notebook-modal .notebook-grid textarea,
+.notebook-preview {
+  width: 100%;
+  height: clamp(210px, 45vh, 520px);
+  overflow: auto;
+  font-size: 14px;
+  line-height: 1.55;
+  resize: vertical;
+  padding: 12px;
+}
+.notebook-grid textarea {
+  font-family: ui-monospace, monospace;
+}
+.notebook-url,
+.notebook-pin {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.notebook-pin input {
+  min-width: 0;
+  flex: 1;
+}
+.notebook-url {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+.notebook-url a {
+  flex: 1;
+  min-width: 0;
+  color: var(--accent);
+  font-size: 13px;
+}
+.notebook-url a > * {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.notebook-url a span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.notebook-inbox article,
+.notebook-conflict {
+  background: var(--sidebar);
+  padding: 12px;
+  margin-block: 8px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.notebook-inbox article p,
+.notebook-conflict pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.notebook-modal summary {
+  cursor: pointer;
+}
+@media (max-width: 740px) {
+  .notebook-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .notebook-modal .notebook-grid textarea,
+  .notebook-preview {
+    height: 28vh;
+  }
+}

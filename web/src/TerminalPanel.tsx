@@ -1,3 +1,4 @@
+import './terminal-display.css';
 import { terminalChunk } from './terminal-input';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useResource, useSession, request, Notice } from './Session';
@@ -11,6 +12,9 @@ import { asObject, asText } from './task-data';
 import type { FullTask } from './TaskExtras';
 
 export type LiveTerminal = {
+  taskAgent?: boolean;
+  taskAgentSessionId?: string;
+  repositoryId?: string;
   available: boolean;
   starting?: boolean;
   openingId?: string;
@@ -101,6 +105,7 @@ export function Screen({
         // Rows touch, so block-drawing characters join up instead of leaving stripes.
         lineHeight: 1,
         scrollback: 5000,
+        minimumContrastRatio: 4.5,
         screenReaderMode: true,
         theme: terminalTheme(),
       });
@@ -162,12 +167,55 @@ export function Screen({
         typed += data;
         flush();
       });
+      // With accessibility enabled, xterm leaves insertText events without a keydown
+      // unhandled. Mobile keyboards and the system emoji picker use exactly that path.
+      // Leave keypresses, composition and clipboard handling to xterm itself.
+      const input = term.textarea;
+      if (info.interactive && input) {
+        let keyDown = false;
+        input.addEventListener('keydown', () => {
+          keyDown = true;
+        });
+        input.addEventListener('keyup', () => {
+          keyDown = false;
+        });
+        input.addEventListener('blur', () => {
+          keyDown = false;
+        });
+        input.addEventListener('input', (event) => {
+          if (
+            !keyDown &&
+            event instanceof InputEvent &&
+            !event.isComposing &&
+            event.inputType === 'insertText' &&
+            event.data
+          )
+            term.input(event.data, true);
+        });
+      }
       // A tmux resize produces a fresh snapshot, even for the same size. Only
       // request a new size after this viewer's dimensions or active window change.
-      let lastSize = '';
+      let lastSize = '',
+        pane = '',
+        restoring = false;
+      const scrollDistance = () => {
+        const buffer = term.buffer.active;
+        return buffer.viewportY < buffer.baseY ? buffer.length - buffer.viewportY : 0;
+      };
+      const restoreScroll = (distance: number) => {
+        if (distance) term.scrollToLine(Math.max(0, term.buffer.active.length - distance));
+      };
       const resize = () => {
-        if (!disposed && host.current && host.current.clientWidth > 80) {
+        if (
+          !disposed &&
+          !restoring &&
+          host.current &&
+          host.current.clientWidth > 80 &&
+          host.current.clientHeight > 0
+        ) {
+          const distance = scrollDistance();
           fit.fit();
+          restoreScroll(distance);
           if (!info.interactive || !connected) return;
           const cols = Math.max(20, Math.min(500, term.cols));
           const rows = Math.max(5, Math.min(200, term.rows));
@@ -182,16 +230,27 @@ export function Screen({
       const place = () => {
         const element = host.current,
           page = element?.closest<HTMLElement>('main.page-main');
-        if (!element || !page || !element.closest('.task-detail-panel')) return;
+        if (!element || !element.clientWidth) return;
+        const viewport = window.visualViewport;
+        const height = viewport && viewport.scale === 1 ? viewport.height : window.innerHeight;
+        if (element.closest('.terminal-frame[data-full="true"]')) {
+          element
+            .closest<HTMLElement>('.terminal-frame')
+            ?.style.setProperty('--terminal-full-height', height + 'px');
+          return;
+        }
+        if (!page || !element.closest('.task-detail-panel')) return;
         const top = element.getBoundingClientRect().top + page.scrollTop;
         element.style.setProperty(
           '--terminal-height',
-          `${Math.max(260, Math.round(window.innerHeight - top - 28))}px`,
+          `${Math.max(180, Math.round(height - top - 28))}px`,
         );
       };
       place();
       window.addEventListener('resize', place);
+      window.visualViewport?.addEventListener('resize', place);
       const observer = new ResizeObserver(() => {
+        place();
         clearTimeout(resizeTimer);
         resizeTimer = window.setTimeout(resize, 100);
       });
@@ -206,12 +265,24 @@ export function Screen({
           if (!response.ok || !response.body) throw new Error('Could not connect to terminal');
           const reader = response.body.getReader(),
             decoder = new TextDecoder();
-          let pending = '';
+          let pending = '',
+            buffered = 0;
+          let drained = Promise.resolve();
+          const write = (data: Uint8Array) => {
+            buffered += data.length;
+            drained = new Promise<void>((resolve) =>
+              term.write(data, () => {
+                buffered -= data.length;
+                resolve();
+              }),
+            );
+          };
           while (!disposed) {
             const { value, done } = await reader.read();
             if (done) break;
             pending += decoder.decode(value, { stream: true });
-            if (pending.length > 2 * 1024 * 1024)
+            // tmux captures up to 8 MiB of ANSI data before base64 encoding.
+            if (pending.length > 12 * 1024 * 1024)
               throw new Error('Terminal stream exceeded buffer');
             let end: number;
             while ((end = pending.indexOf('\n\n')) >= 0) {
@@ -230,20 +301,32 @@ export function Screen({
                 windowsChanged.current();
               }
               if (!['snapshot', 'output'].includes(message.type)) continue;
-              if (message.type === 'snapshot') {
-                if (!lastSize) lastSize = message.cols + 'x' + message.rows;
-                term.resize(message.cols, message.rows);
-                if (ended || inputFailed) return;
-                connected = true;
-                flush();
-                setStatus(info.interactive ? 'You have control' : 'Live · viewing agent output');
+              const data = Uint8Array.from(atob(message.data), (char) => char.charCodeAt(0));
+              if (message.type === 'output') {
+                write(data);
+                if (buffered >= 256 * 1024) await drained;
+                continue;
               }
-              term.write(
-                Uint8Array.from(atob(message.data), (char) => char.charCodeAt(0)),
-                () => {
-                  if (message.type === 'snapshot' && info.interactive) resize();
-                },
-              );
+              // A resize must not reflow the preceding pane's pending output or race
+              // the new snapshot. xterm writes asynchronously, especially with history.
+              await drained;
+              if (disposed || ended || inputFailed) return;
+              const distance = pane === message.pane ? scrollDistance() : 0;
+              pane = message.pane;
+              restoring = true;
+              if (!lastSize) lastSize = message.cols + 'x' + message.rows;
+              term.resize(message.cols, message.rows);
+              if (data.length) {
+                write(data);
+                await drained;
+                if (disposed || inputFailed) return;
+              }
+              restoring = false;
+              connected = true;
+              resize();
+              restoreScroll(distance);
+              flush();
+              setStatus(info.interactive ? 'You have control' : 'Live · viewing agent output');
             }
           }
           if (!disposed && !ended) {
@@ -265,6 +348,7 @@ export function Screen({
         clearTimeout(resizeTimer);
         observer.disconnect();
         window.removeEventListener('resize', place);
+        window.visualViewport?.removeEventListener('resize', place);
         themed.disconnect();
         listener.dispose();
         term.dispose();
@@ -394,15 +478,12 @@ function AgentLive({ taskId, attemptId }: { taskId: string; attemptId: string })
   );
 }
 const lastAgentKey = 'relay-terminal-agent';
-const openAgentKey = 'relay-open-agent',
-  openAgentEvent = 'relay-open-agent';
-// The one way into a task's own terminal: show the Terminal tab and, unless a terminal is
-// already open there, ask how to open one. Kept in session storage too, for a panel that
-// mounts after the request.
-export function requestAgentTerminal(taskId: string) {
-  try {
-    sessionStorage.setItem(openAgentKey, taskId);
-  } catch {}
+const openAgentEvent = 'relay-open-agent';
+// Only an explicit action in this document can launch a native process.
+// A reload or a bookmarked terminal URL only reconnects.
+let pendingOpen: { taskId: string; choose: boolean; until: number } | null = null;
+export function requestAgentTerminal(taskId: string, choose = false) {
+  pendingOpen = { taskId, choose, until: Date.now() + 30000 };
   window.dispatchEvent(new CustomEvent(openAgentEvent, { detail: taskId }));
 }
 // Remember the preferred CLI independently of shells opened in other windows.
@@ -436,6 +517,9 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
   const current = useResource<FullTask>(`/api/tasks/${taskId}`),
     live = useResource<LiveTerminal>(`/api/tasks/${taskId}/terminal`),
     mutation = useMutation();
+  const [confirmAgent, setConfirmAgent] = useState<null | { fresh: boolean; revision: string }>(
+    null,
+  );
   const [connection, setConnection] = useState(0),
     // Which dialog is open: taking control of the task, or adding a terminal beside the others.
     [opening, setOpening] = useState<'' | 'control' | 'window'>(''),
@@ -546,9 +630,46 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
     setMode(canOpenAgent ? 'agent' : 'control');
     setOpening(canAdd ? 'window' : 'control');
   }
-  // "Talk to agent" in the task header lands here: every click, not only the first, is a
-  // request. With a terminal already open it simply shows that terminal; otherwise it asks how
-  // to open one.
+  const persistent = canOpenAgent && agents.includes('claude');
+  const primaryRepo = task?.repository?.id || '';
+  const rememberKey = 'relay-task-claude-v1';
+  async function launchTaskAgent(fresh = false, confirmed = false) {
+    if (!task?.taskRevision || !persistent || mutation.busy) return;
+    let agreed = false;
+    try {
+      agreed = localStorage.getItem(rememberKey) === 'on';
+    } catch {}
+    const setup =
+      draft &&
+      rows.some(
+        (row) =>
+          row?.setupCompleted !== true &&
+          Array.isArray(asObject(row?.repository)?.setup) &&
+          (asObject(row?.repository)?.setup as unknown[]).length,
+      );
+    if (!confirmed && (!agreed || fresh || attached.length || interrupted.length || setup)) {
+      setRetrySetup(false);
+      setConfirmAgent({ fresh, revision: task.taskRevision });
+      return;
+    }
+    try {
+      await mutation.run('/api/tasks/' + taskId + '/agent-terminal', {
+        taskRevision: confirmed ? confirmAgent?.revision : task.taskRevision,
+        repositoryId: primaryRepo,
+        provider: 'claude',
+        taskAgent: true,
+        ...(fresh ? { freshTaskAgent: true } : {}),
+        ...(interrupted.length && retrySetup ? { retryInterruptedSetup: true } : {}),
+      });
+      try {
+        localStorage.setItem(rememberKey, 'on');
+      } catch {}
+      setConfirmAgent(null);
+      void live.refresh();
+    } catch {
+      void current.refresh();
+    }
+  }
   const [requests, setRequests] = useState(0);
   useEffect(() => {
     const onRequest = (event: Event) => {
@@ -558,22 +679,29 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
     return () => window.removeEventListener(openAgentEvent, onRequest);
   }, [taskId]);
   useEffect(() => {
-    let wanted = '';
-    try {
-      wanted = sessionStorage.getItem(openAgentKey) || '';
-    } catch {}
-    if (wanted !== taskId || !task || live.loading) return;
-    try {
-      sessionStorage.removeItem(openAgentKey);
-    } catch {}
-    if (terminal || starting) {
+    if (
+      !pendingOpen ||
+      pendingOpen.taskId !== taskId ||
+      task?.id !== taskId ||
+      live.loading ||
+      !bootstrap
+    )
+      return;
+    if (terminal || starting || live.error || pendingOpen.until < Date.now()) {
+      pendingOpen = null;
       setOpening('');
       return;
     }
-    if (!canOpenAgent && !lost) return;
+    if (catalog.loading || (!canOpenAgent && !lost)) return;
+    const choose = pendingOpen.choose;
+    pendingOpen = null;
+    if (!choose && persistent) {
+      void launchTaskAgent();
+      return;
+    }
     const remembered = lastAgent();
     showDialog(remembered && agents.includes(remembered) ? remembered : agents[0] || '');
-  }, [taskId, !!task, live.loading, canOpenAgent, requests]);
+  }, [taskId, task?.id, live.loading, canOpenAgent, requests, catalog.loading, !!bootstrap]);
   async function windowAction(body: Record<string, unknown>) {
     await mutation.run(`/api/tasks/${taskId}/terminal-window`, {
       session: terminal?.session,
@@ -602,7 +730,9 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
             {task?.status === 'manual'
               ? 'You have control · automation is paused'
               : live.data?.agent
-                ? 'Your terminal · Relay runs no stage on this task while it is open'
+                ? live.data.taskAgent
+                  ? 'Claude · Task conversation · Workflow paused while open'
+                  : 'Your terminal · Relay runs no stage on this task while it is open'
                 : terminal
                   ? 'Watching the agent · open a terminal to take control'
                   : draft
@@ -664,7 +794,7 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
       {memorySaved && (
         <small role="status">Memory saved. You can include it in a new agent brief.</small>
       )}
-      {(live.error || current.error || (!opening && mutation.error)) && (
+      {(live.error || current.error || (!opening && !confirmAgent && mutation.error)) && (
         <Notice>{live.error || current.error || mutation.error}</Notice>
       )}
       {terminal ? (
@@ -798,18 +928,40 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
           )}
           {(canOpenAgent || canTakeover) && (
             <div className="inline">
+              {persistent && (
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={mutation.busy}
+                  onClick={() => void launchTaskAgent()}
+                >
+                  <ProviderIcon provider="claude" size={16} />
+                  Talk to Claude
+                </button>
+              )}
+              {persistent && live.data?.taskAgent && (
+                <button
+                  type="button"
+                  disabled={mutation.busy}
+                  onClick={() => void launchTaskAgent(true)}
+                >
+                  Start fresh
+                </button>
+              )}
               {canOpenAgent &&
-                agents.map((name, index) => (
-                  <button
-                    key={name}
-                    className={index === 0 ? 'primary' : undefined}
-                    disabled={mutation.busy}
-                    onClick={() => showDialog(name)}
-                  >
-                    <ProviderIcon provider={name} size={16} />
-                    {providerName(name)}…
-                  </button>
-                ))}
+                agents
+                  .filter((a) => a !== 'claude')
+                  .map((name, index) => (
+                    <button
+                      key={name}
+                      className={!persistent && index === 0 ? 'primary' : undefined}
+                      disabled={mutation.busy}
+                      onClick={() => showDialog(name)}
+                    >
+                      <ProviderIcon provider={name} size={16} />
+                      {providerName(name)}…
+                    </button>
+                  ))}
               {add}
             </div>
           )}
@@ -820,6 +972,90 @@ export function TerminalPanel({ taskId }: { taskId: string }) {
           <summary>Attach from your own terminal</summary>
           <code>{terminal.attachCommand}</code>
         </details>
+      )}
+      {confirmAgent && (
+        <Modal
+          title={
+            confirmAgent.fresh
+              ? 'Start a fresh Claude conversation?'
+              : 'Open this task’s Claude agent'
+          }
+          onClose={() => setConfirmAgent(null)}
+          footer={
+            <>
+              <button
+                type="button"
+                disabled={mutation.busy}
+                onClick={() => {
+                  setConfirmAgent(null);
+                  showDialog('claude');
+                }}
+              >
+                Other terminal options
+              </button>
+              <button
+                type="button"
+                className="primary"
+                disabled={
+                  !persistent ||
+                  mutation.busy ||
+                  confirmAgent.revision !== task?.taskRevision ||
+                  (!!interrupted.length && !retrySetup)
+                }
+                onClick={() => void launchTaskAgent(confirmAgent.fresh, true)}
+              >
+                {confirmAgent.fresh ? 'Start fresh' : 'Open Claude'}
+              </button>
+            </>
+          }
+        >
+          {confirmAgent.fresh && (
+            <p>
+              A separate conversation will become the default for this task. Your files and the old
+              Claude history stay in place.
+            </p>
+          )}
+          <p>
+            Claude runs in {task?.repository?.name} with its own permissions. It can edit files and
+            receives task details, approved memories, project context, notes and agent messages
+            through Relay.
+          </p>
+          <p>
+            Next time, Talk to agent reopens this conversation automatically. Use New terminal for a
+            separate session.
+          </p>
+          {draft && (
+            <p>
+              Relay prepares the task’s repositories and runs any configured setup. No workflow
+              stages start.
+            </p>
+          )}
+          {!!attached.length && (
+            <p>
+              <strong>Attached checkout.</strong> Edits affect the original working files.
+            </p>
+          )}
+          {!!interrupted.length && (
+            <>
+              <p>
+                Inspect retained files in{' '}
+                {interrupted.map((e) => asText(e?.workspaceRoot)).join(', ')} before retrying.
+              </p>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={retrySetup}
+                  onChange={(e) => setRetrySetup(e.target.checked)}
+                />
+                I inspected the files. Retry setup.
+              </label>
+            </>
+          )}
+          {confirmAgent.revision !== task?.taskRevision && (
+            <Notice>This task changed. Close and reopen to review it.</Notice>
+          )}
+          {mutation.error && <Notice>{mutation.error}</Notice>}
+        </Modal>
       )}
       {opening && (
         <Modal

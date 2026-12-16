@@ -1,3 +1,4 @@
+import { ContextDrop } from './ContextDrop';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Project } from './projects';
 import { projectFields, projectOptions } from './project-links';
@@ -456,6 +457,16 @@ export function DraftComposer({
           autoFocus
         />
       </label>
+      <ContextDrop
+        kind="task"
+        current={{ title, description, ticket }}
+        disabled={busy || importing || uploads.busy}
+        onFill={(fields) => {
+          if (fields.title) setTitle(fields.title);
+          if (fields.description) setDescription(fields.description);
+          if (fields.ticket) setTicket(fields.ticket);
+        }}
+      />
       {(workProjects.some((p) => !p.archived) || projectId) && (
         <div className="field">
           Project

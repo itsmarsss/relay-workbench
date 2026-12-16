@@ -1,3 +1,4 @@
+import { ContextDrop } from './ContextDrop';
 import { useState } from 'react';
 import { projectFields, projectOptions } from './project-links';
 import { canTalkToAgent, type Project } from './projects';
@@ -20,12 +21,15 @@ export function DirectPage({
   config?: RelayConfig;
   projectId: string;
   onCreate: (data: Record<string, unknown>) => Promise<Task>;
-  onTalk: (task: Task) => void;
+  onTalk: (task: Task, choose?: boolean) => void;
   onNavigate: (hash: string) => void;
 }) {
   const repos = config?.repositories || [];
   const [repository, setRepository] = useState(''),
     [title, setTitle] = useState(''),
+    [ticket, setTicket] = useState(''),
+    [description, setDescription] = useState(''),
+    [showContext, setShowContext] = useState(false),
     [query, setQuery] = useState(''),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -50,9 +54,11 @@ export function DirectPage({
       const task = await onCreate({
         title: title.trim() || ('Session in ' + repo.name).slice(0, 240),
         repositoryId: repo.id,
+        ...(ticket.trim() ? { ticket: ticket.trim() } : {}),
+        ...(description.trim() ? { description } : {}),
         ...projectFields(projects, projectId),
       });
-      onTalk(task);
+      onTalk(task, true);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not create session.');
     } finally {
@@ -105,6 +111,37 @@ export function DirectPage({
           </>
         ) : (
           <>
+            <ContextDrop
+              kind="task"
+              current={{ title, ticket, description }}
+              disabled={busy}
+              onFill={(fields) => {
+                if (fields.title) setTitle(fields.title);
+                if (fields.ticket) setTicket(fields.ticket);
+                if (fields.description) setDescription(fields.description);
+                setShowContext(true);
+              }}
+            />
+            {showContext && (
+              <>
+                <label className="field">
+                  Issue link or reference
+                  <input
+                    maxLength={2000}
+                    value={ticket}
+                    onChange={(event) => setTicket(event.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  Task description
+                  <textarea
+                    maxLength={50000}
+                    value={description}
+                    onChange={(event) => setDescription(event.target.value)}
+                  />
+                </label>
+              </>
+            )}
             <div className="direct-fields">
               <div className="field">
                 Repository

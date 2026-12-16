@@ -5,10 +5,12 @@ export function Markdown({
   text,
   breaks = false,
   fileHref,
+  parentHeading,
 }: {
   text: string;
   breaks?: boolean;
   fileHref?: (path: string) => string | null;
+  parentHeading?: number;
 }) {
   const [image, setImage] = useState<{ src: string; alt: string } | null>(null);
   return (
@@ -23,7 +25,7 @@ export function Markdown({
             setImage({ src: img.src, alt: img.alt });
           }
         }}
-        dangerouslySetInnerHTML={{ __html: markdown(text, breaks, fileHref) }}
+        dangerouslySetInnerHTML={{ __html: markdown(text, breaks, fileHref, parentHeading) }}
       />
       {image && (
         <Modal title={image.alt || 'Image'} onClose={() => setImage(null)}>

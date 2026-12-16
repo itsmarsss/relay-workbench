@@ -1,3 +1,4 @@
+import { NotebookButton } from './Notebook';
 import { WorkflowStatus, TaskResult } from './WorkflowInsights';
 import { TaskSidebar } from './TaskSidebar';
 import {
@@ -651,7 +652,7 @@ export function TaskPage({
               title={
                 task.directTerminal
                   ? 'Return to your direct session'
-                  : 'Choose a coding CLI for this task without starting a workflow stage'
+                  : 'Open this task’s Claude conversation or choose an available coding CLI'
               }
               onClick={() => {
                 requestAgentTerminal(task.id);
@@ -662,6 +663,7 @@ export function TaskPage({
               {task.directTerminal ? 'Return to terminal' : 'Talk to agent'}
             </button>
           )}
+          <NotebookButton address={'task:' + task.id} name={task.title} />
           <SideChat taskId={task.id} />
           <TaskMenu task={task} onDeleted={onBack} onDeck={onDeck} />
         </div>

@@ -69,6 +69,44 @@
     overflow: auto;
     scrollbar-width: thin;
   }
+  /* Keep the compact selection centered when the label column disappears.
+     Its background follows the icon, independent of the expanded navigation animation. */
+  .sidebar-collapsed .sidebar .app-nav {
+    align-items: center;
+    overflow-x: hidden;
+    scrollbar-width: none;
+  }
+  .sidebar-collapsed .sidebar .sidebar-section-label {
+    display: none;
+  }
+  .sidebar-collapsed .sidebar .brand {
+    flex: none;
+    margin-bottom: 20px;
+  }
+  .sidebar-collapsed .sidebar :is(.app-nav > button, .sidebar-settings) {
+    flex: none;
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0;
+    border-radius: 8px;
+    justify-content: center;
+  }
+  .sidebar-collapsed .sidebar-settings {
+    display: flex;
+    margin-inline: auto;
+  }
+  .sidebar-collapsed .sidebar .app-nav > button[aria-current] {
+    background: var(--nav-active);
+  }
+  .sidebar-collapsed .sidebar .nav-pill {
+    visibility: hidden;
+  }
+  .sidebar-collapsed .sidebar .nav-dot {
+    left: auto;
+    right: 3px;
+    top: 3px;
+  }
   .sidebar .app-nav > button:focus-visible {
     outline-offset: -2px;
   }
@@ -315,6 +353,19 @@
   .topbar-actions {
     gap: 5px;
   }
+  .topbar-actions > .notebook-button,
+  .topbar-actions .shortcut-action > button {
+    min-width: 36px;
+    width: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+  .topbar-actions .shortcut-action > button > span {
+    display: none;
+  }
+  nav.breadcrumb {
+    gap: 5px;
+  }
   .overview-stat {
     grid-template-columns: minmax(0, 1fr);
     gap: 5px;
@@ -429,4 +480,11 @@
   .connect-command span:first-child {
     grid-column: 1 / -1;
   }
+}
+
+nav.breadcrumb > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  flex-shrink: 0;
 }

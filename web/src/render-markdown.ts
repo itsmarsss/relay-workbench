@@ -59,6 +59,7 @@ export function markdown(
   value: unknown,
   breaks = false,
   fileHref?: (path: string) => string | null,
+  parentHeading = 0,
 ): string {
   const source = String(value ?? '');
   if (!DOMPurify.isSupported) return `<p>${e(source)}</p>`;
@@ -109,6 +110,15 @@ export function markdown(
     ALLOW_DATA_ATTR: false,
     ALLOW_ARIA_ATTR: false,
   });
+  if (parentHeading) {
+    let last = parentHeading;
+    for (const heading of fragment.querySelectorAll('h1,h2,h3,h4,h5,h6')) {
+      last = Math.min(6, last + 1, parentHeading + Number(heading.tagName.slice(1)));
+      const nested = document.createElement('h' + last);
+      nested.append(...heading.childNodes);
+      heading.replaceWith(nested);
+    }
+  }
   if (fileHref)
     for (const code of fragment.querySelectorAll('code')) {
       if (code.closest('pre, a')) continue;
