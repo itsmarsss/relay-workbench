@@ -49,7 +49,7 @@ export async function auditTaskQueue(parent, origin) {
     }));
     await page.route('**/api/inbox', (route) => route.fulfill({ json: { items } }));
     await page.goto(origin + '/#overview');
-    const focus = page.getByRole('group', { name: 'Focus on a project' });
+    const focus = page.getByRole('group', { name: 'Focus on a repository' });
     const website = focus.getByRole('button', { name: /Website/ });
     await website.click();
     await page.waitForURL('**/#overview?repo=site');
@@ -60,7 +60,7 @@ export async function auditTaskQueue(parent, origin) {
     assert.equal(await page.locator('.task-card').count(), 12);
     await page.goBack();
     await focus.locator('[aria-pressed=true]').filter({ hasText: 'Website' }).waitFor();
-    await button('All projects').click();
+    await button('All repositories').click();
     await page.waitForURL('**/#overview');
     await page.goto(origin + '/#tasks?view=list');
     await page.locator('.task-card').nth(23).waitFor();

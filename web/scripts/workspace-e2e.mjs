@@ -1,3 +1,4 @@
+import { auditProjects } from './projects-e2e.mjs';
 import { auditContinuity } from './continuity-e2e.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -777,6 +778,7 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
     await until(async () => (await taskState(id)) === 'awaiting_final', 'final gate ' + id);
   await planCard('Batch plan A').getByRole('button', { name: 'Accept', exact: true }).click();
   await until(async () => (await taskState(batch[0])) === 'completed', 'accepted from the inbox');
+  await auditProjects(browser, origin, task);
   assert.equal(errors.length, 0, errors.join('\n'));
   console.log(
     'Workspace browser checks passed: persistent streaming chats, mentions, edit, task filters, sidebar resizing, board overrides, context deletion, modal controls, side chat, resizing, saved URL state, repeat settings saves and inline operator confirmations.',

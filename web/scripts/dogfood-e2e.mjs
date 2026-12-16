@@ -102,8 +102,39 @@ assert.ok(liveGroups([task],0).some(([, , rows])=>rows.some(t=>t.id===task.id)))
 function fixture(testSource) {
   const fs = require('node:fs');
   const { spawnSync } = require('node:child_process');
+  // The interactive CLI receives a literal opening brief, then reads the
+  // person's messages from the PTY without Relay's workflow protocol.
+  if (process.stdin.isTTY && process.argv.at(-1)?.includes('Context for this session.')) {
+    const opening = process.argv.at(-1);
+    if (
+      !opening.includes('Release window Thursday') ||
+      !opening.includes('Team Blue') ||
+      process.argv.includes('--dangerously-bypass-approvals-and-sandbox')
+    )
+      throw Error('Invalid direct handoff');
+    if (fs.existsSync('direct.txt')) {
+      if (
+        !opening.includes('Review the rollout with design') ||
+        opening.includes('Unshared evidence') ||
+        opening.includes('Keep this decision local to our launch')
+      )
+        throw Error('Unexpected content in the new agent brief');
+      fs.writeFileSync('resumed.txt', 'selected memory received');
+    }
+    console.log('Working directly');
+    require('node:readline')
+      .createInterface({ input: process.stdin })
+      .on('line', (line) => {
+        fs.writeFileSync('direct.txt', line);
+        console.log('Recorded your message');
+      });
+    return;
+  }
   const input = fs.readFileSync(0, 'utf8');
   if (!input.includes('TASK CONTEXT:')) process.exit(0);
+  const included = input.includes('Release window Thursday');
+  if (input.includes('"title":"Trace rendering"') === included)
+    throw Error('Management project context crossed a task boundary');
   const handoff = {
     summary: 'Reviewed queued work',
     details: 'Run the queued-task regression in the worktree.',
@@ -211,17 +242,33 @@ try {
   const settings = {
     routing: { investigate: 'codex', plan: 'codex', implement: 'codex', review: 'codex' },
   };
-  const create = (title, ids) =>
+  const token = (await (await fetch(origin + '/api/bootstrap')).json()).token;
+  const saved = await fetch(origin + '/api/projects', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Relay-Token': token },
+    body: JSON.stringify({
+      name: 'Live work launch',
+      goal: 'Keep busy work visible',
+      owner: 'River',
+      teams: ['Team Blue'],
+      people: ['Lee'],
+      notes: 'Release window Thursday',
+    }),
+  });
+  assert.ok(saved.ok, await saved.clone().text());
+  const project = await saved.json();
+  const create = (title, ids, revision) =>
     tool('create_task', {
       title,
       repositoryIds: ids,
       ticket: 'CASE-31',
       allowDuplicate: true,
+      ...(revision ? { projectId: project.id, projectRevision: revision } : {}),
       settings,
       ...(ids.length > 1 ? { preset: 'cross-repo' } : {}),
     }).id;
-  const first = create('Cover queued work', ['relay']);
-  const related = create('Coordinate client support', ['relay', 'client']);
+  const first = create('Cover queued work', ['relay'], 1);
+  const related = create('Coordinate client support', ['relay', 'client'], 2);
   const unrelated = create('Trace rendering', ['client']);
   for (const taskId of [first, related, unrelated]) tool('start_task', { taskId });
   const [primary, sibling, client] = await Promise.all(
@@ -241,6 +288,10 @@ try {
   assert.equal(queue.counts.decision, 3);
   assert.ok(queue.overlaps.some((row) => row.shared === 'ticket' && row.count === 3));
   assert.equal(brief(first).memoryCount, 0);
+  assert.equal(brief(first).projects[0].name, project.name);
+  assert.equal(brief(unrelated).projects?.length || 0, 0);
+  assert.equal(tool('work_queue', { projectId: project.id }).total, 2);
+  assert.equal(tool('list_projects', { query: 'Team Blue' }).projects[0].taskCount, 2);
   console.log(
     'Session 1 passed. Three tasks for one ticket reached plan review across four isolated checkouts.',
   );
@@ -299,6 +350,122 @@ try {
     assert.equal(await readFile(join(path, 'local.txt'), 'utf8'), 'unfinished local work');
     assert.equal(command('git', ['status', '--porcelain'], path), '?? local.txt\n');
   }
+  // A new contributor goes straight from a project to a CLI with no staged run.
+  const direct = await browser.newPage({ reducedMotion: 'reduce' });
+  direct.setDefaultTimeout(15000);
+  direct.on('pageerror', (e) => errors.push(e.message));
+  await direct.goto(origin + '/#projects?id=' + project.id);
+  await direct.locator('.projects-page').getByRole('button', { name: 'Open board' }).click();
+  await direct.locator('.task-card').nth(1).waitFor();
+  assert.equal(await direct.locator('.task-card').count(), 2);
+  await direct.reload();
+  await direct.locator('.task-card').nth(1).waitFor();
+  assert.equal(await direct.locator('.task-card').count(), 2);
+  await direct.getByRole('link', { name: 'View project' }).click();
+  await direct.locator('.projects-page').getByRole('button', { name: 'Direct agent' }).click();
+  await direct.getByRole('button', { name: /^Session repository/ }).click();
+  await direct.getByRole('option', { name: /^client/ }).click();
+  await direct.getByLabel('Session name', { exact: true }).fill('Explore launch options');
+  const draftResponse = direct.waitForResponse(
+    (r) => r.url().endsWith('/api/tasks') && r.request().method() === 'POST',
+  );
+  await direct.getByRole('button', { name: 'Choose agent' }).click();
+  const draft = await (await draftResponse).json();
+  assert.equal(draft.status, 'draft', JSON.stringify(draft.error));
+  const dialog = direct.getByRole('dialog', { name: 'New terminal' });
+  await dialog.getByRole('checkbox', { name: /Send the task brief/ }).check();
+  await dialog.getByRole('button', { name: 'Open terminal' }).click();
+  await direct.getByText('You have control', { exact: true }).waitFor({ timeout: 30000 });
+  const opened = await state(draft.id, 'draft');
+  assert.equal(opened.attempts.length, 0);
+  assert.equal(brief(draft.id).projects[0].id, project.id);
+  assert.equal(brief(draft.id).directTerminal, 'open');
+  assert.deepEqual(brief(draft.id).nextActions, ['task_activity']);
+  const occupied = tool('work_queue', { projectId: project.id }).tasks.find(
+    (row) => row.id === draft.id,
+  );
+  assert.equal(occupied.state, 'manual');
+  assert.equal(occupied.directTerminal, 'open');
+  // Switch away and rejoin the same session without making a second draft.
+  await direct.goto(origin + '/#direct?project=' + project.id);
+  await direct.getByRole('button', { name: /Explore launch options.*Rejoin terminal/ }).click();
+  await direct.getByText('You have control', { exact: true }).waitFor();
+  assert.equal(await dialog.count(), 0);
+  const cli = direct.getByLabel('Interactive terminal', { exact: true });
+  await cli.focus();
+  const question = 'Keep this decision local to our launch';
+  await direct.keyboard.type(question);
+  await direct.keyboard.press('Enter');
+  const message = join(opened.workspaceRoot, 'direct.txt');
+  await until(
+    async () => (await readFile(message, 'utf8').catch(() => '')) === question,
+    'direct message',
+  );
+  await direct.locator('.terminal-panel').getByRole('button', { name: 'Add memory' }).click();
+  const editor = direct.getByRole('dialog', { name: 'Add memory' });
+  await editor.getByLabel('Title', { exact: true }).fill('Design handoff');
+  assert.equal(await editor.getByLabel('Content', { exact: true }).inputValue(), '');
+  await editor.getByLabel('Content', { exact: true }).fill('Review the rollout with design');
+  await editor.getByLabel('Evidence', { exact: true }).fill('Unshared evidence');
+  await editor.getByRole('button', { name: 'Save memory' }).click();
+  await editor.waitFor({ state: 'hidden' });
+  assert.equal(brief(draft.id).memory[0].title, 'Design handoff');
+  assert.ok(!brief(related).memory.some((row) => row.title === 'Design handoff'));
+  await direct
+    .getByRole('button', { name: /^Close .* terminal$/ })
+    .first()
+    .click();
+  await direct.getByText('No terminals open', { exact: true }).waitFor();
+  assert.equal((await state(draft.id, 'draft')).attempts.length, 0);
+  assert.equal(brief(draft.id).directTerminal, undefined);
+  assert.ok(brief(draft.id).nextActions.includes('start_task'));
+  assert.equal(await readFile(message, 'utf8'), question);
+  assert.equal(command('git', ['status', '--porcelain'], repos[1].path), '?? local.txt\n');
+  await direct.getByRole('button', { name: 'Talk to agent', exact: true }).click();
+  await dialog.getByText(/Include approved memories · 0 selected/).click();
+  await dialog.getByRole('checkbox', { name: /Design handoff/ }).check();
+  await dialog.getByRole('button', { name: 'Open terminal' }).click();
+  await until(
+    async () =>
+      (await readFile(join(opened.workspaceRoot, 'resumed.txt'), 'utf8').catch(() => '')) ===
+      'selected memory received',
+    'new CLI brief',
+  );
+  await direct
+    .getByRole('button', { name: /^Close .* terminal$/ })
+    .first()
+    .click();
+  await direct.getByText('No terminals open', { exact: true }).waitFor();
+  assert.equal((await state(draft.id, 'draft')).attempts.length, 0);
+  console.log(
+    'Fresh CLI received the selected task memory. Evidence and terminal messages stayed out of its brief.',
+  );
+  console.log(
+    'Direct session passed. The CLI received project context and human input with zero workflow attempts.',
+  );
+  // Start from a bookmarked board and back out of the chooser without losing the draft.
+  await direct.goto(origin + '/#tasks?view=list&project=' + project.id);
+  await direct.getByRole('link', { name: 'View project' }).waitFor();
+  await direct.getByRole('button', { name: 'New task', exact: true }).first().click();
+  const composer = direct.getByRole('dialog', { name: 'New task' });
+  await composer.getByRole('button', { name: /^Task project.*Live work launch/ }).waitFor();
+  await composer.getByLabel('Title', { exact: true }).fill('Follow up with design');
+  await composer.getByRole('checkbox', { name: /^client/ }).uncheck();
+  await composer.getByRole('checkbox', { name: /^relay/ }).check();
+  const created = direct.waitForResponse(
+    (r) => r.url().endsWith('/api/tasks') && r.request().method() === 'POST',
+  );
+  await composer.getByRole('button', { name: 'Create and chat' }).click();
+  const follow = await (await created).json();
+  assert.equal(follow.status, 'draft');
+  assert.equal(follow.repository.id, 'relay');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal(brief(follow.id).projects[0].id, project.id);
+  const untouched = await state(follow.id, 'draft');
+  assert.equal(untouched.attempts.length, 0);
+  assert.ok(!untouched.workspaceRoot);
+  console.log('Board session passed. Cancel kept the linked draft without preparing a checkout.');
   assert.deepEqual(errors, []);
   console.log(
     'Session 3 passed. Accepted just one result, preserved direction, other tasks and local work.',

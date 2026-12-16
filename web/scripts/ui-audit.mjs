@@ -1183,6 +1183,8 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   await page.locator('.recent-tasks button').first().click();
   await page.waitForURL('**/#task/' + task.id + '/diff');
   const routes = [
+    'projects',
+    'direct',
     'overview',
     'tasks?view=list',
     'tasks?view=board',
