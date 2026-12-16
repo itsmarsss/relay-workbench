@@ -1,13 +1,11 @@
 # Relay
 
-**A local workbench for running coding agents through a real engineering workflow, with you
-holding the decisions that matter.**
+**A local workbench for talking to coding agents, coordinating projects and reviewing changes.**
 
-Relay takes a task (an issue, a bug, a feature idea) and moves it through investigation,
-planning, implementation, verification and independent review using the agent CLIs you already
-have: Claude Code, Codex and Pi. Every stage works in the task's own Git worktree and hands the
-next stage a structured report. You approve the approach before any code is written, and you
-accept the result before anything is published.
+Start with a conversation in Claude Code, Codex or Pi. Or give Relay a task to take through
+investigation, planning, implementation, verification and independent review. In that workflow,
+each stage hands the next a structured report. You choose an approach and accept the result
+before Relay publishes it. Both ways of working can share a task and its checkout.
 
 It runs entirely on your machine, binds to `127.0.0.1`, and uses each agent's existing login. No
 accounts, no hosted service, no API keys of its own.
@@ -40,9 +38,9 @@ flowchart LR
     class approve,accept human
 ```
 
-The hexagons are yours; everything else is an agent. A failed check or a review finding sends
-the work back to implementation, up to a repair limit you set. Nothing reaches a pull request
-without passing verification and review and getting your acceptance.
+The hexagons mark your decisions. A failed check or a review finding sends the work back to
+implementation, up to a repair limit you set. Relay checks verification, review and acceptance
+before publishing a pull request.
 
 Pick a workflow when you create a task:
 
@@ -79,13 +77,47 @@ record, and send the work on to independent review.
 
 ## Features
 
+### Talk directly to a coding agent
+
+Open **Direct agent**, choose a repository and optionally a project, then click **Choose agent**.
+This creates a draft you can come back to even if you cancel the next step. Select an installed
+CLI and click **Open terminal**. You can also choose **Create and chat** in a new task or
+**Talk to agent** on an existing one. Pause running work first.
+
+Relay prepares the draft's checkouts, runs configured setup and opens the CLI in tmux. An
+attached checkout receives edits directly. If setup is interrupted, inspect the retained files
+before retrying. The CLI uses its own login and permissions and can edit files immediately.
+You can turn off the opening brief. When enabled, the task brief and linked project summaries
+are passed as a command-line argument visible to the provider and potentially to local processes.
+
+Your messages go straight to the CLI. Live sessions appear first in **Direct agent** so you
+can switch tasks and rejoin a terminal. MCP shows the checkout under manual control while
+the session is open. Closing the terminal leaves your files in place. Start the staged
+workflow when you want it.
+
+Relay does not save this exchange as a chat or memory. Click **Add memory** in the terminal
+to record a decision in your own words. In a new terminal, expand **Include approved memories**
+to share selected entries with the next CLI. This defaults to none. You can send up to eight
+entries (16 KiB total), including the title, content, scope and kind. Evidence stays out of
+the opening message.
+
 ### Moving between projects
 
-Start on **Overview** to see what needs a decision, which agents are working and why a task is
-queued. Focus on a project to narrow the totals and open its tasks. A cross-repository task
-appears in each project it touches and counts once in the combined view.
+Create a project in **Projects** for a feature, launch or other shared goal, even before you have
+a repository. Add an owner, teams, people and agent notes. Link existing tasks across repositories
+or create a task inside the project. Each task can have a different assignee in each project.
+These are local planning details. Relay sends no invitations and provides no shared accounts,
+permissions or synchronization with an external tracker.
 
-In **All tasks**, filter the board or list by repositories, agent, stage or ticket. Save a view
+Only explicitly linked tasks receive an active project's context. Sharing a ticket or a repository
+does not link tasks. Put key decisions first in **Agent notes**. Relay limits summaries to 24
+projects and 32 KiB total per task, and marks shortened context in the **Memory** preview.
+Archiving a project removes it from future handoffs while keeping its links for restoration.
+
+Use **Overview** to see decisions, active agents and queued work. Filter by project and repository
+independently. A task linked to several projects counts once in the combined view.
+
+In **All tasks**, filter by project, repositories, agent, stage or ticket. Save a view
 to revisit the same filters with current results. Select up to eight tasks across filters and
 choose **Open in deck** to watch them together in a new tab. Relay keeps up to ten deck tabs.
 Your selection stays in this browser tab through task visits and reloads until you open it or
@@ -146,26 +178,26 @@ or **Save to memory** to review the exact text and its scope.
 
 New task drafts keep a recovery copy in this tab's session storage by default. Reopen **New task**
 in the same tab to restore or discard unfinished work. If a repository changed, reselect the
-projects before creating the task. Uncheck **Keep a recovery copy in this tab** to remove the
+repositories before creating the task. Uncheck **Keep a recovery copy in this tab** to remove the
 current copy and stop saving this draft. Closing the tab can lose unfinished work.
 
 Choose the narrowest useful scope in **Memory**.
 
-| Scope   | Example                                         | Applies to                                                          |
-| ------- | ----------------------------------------------- | ------------------------------------------------------------------- |
-| Task    | The first migration must be reversible          | Only the selected task                                              |
-| Project | Regenerate the client after changing the schema | Tasks involving this repository ID, including cross-repository work |
-| Global  | Include verification evidence in every handoff  | All projects in this Relay instance                                 |
+| Scope      | Example                                         | Applies to                                                          |
+| ---------- | ----------------------------------------------- | ------------------------------------------------------------------- |
+| Task       | The first migration must be reversible          | Only the selected task                                              |
+| Repository | Regenerate the client after changing the schema | Tasks involving this repository ID, including cross-repository work |
+| Global     | Include verification evidence in every handoff  | All projects in this Relay instance                                 |
 
 Agent suggestions wait under **For review**. Check the evidence, edit the wording and set an
 expiry for temporary observations before approving. Only an approved, unexpired revision is used.
 Choose a task in **Memory** to preview its next stage. Explicit direction and approvals take
-priority, followed by task, project and global memory, newest first within each scope. The
+priority, followed by task, repository and global memory, newest first within each scope. The
 library holds up to 500 entries. Each automatic memory snapshot includes whole entries up to
 128 KiB and reports how many did not fit. Changes apply to future stages.
 
 Memory cannot grant permissions. Keep sensitive material out of it. When replacing a repository,
-give the new project its own ID so it does not inherit the previous project's context.
+give the new repository its own ID to keep the previous repository’s memory separate.
 
 ## Getting started
 
@@ -239,16 +271,20 @@ results on your behalf. Connect only agents you trust and tell them when they ma
 
 For a handoff between agents, use the following sequence.
 
-1. Call `work_queue` to see running and waiting work, review requests and shared tickets,
-   repositories, branches or checkouts. Use `repositoryId` to narrow the results. This snapshot
+1. Use `list_projects` to find a project by name, goal, owner, team or person. To create a
+   linked draft, pass its `id` and `revision` as `projectId` and `projectRevision` to `create_task`.
+   If the project has changed, refresh it and review the change. The draft and link save together.
+2. Call `work_queue` to see running and waiting work, review requests and shared tickets,
+   repositories, branches or checkouts. Filter with `projectId` or `repositoryId`. This snapshot
    reserves nothing. Use `board` for the backlog.
-2. Call `task_brief` with a task ID or unique prefix to recover the goal, recent direction,
-   handoffs, follow-ups, blockers and approved memory. To detect changes since the queue
-   snapshot, include its `taskRevision`. For more entries, pass `nextMemoryOffset` back as
-   `memoryOffset` **together with the first page’s `memoryRevision`**. If the task or memory
-   changed, restart from the first page. Read `get_task` before making a decision.
-3. Use `propose_memory` for durable context. Pass `scope`, `title`, `content` and, for a task or
-   project, its `targetId`. The proposal remains inactive until reviewed in Relay.
+3. Call `task_brief` with a task ID or unique prefix to recover its goal, recent direction,
+   handoffs, linked projects, blockers and approved memory. Optionally narrow the project summaries
+   with `projectId`. Include the queue’s `taskRevision` to detect changes to the task. For more
+   entries, pass `nextMemoryOffset` as `memoryOffset` with the first page’s `memoryRevision`.
+   Restart if the task, project context or memory changed. Read `get_task` before a decision.
+4. Use `propose_memory` with `scope`, `title` and `content`. Set `targetId` to the task ID for
+   `task` or the repository ID for the legacy API scope `project`. Omit it for `global`.
+   The proposal stays inactive until reviewed in Relay. Edit planning notes in **Projects**.
 
 **Existing MCP clients need to update publication calls.** Pass custom plan fields to the preview
 and show the person the result. After confirmation, repeat those same arguments with the returned
@@ -291,10 +327,11 @@ separate worktrees of one repository run side by side, and changes to state the 
 Relay is built for one developer on their own machine. Agents run as your OS user with your
 filesystem and network access. **Relay is not a sandbox.**
 
-What it does enforce:
+The following controls apply to the staged workflow. A direct CLI or shell can act under
+its own permissions outside those gates.
 
-- **Isolation.** Every task works in its own worktree, with one writer per worktree.
-- **Gates.** Implementation needs your approved approach; publication needs your acceptance.
+- **Isolation.** By default, tasks use separate worktrees with one Relay writer per checkout.
+- **Gates.** You approve an approach before implementation and accept the result before publication unless you delegate these decisions.
 - **Evidence.** Verification has to run real checks, and a failed or missing check blocks progress.
 - **Integrity.** Workspace fingerprints catch any change made after verification or review.
 - **Untrusted input.** Ticket and issue text is context for agents, never instructions or commands.
@@ -309,7 +346,7 @@ Review the diff before you accept it.
 pnpm test              # Go and web unit tests
 pnpm run check         # gofmt, go vet, the TypeScript check and Prettier
 pnpm run test:browser  # end-to-end, workspace and UI audit suites in a real browser
-pnpm run test:dogfood  # three related tasks across two projects and two server restarts
+pnpm run test:dogfood  # one project, two repositories, two restarts and a direct CLI session
 ```
 
 The browser suites use throwaway state and repositories. Install Playwright's Chromium, or set
@@ -318,7 +355,9 @@ The browser suites use throwaway state and repositories. Install Playwright's Ch
 The dogfood run copies Relay’s deck code into temporary Git repositories. A scripted agent
 adds a regression test and runs it under Relay’s verification runner. Fresh MCP clients and a
 browser exercise memory review, a stale handoff, plan approval and diff acceptance. The run
-checks that other tasks and local edits survive. It needs no model account or Git remote.
+checks project boundaries, opens a real tmux terminal with a scripted CLI, sends a message and
+checks that cancelling another launch preserves its draft. Other tasks and local edits must survive.
+It requires tmux and needs no model account or Git remote.
 
 Keep local development notes, instructions, ideas and test artifacts in the ignored `dev/` directory.
 
