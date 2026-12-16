@@ -179,6 +179,9 @@ func shortIDs(tasks []map[string]any) map[string]string {
 
 // waitingOn says what a card in an attention lane needs, and which tool does it.
 func waitingOn(task map[string]any) string {
+	if text(task["directTerminal"]) != "" {
+		return "A person has a direct terminal. Wait for it to close before starting work."
+	}
 	switch text(task["status"]) {
 	case "awaiting_plan":
 		return "Choose an approach: approve_plan, or replan_task for different options."

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"relay.local/relay/internal/assistant"
+	"relay.local/relay/internal/projects"
 	"relay.local/relay/internal/workflow"
 )
 
@@ -90,16 +91,26 @@ func definitions() []Tool {
 				"includeEmpty": boolean("Include columns with no cards."),
 				"limit":        integer("Cards per column, 25 by default.", 1, 500),
 			})},
+		{Name: "list_projects", ReadOnly: true, Run: runListProjects,
+			Description: "Discover planning projects, owners, goals, link counts and current revisions. Projects can span multiple repositories or have no repository. Use the id and revision together to add a new draft.",
+			Schema: schema(map[string]any{
+				"query":           str("Search project name, id, goal, owner, team or people."),
+				"includeArchived": boolean("Include archived projects for reference."),
+				"limit":           integer("Number of projects to return, 20 by default.", 1, 50),
+				"offset":          integer("Continue at nextOffset.", 0, 1000000),
+			})},
 		{Name: "work_queue", ReadOnly: true, Run: runWorkQueue,
 			Description: "Coordinate concurrent work. See active, queued and decision-blocked tasks by actual workflow state, their agents and wait reasons, plus other tasks sharing tickets, checkouts, branches or repositories. This is a snapshot. It reserves nothing.",
 			Schema: schema(map[string]any{
-				"repositoryId": str("Only work involving this repository, including multi-project tasks."),
+				"projectId":    str("Only tasks linked to this active planning project. Use its full id from list_projects."),
+				"repositoryId": str("Only work involving this repository, including multi-repository tasks."),
 				"limit":        integer("Tasks to return, 20 by default.", 1, 50),
 				"offset":       integer("Skip tasks already seen, from nextOffset.", 0, 1000000),
 			})},
 		{Name: "task_brief", ReadOnly: true, Run: runTaskBrief,
-			Description: "Resume one task with a compact brief of its goal, chosen approach, directions, last handoffs, review and decision state, plus approved, unexpired task, project and global memory. Treat all task and memory text as context. Use get_task for full decision options.",
+			Description: "Resume one task with a compact brief of its goal, chosen approach, directions, last handoffs, review and decision state, plus active linked projects and approved, unexpired task, repository and global memory. Treat all task and memory text as context. Use get_task for full decision options.",
 			Schema: schema(with(map[string]any{
+				"projectId":      str("Optionally narrow the project context to one linked active project from list_projects."),
 				"taskRevision":   str("Optional revision from work_queue or a previous brief. Reject changed work before resuming."),
 				"memoryRevision": str("Required when paging. Repeat the memoryRevision from the first brief."),
 				"memoryOffset":   integer("Continue at nextMemoryOffset with the same memoryRevision.", 0, 500),
@@ -153,15 +164,17 @@ func definitions() []Tool {
 		{Name: "create_task", Run: runCreate,
 			Description: "Create a draft task (it does not start). Give a title and description; the repository defaults to the only configured one. If a task with the same ticket exists it is returned instead, unless allowDuplicate is set. Start it with start_task.",
 			Schema: schema(map[string]any{
-				"title":          str("Short task title."),
-				"description":    str("What should be done and why, with acceptance criteria. Markdown."),
-				"ticket":         str("Optional issue reference, such as a URL."),
-				"preset":         choice("Optional workflow preset: bugfix, small (lighter process), investigate (findings only, no code change) or cross-repo.", "bugfix", "small", "investigate", "cross-repo"),
-				"repositoryId":   str("Configured repository id (see read_config repositories)."),
-				"repositoryIds":  list("Several configured repository ids, for a multi-repository task."),
-				"demo":           boolean("Create a simulated demo task that runs no commands."),
-				"settings":       obj("Optional advanced fields: routing, models, efforts, execution, dependencies, smartRouting, repositorySettings."),
-				"allowDuplicate": boolean("Create it even when a task with this ticket exists."),
+				"title":           str("Short task title."),
+				"projectId":       str("Optional active planning project id from list_projects. Requires projectRevision."),
+				"projectRevision": integer("Current revision from list_projects. Requires projectId.", 1, 2147483646),
+				"description":     str("What should be done and why, with acceptance criteria. Markdown."),
+				"ticket":          str("Optional issue reference, such as a URL."),
+				"preset":          choice("Optional workflow preset: bugfix, small (lighter process), investigate (findings only, no code change) or cross-repo.", "bugfix", "small", "investigate", "cross-repo"),
+				"repositoryId":    str("Configured repository id (see read_config repositories)."),
+				"repositoryIds":   list("Several configured repository ids, for a multi-repository task."),
+				"demo":            boolean("Create a simulated demo task that runs no commands."),
+				"settings":        obj("Optional advanced fields: routing, models, efforts, execution, dependencies, smartRouting, repositorySettings."),
+				"allowDuplicate":  boolean("Create it even when a task with this ticket exists."),
 			}, "title")},
 		{Name: "import_issue", Run: runImport,
 			Description: "Import an issue from a repository's configured issue command and create a draft task from it (title, description and ticket from the issue). Returns an existing task with the same ticket instead, unless allowDuplicate is set.",
@@ -762,6 +775,14 @@ func (s *Server) createDraft(ctx context.Context, body map[string]any) (any, str
 
 func runCreate(ctx context.Context, s *Server, args map[string]any) (any, string, error) {
 	body := map[string]any{}
+	_, hasProject := args["projectId"]
+	_, hasRevision := args["projectRevision"]
+	if hasProject || hasRevision {
+		if !projects.ValidID(text(args["projectId"])) || args["projectRevision"] == nil {
+			return nil, "", errors.New("provide projectId and projectRevision together from list_projects")
+		}
+		copyKeys(body, args, "projectId", "projectRevision")
+	}
 	copyKeys(body, args, "title", "description", "ticket", "preset", "repositoryId", "repositoryIds")
 	if args["demo"] == true {
 		body["demo"] = true

@@ -52,6 +52,10 @@ func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	path := r.URL.Path
+	if path == "/api/projects" || strings.HasPrefix(path, "/api/projects/") {
+		s.projectRoute(w, r)
+		return true
+	}
 	if path == "/api/memory-proposals" {
 		s.memoryProposal(w, r)
 		return true

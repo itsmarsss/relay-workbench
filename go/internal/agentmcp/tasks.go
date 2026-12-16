@@ -303,6 +303,9 @@ func pendingDecision(task map[string]any) map[string]any {
 
 // nextActions are the tools that apply to the task in its current state.
 func nextActions(task map[string]any) []string {
+	if text(task["directTerminal"]) != "" {
+		return []string{"task_activity"}
+	}
 	switch text(task["status"]) {
 	case "draft":
 		return []string{"start_task", "edit_task", "delete_task", "set_board_lane"}

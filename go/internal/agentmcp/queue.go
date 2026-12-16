@@ -48,6 +48,9 @@ func pendingUpdates(task map[string]any, repository string) []map[string]any {
 // Use the workflow state even when a board override has moved a card. An
 // accepted task can still have an active publication or follow-up run.
 func queueState(task map[string]any, updates []map[string]any) string {
+	if text(task["directTerminal"]) != "" {
+		return "manual"
+	}
 	run := object(task["currentRun"])
 	if task["waitingFor"] != nil || task["status"] == "queued" || run["status"] == "queued" {
 		return "queued"
@@ -109,6 +112,14 @@ func runWorkQueue(ctx context.Context, s *Server, args map[string]any) (any, str
 	if err != nil {
 		return nil, "", err
 	}
+	var project map[string]any
+	var assigned map[string]string
+	if _, filtered := args["projectId"]; filtered {
+		project, assigned, err = queueProject(ctx, s, text(args["projectId"]))
+		if err != nil {
+			return nil, "", err
+		}
+	}
 	repository := text(args["repositoryId"])
 	limit := 20
 	if n, ok := args["limit"].(float64); ok {
@@ -126,6 +137,9 @@ func runWorkQueue(ctx context.Context, s *Server, args map[string]any) (any, str
 	}
 	queue := []queueEntry{}
 	for _, task := range tasks {
+		if _, linked := assigned[text(task["id"])]; assigned != nil && !linked {
+			continue
+		}
 		if repository != "" && !contains(taskRepositoryIDs(task), repository) {
 			continue
 		}
@@ -165,8 +179,11 @@ func runWorkQueue(ctx context.Context, s *Server, args map[string]any) (any, str
 	cards, groups := []any{}, []any{}
 	for _, item := range queue[start:end] {
 		task := item.task
-		card := briefFields(task, 200, "id", "title", "status", "stage", "updatedAt", "taskRevision")
+		card := briefFields(task, 200, "id", "title", "status", "stage", "directTerminal", "updatedAt", "taskRevision")
 		card["state"] = item.state
+		if assigned != nil {
+			card["assignee"] = assigned[text(task["id"])]
+		}
 		card["repositoryIds"] = taskRepositoryIDs(task)
 		if repository != "" {
 			card["repositoryIds"] = []string{repository}
@@ -206,6 +223,9 @@ func runWorkQueue(ctx context.Context, s *Server, args map[string]any) (any, str
 	}
 	out := map[string]any{"tasks": cards, "counts": counts, "total": len(queue), "overlaps": groups,
 		"note": "Snapshot of unfinished work. Matches include up to six task ids, including work outside this page. A shared repository can have separate worktrees. Check task_brief before acting."}
+	if project != nil {
+		out["project"] = project
+	}
 	if end < len(queue) {
 		out["nextOffset"] = end
 	}

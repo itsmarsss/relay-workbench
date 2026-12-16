@@ -88,7 +88,12 @@ func runTaskBrief(ctx context.Context, s *Server, args map[string]any) (any, str
 	if pinned := text(args["memoryRevision"]); pinned != "" && pinned != revision {
 		return nil, "", errors.New("the task or its memory changed. Restart task_brief from the first page")
 	}
+	linked, err := briefProjects(snapshot, text(args["projectId"]))
+	if err != nil {
+		return nil, "", err
+	}
 	out := resumeBrief(task)
+	out["projects"] = linked
 	out["memoryRevision"] = revision
 	out["omittedMemories"] = snapshot["omitted"]
 	if err := addMemoryPage(out, rows, int(offset), id, taskRepositoryIDs(task)); err != nil {
@@ -110,7 +115,7 @@ func briefFields(row map[string]any, limit int, fields ...string) map[string]any
 }
 
 func resumeBrief(task map[string]any) map[string]any {
-	out := briefFields(task, 400, "id", "title", "status", "stage", "ticket", "preset", "updatedAt", "taskRevision")
+	out := briefFields(task, 400, "id", "title", "status", "stage", "ticket", "preset", "directTerminal", "updatedAt", "taskRevision")
 	out["description"] = clip(task["description"], 3000)
 	out["repositoryIds"] = taskRepositoryIDs(task)
 	out["nextActions"] = nextActions(task)

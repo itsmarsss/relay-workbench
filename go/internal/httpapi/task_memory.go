@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"relay.local/relay/internal/memory"
+	"relay.local/relay/internal/projects"
 	"relay.local/relay/internal/store"
 )
 
@@ -32,7 +33,12 @@ func (s *Server) taskMemories(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, omitted, err := memory.ForPrompt(s.store, id, memory.RepositoryIDs(task))
 	if r.URL.Query().Get("details") == "1" {
-		result(w, map[string]any{"entries": rows, "omitted": omitted, "taskRevision": store.TaskRevision(raw)}, err, 200)
+		if err != nil {
+			result(w, nil, err, 200)
+			return
+		}
+		linked, err := projects.ForTask(s.store, id)
+		result(w, map[string]any{"entries": rows, "projects": linked, "omitted": omitted, "taskRevision": store.TaskRevision(raw)}, err, 200)
 		return
 	}
 	result(w, rows, err, 200)

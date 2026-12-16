@@ -24,6 +24,7 @@ import (
 
 	"relay.local/relay/internal/insights"
 	"relay.local/relay/internal/issue"
+	"relay.local/relay/internal/projects"
 	"relay.local/relay/internal/storage"
 	"relay.local/relay/internal/store"
 	"relay.local/relay/internal/task"
@@ -58,6 +59,13 @@ type Coordinator interface {
 	ImportIssue(context.Context, string, string, string) (issue.Result, error)
 	Pause(string) error
 	Running() int
+}
+
+func (s *Server) directTerminal(id string) string {
+	if live, ok := s.workflow.(interface{ DirectTerminal(string) string }); ok {
+		return live.DirectTerminal(id)
+	}
+	return ""
 }
 
 // waitingFor says what a queued task is waiting for (an agent slot, its checkout, the repository
@@ -242,6 +250,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			var value map[string]any
 			if json.Unmarshal(row, &value) == nil {
+				// A compact list needs to distinguish a fresh draft from a removed
+				// or read-only checkout without exposing the checkout path.
+				summary["terminalWorkspace"] = value["demo"] != true &&
+					object(value["migration"])["readOnly"] != true &&
+					object(value["workspaceCleanup"])["status"] != "removed" &&
+					(value["status"] == "draft" || text(value["workspaceRoot"]) != "" && value["setupCompleted"] == true)
 				for _, key := range []string{"statusOverride", "ticket", "repositories", "migration"} {
 					if item, ok := value[key]; ok {
 						summary[key] = item
@@ -258,6 +272,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// Asked after the visit: the coordinator takes its own lock and then the store's, so asking
 		// it while the store is locked deadlocks against a workflow action.
 		for _, summary := range result {
+			if state := s.directTerminal(summary["id"].(string)); state != "" {
+				summary["directTerminal"] = state
+			}
 			if waiting := s.waitingFor(summary["id"].(string)); waiting != nil {
 				summary["waitingFor"] = waiting
 			}
@@ -305,6 +322,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				body["health"], _ = json.Marshal(insights.Health(value, evidence, time.Now()))
+			}
+			if state := s.directTerminal(parts[0]); state != "" {
+				body["directTerminal"], _ = json.Marshal(state)
 			}
 			if waiting := s.waitingFor(parts[0]); waiting != nil {
 				body["waitingFor"], _ = json.Marshal(waiting)
@@ -750,7 +770,26 @@ func (s *Server) mutate(w http.ResponseWriter, r *http.Request) {
 		respond(w, 200, result)
 		return
 	}
-	created, err := config.CreateTask(raw)
+	var created map[string]any
+	_, hasProject := raw["projectId"]
+	_, hasRevision := raw["projectRevision"]
+	if hasProject || hasRevision {
+		id, _ := raw["projectId"].(string)
+		revision, _ := raw["projectRevision"].(float64)
+		delete(raw, "projectId")
+		delete(raw, "projectRevision")
+		if revision != float64(int(revision)) {
+			respond(w, 400, map[string]string{"error": "Invalid project revision"})
+			return
+		}
+		created, err = config.CreateProjectTask(raw, id, int(revision))
+		if errors.Is(err, projects.ErrStale) {
+			respond(w, 409, map[string]string{"error": "Project changed. Review the project and retry."})
+			return
+		}
+	} else {
+		created, err = config.CreateTask(raw)
+	}
 	if errors.Is(err, store.ErrConfigChanged) || errors.Is(err, store.ErrTaskExists) {
 		respond(w, 409, map[string]string{"error": "Task or configuration changed; retry"})
 		return
