@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { watchRelay } from './relay-events';
 import {
   acceptResult,
   approvePlan,
@@ -21,60 +22,78 @@ export function useRelay() {
   const refreshRef = useRef<() => Promise<void>>(async () => {});
   useEffect(() => {
     let alive = true,
-      running = false,
+      started = false,
       pending = false,
+      scheduled: number | undefined,
       controller: AbortController | undefined;
-    async function refresh() {
-      if (running) {
+    async function load(replace = false) {
+      if (!alive) return;
+      started = true;
+      window.clearTimeout(scheduled);
+      scheduled = undefined;
+      if (controller && !replace) {
         pending = true;
         return;
       }
-      running = true;
-      controller = new AbortController();
+      // A local write supersedes any older snapshot, even if its body is already
+      // being decoded. A burst of server events needs only one trailing read.
+      controller?.abort();
+      pending = false;
+      const current = new AbortController();
+      controller = current;
       try {
         const [nextTasks, session] = await Promise.all([
-          fetchTasks(controller.signal),
-          fetchBootstrap(controller.signal),
+          fetchTasks(current.signal),
+          fetchBootstrap(current.signal),
         ]);
-        if (alive) {
+        if (!current.signal.aborted) {
           setTasks(nextTasks);
           setBootstrap(session);
           setError('');
         }
       } catch (failure) {
-        if (alive && !(failure instanceof DOMException && failure.name === 'AbortError'))
+        if (!current.signal.aborted) {
+          current.abort();
           setError(failure instanceof Error ? failure.message : 'Could not load Relay.');
+        }
       } finally {
-        running = false;
-        if (alive && pending) {
-          pending = false;
-          void refresh();
+        if (controller === current) {
+          controller = undefined;
+          if (pending) void load();
         }
       }
     }
+    function changed() {
+      if (scheduled === undefined) scheduled = window.setTimeout(load, 150);
+    }
+    function notify() {
+      if (alive) window.dispatchEvent(new Event('relay-data-change'));
+    }
+    function refresh() {
+      notify();
+      return load(true);
+    }
     refreshRef.current = refresh;
-    const source = new EventSource('/api/events');
-    source.onopen = () => {
-      if (alive) {
-        setConnected(true);
-        void refresh();
-      }
-    };
-    source.onmessage = () => {
-      void refresh();
-      window.dispatchEvent(new Event('relay-data-change'));
-    };
-    source.onerror = () => {
-      if (alive) setConnected(false);
-    };
-    void refresh();
+    window.addEventListener('relay-data-change', changed);
+    // Subscribe before reading so changes during startup are delivered. Keep
+    // the workspace usable if the stream is blocked or slow to open.
+    scheduled = window.setTimeout(load, 100);
+    const stop = watchRelay((notice) => {
+      if (!alive) return;
+      if (notice === 'change') return notify();
+      setConnected(notice === 'open');
+      if (!started) void load();
+      else if (notice === 'open') void refresh();
+    });
     const interval = window.setInterval(() => {
-      if (!document.hidden) void refresh();
+      if (!document.hidden) void load();
     }, 10000);
     return () => {
       alive = false;
       controller?.abort();
-      source.close();
+      stop();
+      window.removeEventListener('relay-data-change', changed);
+      window.clearTimeout(scheduled);
       window.clearInterval(interval);
       if (refreshRef.current === refresh) refreshRef.current = async () => {};
     };

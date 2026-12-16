@@ -214,7 +214,7 @@ export default function App() {
   }, [shortcuts]);
   useTaskNotifications(tasks, !!bootstrap);
   // The inbox is the one list of decisions: the nav badge, the page title and the inbox page agree.
-  const inbox = useInbox(bootstrap?.token, tasks),
+  const inbox = useInbox(bootstrap?.token),
     plans = useMemo(
       () =>
         new Map(

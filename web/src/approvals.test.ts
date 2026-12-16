@@ -209,3 +209,23 @@ test('folded chat approvals have their own identity and a group cannot be select
   assert.equal(selectable(group), false);
   assert.equal(selectable({ ...item, confirmation: group }), false);
 });
+
+test('multi-repository publishing waits for the initial change check', () => {
+  const item: InboxItem = {
+    id: 'publish:t:r',
+    kind: 'publish',
+    repositories: ['A', 'B'],
+    diffPending: true,
+  };
+  assert.equal(primaryLabel(item), '');
+  assert.equal(primaryLabel({ ...item, repositories: ['A'] }), 'Review and publish…');
+  assert.equal(
+    primaryLabel({ ...item, diffPending: false, diffUnavailable: true }),
+    'Review and publish…',
+  );
+  assert.equal(
+    primaryLabel({ ...item, diffPending: false, diff: { summary: '1 file changed' } }),
+    'Review and publish…',
+  );
+  assert.equal(primaryLabel({ ...item, kind: 'final' }), 'Accept');
+});

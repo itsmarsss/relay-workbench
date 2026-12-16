@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Markdown } from './Markdown';
 import { DiffLines, EffectView, Gates, GatedPreview, Tradeoffs } from './Decisions';
-import { request, useSession, Notice } from './Session';
+import { request, useResource, useSession, Notice } from './Session';
 import { PublishSheet } from './PublishSheet';
 import { PushUpdateSheet } from './PushUpdateSheet';
 import { Icon } from './UI';
@@ -23,45 +23,21 @@ import {
 // action on the card. Chat proposals and operator confirmations about a task's current gate are
 // folded into that task's card, so a decision appears once.
 
+const emptyInbox: InboxItem[] = [];
+
 // useInbox loads the inbox for the whole app (the nav badge, the page title and the page share
 // one list, so their counts agree) and reloads it whenever Relay reports a change.
-export function useInbox(token: string | undefined, changes: unknown) {
-  const [items, setItems] = useState<InboxItem[]>([]),
-    [memoryReview, setMemoryReview] = useState(0),
-    [loading, setLoading] = useState(true),
-    [error, setError] = useState('');
-  const latest = useRef(0);
-  useEffect(() => {
-    if (!token) return;
-    let timer: number | undefined;
-    const load = () => {
-      const id = ++latest.current;
-      request<{ items: InboxItem[]; memoryReview?: number }>('/api/inbox', token)
-        .then((value) => {
-          if (id === latest.current) {
-            setItems(value.items || []);
-            setMemoryReview(value.memoryReview || 0);
-            setError('');
-          }
-        })
-        .catch((failure) => {
-          if (id === latest.current)
-            setError(failure instanceof Error ? failure.message : 'Could not load the inbox.');
-        })
-        .finally(() => setLoading(false));
-    };
-    const soon = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(load, 150);
-    };
-    load();
-    window.addEventListener('relay-data-change', soon);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('relay-data-change', soon);
-    };
-  }, [token, changes]);
-  return { items, loading, error, memoryReview };
+export function useInbox(token: string | undefined) {
+  const { data, loading, error } = useResource<{ items: InboxItem[]; memoryReview?: number }>(
+    '/api/inbox',
+    token,
+  );
+  return {
+    items: data?.items ?? emptyInbox,
+    loading,
+    error,
+    memoryReview: data?.memoryReview ?? 0,
+  };
 }
 
 const clipName = (name = '') => (name.length > 48 ? name.slice(0, 47) + '…' : name);
@@ -278,7 +254,9 @@ function InboxCard({
   const kind =
     item.kind === 'proposal'
       ? `${kindLabels.proposal} · ${operationLabels[item.operation || ''] || item.operation}`
-      : kindLabels[item.kind] || item.kind;
+      : item.kind === 'publish' && item.diffPending && !label
+        ? 'Checking for changes'
+        : kindLabels[item.kind] || item.kind;
   // Publishing and pushing an update go to a pull request: their sheet shows exactly what goes
   // before anything does.
   const sheetKind =
@@ -322,6 +300,10 @@ function InboxCard({
         <p className="attention-reason">{plainSummary(item.summary)}</p>
       )}
       {item.kind !== 'confirmation' && <CardBody item={item} />}
+      {item.diffPending && label && <p className="muted">Loading change summary…</p>}
+      {item.diffUnavailable && (
+        <p className="muted">Change summary unavailable. Open the task to review the files.</p>
+      )}
       {!!item.proposals?.length && (
         <p className="muted">
           <Icon name="chat" size={14} /> Also proposed in “{item.proposals[0]!.chatName}”; deciding

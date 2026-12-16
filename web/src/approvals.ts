@@ -105,6 +105,8 @@ export type InboxItem = {
   verification?: Evidence;
   review?: Evidence;
   diff?: DiffSummary | null;
+  diffPending?: boolean;
+  diffUnavailable?: boolean;
   decision?: { id: string; summary?: string };
   chatId?: string;
   chatName?: string;
@@ -248,7 +250,7 @@ export function primaryLabel(item: InboxItem): string {
     case 'final':
       return 'Accept';
     case 'publish':
-      return 'Review and publish…';
+      return item.diffPending && (item.repositories?.length || 0) > 1 ? '' : 'Review and publish…';
     case 'branch-update':
       return 'Push update';
     case 'push-update':
