@@ -116,6 +116,7 @@ export function DirectPage({
           <>
             <ContextDrop
               kind="task"
+              subject="direct session"
               current={{ title, ticket, description }}
               disabled={busy}
               onFill={(fields) => {

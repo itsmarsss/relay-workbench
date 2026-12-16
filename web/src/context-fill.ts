@@ -198,3 +198,45 @@ export function contextSuggestions(kind: ContextKind, input: string, current: Co
     warning = 'Shorten the context to 8,000 bytes for memory.';
   return { fields, error: warning };
 }
+
+// Keep source references when the model summarizes them away. Only use an
+// issue-shaped URL as a ticket. The original remains available for review.
+export function mergeFormFill(
+  kind: ContextKind,
+  source: string,
+  current: ContextFields,
+  suggestions: ContextFields,
+) {
+  const fields: ContextFields = {};
+  for (const key of Object.keys(suggestions) as Field[]) {
+    if (!current[key]?.trim()) fields[key] = suggestions[key];
+  }
+  const urls = links(source);
+  if (!urls.length) return fields;
+  if (kind === 'task' && !current.ticket?.trim() && !fields.ticket) {
+    const ticket = urls.find((url) => /\/(?:issues?|tickets?|browse|pulls?)\//i.test(url));
+    if (ticket) fields.ticket = ticket;
+  }
+  const body = kind === 'task' ? 'description' : kind === 'project' ? 'notes' : 'evidence';
+  if (current[body]?.trim()) return fields;
+  const existing = new Set(
+    links(
+      [
+        current[body],
+        fields[body],
+        ...(kind === 'task' ? [current.ticket, fields.ticket] : []),
+      ].join('\n'),
+    ),
+  );
+  const missing = urls.filter((url) => !existing.has(url));
+  if (missing.length) {
+    const combined = [fields[body], missing.join('\n')].filter(Boolean).join('\n\n');
+    if (
+      kind === 'memory'
+        ? encoder.encode(combined).length <= 8000
+        : combined.length <= (kind === 'project' ? 16000 : 50000)
+    )
+      fields[body] = combined;
+  }
+  return fields;
+}

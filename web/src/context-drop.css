@@ -54,3 +54,80 @@
 .direct-start .context-drop {
   margin-top: 14px;
 }
+.context-drop .context-ai-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: transparent;
+  font-weight: 600;
+}
+.context-original {
+  margin-top: 6px;
+}
+.context-original summary {
+  cursor: pointer;
+}
+.context-original div,
+.context-preview dd {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 9em;
+  overflow: auto;
+  color: var(--text);
+  margin: 4px 0 0;
+}
+.editor-modal.context-modal {
+  width: min(580px, calc(100vw - 24px));
+}
+.context-disclosure {
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 1.5;
+  margin: 0 0 14px;
+}
+.context-modal .context-drop {
+  margin: 0;
+}
+.context-modal .context-source textarea {
+  flex-basis: 100%;
+  font-size: 14px;
+  padding: 12px;
+  max-height: 35dvh;
+}
+.context-hint {
+  margin-left: auto;
+}
+.context-preview {
+  font-size: 13px;
+  line-height: 1.5;
+  margin-top: 18px;
+}
+.context-preview strong {
+  color: var(--accent);
+}
+.context-preview dl {
+  margin: 8px 0 0;
+}
+.context-preview dl div {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.context-preview dt {
+  font-weight: 600;
+  color: var(--muted);
+}
+.context-source[data-filling='true'] :is(button, .context-hint) {
+  display: none;
+}
+.context-shortcut {
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+@media (max-width: 460px) {
+  .context-shortcut {
+    display: none;
+  }
+}

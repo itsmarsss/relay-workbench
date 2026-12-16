@@ -139,10 +139,19 @@ stages. Pi stages receive context in the prompt.
 
 ### Moving between projects
 
-Paste notes or links, or drop Markdown and text files into a task, project, memory or
-direct session form. **Fill empty fields** uses local text and headings to suggest
-values. It preserves existing entries and leaves all choices for review. It never visits
-pasted URLs during autofill.
+Choose **Start with AI** on a new task, project, memory or direct session. Paste rough notes,
+a chat transcript, links or a ticket into the single box. You can also drop Markdown or text
+files, up to 256 KiB of context in total. **Fill with AI** (⌘/Ctrl+Enter) sends the text to
+your configured Relay agent (Claude, Codex or Pi). Watch suggestions appear as the agent
+returns each field. **Stop filling** keeps the input and discards partial suggestions.
+
+A completed response fills only empty fields. Check **Original input** to compare the source
+while the form is open. Review the draft, choose the scope and decide when to save or start.
+Relay runs this request separately from chat, without attaching repository or memory context.
+Links are treated as text. Include excerpts if you want the agent to use the linked content.
+
+For a local alternative, paste or drop the same material directly into the form and choose
+**Fill empty fields**. Relay uses headings and labels on your device.
 
 Create a project in **Projects** for a feature, launch or other shared goal, even before you have
 a repository. Add an owner, teams, people and agent notes. Link existing tasks across repositories
