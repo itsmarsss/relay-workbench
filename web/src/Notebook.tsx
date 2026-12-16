@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { Modal } from './Modal';
 import { Markdown } from './Markdown';
 import { Icon } from './UI';
@@ -15,6 +15,31 @@ type Page = {
 };
 type Mail = { id: string; from: string; message: string; at: string };
 type Scope = { address: string; name: string };
+// Keep unsaved text in this document while following a task link or navigating
+// through history. A response can arrive after its original editor unmounts.
+type Edits = { draft: Page | null; pin: string; saving: boolean };
+const blank: Edits = { draft: null, pin: '', saving: false };
+const edits = new Map<string, Edits>();
+const listeners = new Set<() => void>();
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+function warn(event: BeforeUnloadEvent) {
+  event.preventDefault();
+  event.returnValue = true;
+}
+function remember(address: string, change: Partial<Edits>) {
+  const next = { ...blank, ...edits.get(address), ...change };
+  if (next.draft || next.pin || next.saving) edits.set(address, next);
+  else edits.delete(address);
+  if (edits.size) window.addEventListener('beforeunload', warn);
+  else window.removeEventListener('beforeunload', warn);
+  listeners.forEach((notify) => notify());
+}
+
 function urlFor(value: string) {
   try {
     const url = new URL(value);
@@ -28,25 +53,21 @@ export function Notebook({ scope, onClose }: { scope: Scope; onClose: () => void
   const data = useResource<Page>(path),
     mail = useResource<Mail[]>('/api/agent-mail?address=' + encodeURIComponent(scope.address)),
     mutation = useMutation();
-  const [draft, setDraft] = useState<Page | null>(null),
-    [pin, setPin] = useState(''),
-    [preview, setPreview] = useState(false),
+  const { draft, pin, saving } = useSyncExternalStore(
+    subscribe,
+    () => edits.get(scope.address) || blank,
+    () => blank,
+  );
+  const edit = (change: Partial<Edits>) => remember(scope.address, change);
+  const [preview, setPreview] = useState(false),
     [error, setError] = useState(''),
     [discard, setDiscard] = useState(false);
   const page = draft || data.data;
   const changed = !!draft && data.data && draft.revision !== data.data.revision;
-  const dirty = !!draft || !!pin.trim();
-  useEffect(() => {
-    if (!dirty) return;
-    const protect = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = true;
-    };
-    window.addEventListener('beforeunload', protect);
-    return () => window.removeEventListener('beforeunload', protect);
-  }, [dirty]);
+  const dirty = !!draft || !!pin;
+  const locked = saving || !data.data || !!data.data.readOnly;
   function close() {
-    if (mutation.busy) return;
+    if (saving) return;
     if (dirty) {
       setDiscard(true);
       return;
@@ -54,8 +75,8 @@ export function Notebook({ scope, onClose }: { scope: Scope; onClose: () => void
     onClose();
   }
   function update(fields: Partial<Page>) {
-    if (!page || page.readOnly) return;
-    setDraft({ ...page, ...fields });
+    if (!page || locked) return;
+    edit({ draft: { ...page, ...fields } });
     setDiscard(false);
     setError('');
     mutation.clearError();
@@ -77,19 +98,22 @@ export function Notebook({ scope, onClose }: { scope: Scope; onClose: () => void
       return;
     }
     update({ links: [...page.links, raw] });
-    if (pin.trim() === raw) setPin('');
+    if (pin.trim() === raw) edit({ pin: '' });
   }
   async function save() {
-    if (!page || mutation.busy || changed || page.readOnly) return;
+    if (!page || locked || changed || edits.get(scope.address)?.saving) return;
     if (pin.trim()) {
       setError('Pin the link or clear the link field before saving.');
       return;
     }
+    edit({ saving: true });
     try {
       const { revision, markdown, links } = page;
       await mutation.run(path, { revision, markdown, links }, 'PUT');
+      edit(blank);
       onClose();
     } catch {
+      edit({ saving: false });
       void data.refresh();
     }
   }
@@ -107,6 +131,7 @@ export function Notebook({ scope, onClose }: { scope: Scope; onClose: () => void
           <button
             type="button"
             className="text-button"
+            disabled={locked}
             onClick={() =>
               pinned ? update({ links: page?.links.filter((u) => u !== link) }) : add(link)
             }
@@ -129,23 +154,30 @@ export function Notebook({ scope, onClose }: { scope: Scope; onClose: () => void
             <button type="button" onClick={() => setDiscard(false)}>
               Keep editing
             </button>
-            <button type="button" onClick={onClose}>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => {
+                edit(blank);
+                onClose();
+              }}
+            >
               Discard edits
             </button>
           </>
         ) : (
           <>
-            <button type="button" disabled={mutation.busy} onClick={close}>
+            <button type="button" disabled={saving} onClick={close}>
               {dirty ? 'Cancel' : 'Close'}
             </button>
             {!page?.readOnly && (
               <button
                 className="primary"
                 type="button"
-                disabled={!page || (!dirty && !page?.needsReview) || !!changed || mutation.busy}
+                disabled={!page || (!dirty && !page?.needsReview) || !!changed || locked}
                 onClick={() => void save()}
               >
-                {mutation.busy ? 'Saving…' : page?.needsReview ? 'Review and save' : 'Save notes'}
+                {saving ? 'Saving…' : page?.needsReview ? 'Review and save' : 'Save notes'}
               </button>
             )}
           </>
@@ -155,7 +187,7 @@ export function Notebook({ scope, onClose }: { scope: Scope; onClose: () => void
       {page ? (
         <>
           <p className="muted">
-            {page.readOnly
+            {data.data?.readOnly
               ? 'This notebook is read-only.'
               : page.needsReview
                 ? 'Review imported notes before sharing them with agents.'
@@ -169,8 +201,10 @@ export function Notebook({ scope, onClose }: { scope: Scope; onClose: () => void
                 <pre>{data.data.markdown}</pre>
                 {data.data.links.join(' · ')}
               </details>
-              <button onClick={() => setDraft(null)}>Use saved version</button>
-              <button onClick={() => update({ revision: data.data!.revision })}>
+              <button disabled={saving} onClick={() => edit({ draft: null })}>
+                Use saved version
+              </button>
+              <button disabled={locked} onClick={() => update({ revision: data.data!.revision })}>
                 Keep my version for review
               </button>
             </div>
@@ -198,7 +232,7 @@ export function Notebook({ scope, onClose }: { scope: Scope; onClose: () => void
                   aria-label="Markdown notes"
                   placeholder="Decisions, constraints, open questions…"
                   value={page.markdown}
-                  disabled={mutation.busy}
+                  disabled={locked}
                   onKeyDown={(e) => {
                     if (e.key === 's' && (e.metaKey || e.ctrlKey)) {
                       e.preventDefault();
@@ -219,9 +253,11 @@ export function Notebook({ scope, onClose }: { scope: Scope; onClose: () => void
                   <input
                     aria-label="Link to pin"
                     placeholder="Paste a link"
+                    disabled={locked}
                     value={pin}
                     onChange={(e) => {
-                      setPin(e.target.value);
+                      edit({ pin: e.target.value });
+                      setDiscard(false);
                       setError('');
                     }}
                     onKeyDown={(e) => {
@@ -231,7 +267,7 @@ export function Notebook({ scope, onClose }: { scope: Scope; onClose: () => void
                       }
                     }}
                   />
-                  <button type="button" disabled={!pin.trim()} onClick={() => add(pin)}>
+                  <button type="button" disabled={locked || !pin.trim()} onClick={() => add(pin)}>
                     Pin link
                   </button>
                 </div>
@@ -282,7 +318,7 @@ export function NotebookButton({
   name?: string;
   compact?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState('');
   const label = name + ' notes and links';
   return (
     <>
@@ -290,13 +326,15 @@ export function NotebookButton({
         type="button"
         aria-label={label}
         title={label}
-        onClick={() => setOpen(true)}
+        onClick={() => setOpen(address)}
         className={compact ? 'icon-button notebook-button' : 'notebook-button'}
       >
         <Icon name="memory" size={16} />
         {!compact && 'Notes'}
       </button>
-      {open && <Notebook key={address} scope={{ address, name }} onClose={() => setOpen(false)} />}
+      {open === address && (
+        <Notebook key={address} scope={{ address, name }} onClose={() => setOpen('')} />
+      )}
     </>
   );
 }

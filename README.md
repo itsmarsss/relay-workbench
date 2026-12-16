@@ -122,6 +122,8 @@ Use **Notes** on a task or project, or the book icon in the top bar for Relay. E
 Markdown, preview it and pin useful links alongside it. Relay suggests links from saved
 context and scoped chats. It does not scan native terminal transcripts. Save with
 **Cmd/Ctrl+S** in the editor. A conflicting edit keeps your draft available for comparison.
+Unsaved edits and unfinished links stay in the current tab when you navigate between
+notebooks. Save before reloading or quitting.
 These notes are shared with the corresponding agent. Keep private credentials out of them.
 Automatic context includes up to 4 KiB of text and eight pinned links within a separate
 4 KiB budget. Put important context first. Workspace chat access follows the memory

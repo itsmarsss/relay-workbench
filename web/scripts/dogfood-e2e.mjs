@@ -537,9 +537,41 @@ try {
     .getByLabel('Markdown notes')
     .fill('**Design checklist** https://example.invalid/design');
   await book.getByLabel('Link to pin').fill('https://example.invalid/review');
-  await book.getByRole('button', { name: 'Pin link' }).click();
-  await book.getByRole('button', { name: 'Save notes' }).click();
+  // Follow a link without closing the modal. Each address keeps its own
+  // pending draft, including an unfinished link and the original revision.
+  await direct.evaluate(() => {
+    location.hash = 'projects';
+  });
   await book.waitFor({ state: 'hidden' });
+  await direct.locator('.topbar-actions .notebook-button').click();
+  assert.equal(await book.getByLabel('Markdown notes').inputValue(), '');
+  assert.equal(await book.getByLabel('Link to pin').inputValue(), '');
+  await direct.keyboard.press('Escape');
+  await book.waitFor({ state: 'hidden' });
+  await direct.goBack();
+  await notes.click();
+  assert.match(await book.getByLabel('Markdown notes').inputValue(), /Design checklist/);
+  assert.equal(await book.getByLabel('Link to pin').inputValue(), 'https://example.invalid/review');
+  await book.getByRole('button', { name: 'Pin link' }).click();
+  let release;
+  const pending = new Promise((resolve) => {
+    release = resolve;
+  });
+  const hold = async (route) => {
+    if (route.request().method() === 'PUT') await pending;
+    await route.continue();
+  };
+  await direct.route('**/api/notebook?*', hold);
+  await book.getByRole('button', { name: 'Save notes' }).click();
+  try {
+    await book.getByText('Saving…', { exact: true }).waitFor();
+    assert.ok(await book.getByLabel('Link to pin').isDisabled());
+    assert.ok(await book.getByRole('button', { name: 'Unpin', exact: true }).isDisabled());
+  } finally {
+    release();
+  }
+  await book.waitFor({ state: 'hidden' });
+  await direct.unroute('**/api/notebook?*', hold);
   await notes.click();
   await book.locator('a[href="https://example.invalid/design"]').waitFor();
   await book.locator('a[href="https://example.invalid/review"]').waitFor();
