@@ -620,7 +620,7 @@ func (c *Coordinator) publishOnce(ctx context.Context, id, repositoryID, attempt
 		if tool != nil {
 			toolName = "gh"
 		}
-		contextData, err := json.Marshal(map[string]any{"title": value["title"], "description": value["description"], "ticket": value["ticket"], "repository": current["repository"], "workspace": active.cwd, "branch": state.Branch, "remote": remote, "confirmed": plan.toMap(), "pullRequestTool": toolName, "baseCommit": active.baseCommit, "originalHead": state.Head, "acceptedContent": content, "approvals": value["approvals"], "attempts": value["attempts"], "previous": object(current["delivery"])["previous"], "artifactPatterns": workspace.ArtifactPatterns(active.root)})
+		contextData, err := json.Marshal(map[string]any{"title": value["title"], "description": value["description"], "ticket": value["ticket"], "repository": current["repository"], "workspace": active.cwd, "branch": state.Branch, "remote": remote, "confirmed": plan.toMap(), "pullRequestTool": toolName, "baseCommit": active.baseCommit, "originalHead": state.Head, "acceptedContent": content, "approvals": value["approvals"], "attempts": withoutRetainedMemory(value["attempts"]), "previous": withoutRetainedMemory(object(current["delivery"])["previous"]), "artifactPatterns": workspace.ArtifactPatterns(active.root)})
 		if err != nil || len(contextData) > 7*1024*1024 {
 			return errors.New("publication context is too large")
 		}

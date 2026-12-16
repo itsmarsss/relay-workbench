@@ -128,19 +128,19 @@ func (s *Service) context(chat Chat, message Message) ([]byte, error) {
 		repositoryIDs := []string{}
 		seenRepositories := map[string]bool{}
 		for _, item := range mentioned {
-			for _, entry := range taskRepositories(obj(item)) {
-				id := text(obj(entry["repository"])["id"])
+			for _, id := range memory.RepositoryIDs(obj(item)) {
 				if id != "" && !seenRepositories[id] {
 					repositoryIDs = append(repositoryIDs, id)
 					seenRepositories[id] = true
 				}
 			}
 		}
-		rows, err := memory.Select(s.Store, chat.TaskID, repositoryIDs)
+		rows, omitted, err := memory.ForPrompt(s.Store, chat.TaskID, repositoryIDs)
 		if err != nil {
 			return nil, err
 		}
 		result["memories"] = rows
+		result["omittedMemories"] = omitted
 	}
 	raw, err := json.Marshal(result)
 	if len(raw) > 2*1024*1024 {

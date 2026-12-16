@@ -52,6 +52,10 @@ func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	path := r.URL.Path
+	if path == "/api/memory-proposals" {
+		s.memoryProposal(w, r)
+		return true
+	}
 	if path == "/api/outcomes" && r.Method == "GET" {
 		rows, err := s.store.All()
 		if err != nil {
@@ -116,6 +120,10 @@ func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 
+	if strings.HasPrefix(path, "/api/tasks/") && strings.HasSuffix(path, "/memories") {
+		s.taskMemories(w, r)
+		return true
+	}
 	if path == "/api/memories" || strings.HasPrefix(path, "/api/memories/") {
 		id := strings.TrimPrefix(path, "/api/memories")
 		id = strings.TrimPrefix(id, "/")
@@ -147,6 +155,10 @@ func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
 		case "POST", "PATCH":
 			if (r.Method == "POST" && id != "") || (r.Method == "PATCH" && id == "") {
 				respond(w, 405, map[string]string{"error": "Invalid memory method"})
+				return true
+			}
+			if err := s.checkMemoryEdit(id, body); err != nil {
+				result(w, nil, err, 200)
 				return true
 			}
 			row, err := memory.Save(s.store, id, body, false)

@@ -6,6 +6,7 @@ package store
 import "C"
 import (
 	"errors"
+	"strings"
 )
 
 type MetaEntry struct{ Key, Value string }
@@ -28,7 +29,27 @@ func (s *Store) getMeta(key string) (string, bool, error) {
 	}
 	return textColumn(stmt, 0), true, nil
 }
+
+var ErrMemoryFull = errors.New("delete unused memories before adding more")
+
+// Check inside the same store lock as the write, including multi-record stage handoffs.
 func (s *Store) setMeta(key, value string) error {
+	if strings.HasPrefix(key, "memory:") {
+		check, err := s.prepare("SELECT count(*) FROM meta WHERE key GLOB 'memory:*' AND key<>?")
+		if err != nil {
+			return err
+		}
+		defer C.sqlite3_finalize(check)
+		if err = s.bind(check, 1, key); err != nil {
+			return err
+		}
+		if C.sqlite3_step(check) != C.SQLITE_ROW {
+			return s.err()
+		}
+		if C.sqlite3_column_int(check, 0) >= 500 {
+			return ErrMemoryFull
+		}
+	}
 	stmt, err := s.prepare("INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)")
 	if err != nil {
 		return err

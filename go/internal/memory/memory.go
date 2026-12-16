@@ -33,6 +33,9 @@ type Record struct {
 }
 
 func List(db *store.Store) ([]Record, error) {
+	return list(db, nil)
+}
+func list(db *store.Store, originals map[string]string) ([]Record, error) {
 	entries, err := db.ListMeta("memory:")
 	if err != nil {
 		return nil, err
@@ -43,9 +46,19 @@ func List(db *store.Store) ([]Record, error) {
 		if json.Unmarshal([]byte(entry.Value), &row) != nil {
 			return nil, errors.New("invalid stored memory")
 		}
+		if originals != nil {
+			originals[entry.Key] = entry.Value
+		}
 		result = append(result, row)
 	}
-	sort.Slice(result, func(i, j int) bool { return result[i].UpdatedAt > result[j].UpdatedAt })
+	sort.Slice(result, func(i, j int) bool {
+		a, _ := time.Parse(time.RFC3339Nano, result[i].UpdatedAt)
+		b, _ := time.Parse(time.RFC3339Nano, result[j].UpdatedAt)
+		if a.Equal(b) {
+			return result[i].ID < result[j].ID
+		}
+		return a.After(b)
+	})
 	return result, nil
 }
 func validate(row Record) error {
@@ -78,19 +91,13 @@ func Save(db *store.Store, id string, body map[string]any, agent bool) (Record, 
 			return Record{}, errors.New("unknown memory field")
 		}
 	}
-	if id == "" {
+	creating := id == ""
+	if creating {
 		if _, supplied := body["revision"]; supplied {
 			return Record{}, errors.New("new memories cannot specify a revision")
 		}
-		rows, err := List(db)
-		if err != nil {
-			return Record{}, err
-		}
-		if len(rows) >= 500 {
-			return Record{}, errors.New("delete unused memories before adding more")
-		}
 		bytes := make([]byte, 16)
-		if _, err = rand.Read(bytes); err != nil {
+		if _, err := rand.Read(bytes); err != nil {
 			return Record{}, err
 		}
 		id = hex.EncodeToString(bytes)
@@ -106,7 +113,7 @@ func Save(db *store.Store, id string, body map[string]any, agent bool) (Record, 
 			if !ok || revision != float64(row.Revision) {
 				return "", store.ErrMetadataChanged
 			}
-		} else if _, supplied := body["revision"]; supplied {
+		} else if !creating {
 			return "", store.ErrMetadataChanged
 		}
 		raw, err := json.Marshal(body)
@@ -152,7 +159,10 @@ func Delete(db *store.Store, id string, revision int) error {
 	return err
 }
 func Select(db *store.Store, taskID string, repositoryIDs []string) ([]Record, error) {
-	rows, err := List(db)
+	return selectRows(db, taskID, repositoryIDs, nil)
+}
+func selectRows(db *store.Store, taskID string, repositoryIDs []string, originals map[string]string) ([]Record, error) {
+	rows, err := list(db, originals)
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +172,7 @@ func Select(db *store.Store, taskID string, repositoryIDs []string) ([]Record, e
 		repos[id] = true
 	}
 	for _, row := range rows {
-		if row.Status != "active" || row.ApprovedRevision != row.Revision {
+		if row.Source["deleted"] == true || row.Revision < 1 || row.Status != "active" || row.ApprovedRevision != row.Revision {
 			continue
 		}
 		if row.ExpiresAt != nil {
