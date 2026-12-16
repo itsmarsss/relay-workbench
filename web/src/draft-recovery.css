@@ -35,3 +35,11 @@
   font-size: 13px;
   margin-top: -12px;
 }
+.draft-recovery-row .draft-preview {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 12px;
+}

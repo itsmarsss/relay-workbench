@@ -6,6 +6,9 @@ import { useImageUpload } from './ImageUpload';
 import { draftRequest, jsonObject } from './forms';
 import {
   draftProjects,
+  importMarker,
+  restoredImport,
+  type ImportedContext,
   recoveries,
   restoredAgents,
   saveRecovery,
@@ -81,13 +84,24 @@ export function DraftComposer({
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [importing, setImporting] = useState(false),
-    [importWarnings, setImportWarnings] = useState<string[]>([]),
+    [priorImport, setPriorImport] = useState<ImportedContext | null>(null),
     [query, setQuery] = useState('');
   const changedScope = scopeChanged(projects, config);
   const selected = changedScope ? [] : projects.map((repo) => repo.id);
   const draft = useMemo(
-    () => ({ title, description, ticket, demo, projects, primary, preset, advanced, agents }),
-    [title, description, ticket, demo, projects, primary, preset, advanced, agents],
+    () => ({
+      title,
+      description,
+      ticket,
+      demo,
+      projects,
+      primary,
+      preset,
+      advanced,
+      agents,
+      imported: importMarker(description, priorImport),
+    }),
+    [title, description, ticket, demo, projects, primary, preset, advanced, agents, priorImport],
   );
   const initial = useRef(draft);
   const unchanged =
@@ -96,7 +110,18 @@ export function DraftComposer({
   const slot = useRef<string>();
   const created = useRef(false);
   const titleInput = useRef<HTMLInputElement>(null);
+  const unsaved = !!storageError && keep && !unchanged;
   useEffect(() => {
+    if (!unsaved) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      if (created.current) return;
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [unsaved]);
+  function save() {
     if (created.current) return;
     try {
       if (!keep || unchanged) {
@@ -118,7 +143,8 @@ export function DraftComposer({
           : 'This tab could not remove the recovery copy.',
       );
     }
-  }, [draft, unchanged, keep]);
+  }
+  useEffect(save, [draft, unchanged, keep]);
   function discard(item: Recovery) {
     try {
       sessionStorage.removeItem(item.key);
@@ -132,6 +158,7 @@ export function DraftComposer({
     slot.current = item.key;
     setKeep(true);
     const row = item.draft;
+    setPriorImport(scopeChanged(row.projects, config) ? null : restoredImport(row));
     setTitle(row.title);
     setDescription(row.description);
     setTicket(row.ticket);
@@ -154,12 +181,16 @@ export function DraftComposer({
   }
   const importController = useRef<AbortController | null>(null);
   const uploads = useImageUpload((text) => setDescription((value) => value + text));
-  const priorImport = useRef<{
-    repositoryId: string;
-    references: string[];
-    description: string;
-    title: string;
-  } | null>(null);
+  function close() {
+    if (busy) return;
+    if (
+      unsaved &&
+      !window.confirm('This tab could not save your latest changes. Close and lose those edits?')
+    )
+      return;
+    importController.current?.abort();
+    onClose();
+  }
   const current = useRef({ title, description, ticket, primary });
   current.current = { title, description, ticket, primary };
   useEffect(() => () => importController.current?.abort(), []);
@@ -176,13 +207,13 @@ export function DraftComposer({
     importController.current = controller;
     setImporting(true);
     setError('');
-    setImportWarnings([]);
+
     try {
       const result = await onImport(repositoryId, reference, controller.signal);
       if (current.current.primary !== repositoryId || current.current.ticket.trim() !== reference) {
         throw new Error('Repository or issue changed while importing. Try again.');
       }
-      const previous = priorImport.current;
+      const previous = priorImport;
       const sameIssue =
         previous?.repositoryId === repositoryId && previous.references.includes(reference);
       const existing = current.current.description;
@@ -199,13 +230,13 @@ export function DraftComposer({
         setTitle(result.title);
       setDescription(nextDescription);
       setTicket(result.ticket);
-      priorImport.current = {
+      setPriorImport({
         repositoryId,
         references: [reference, result.ticket],
         description: result.description,
         title: result.title,
-      };
-      setImportWarnings(result.warnings);
+        warnings: result.warnings,
+      });
     } catch (failure) {
       if (!(failure instanceof DOMException && failure.name === 'AbortError'))
         setError(failure instanceof Error ? failure.message : 'Could not import issue context.');
@@ -222,12 +253,7 @@ export function DraftComposer({
   return (
     <Modal
       title="New task"
-      onClose={() => {
-        if (!busy) {
-          importController.current?.abort();
-          onClose();
-        }
-      }}
+      onClose={close}
       onSubmit={async (event) => {
         event.preventDefault();
         const start =
@@ -278,7 +304,7 @@ export function DraftComposer({
               ? 'You approve the approach before any code is written.'
               : 'Creates a draft. Agent execution is still being ported.'}
           </span>
-          <button type="button" onClick={onClose} disabled={busy}>
+          <button type="button" onClick={close} disabled={busy}>
             Cancel
           </button>
           {/* First in the form, so Enter does what the highlighted button says; shown last. */}
@@ -324,6 +350,12 @@ export function DraftComposer({
               >
                 <div>
                   <strong>{item.draft.title || item.draft.ticket || 'Untitled draft'}</strong>
+                  {item.draft.ticket && item.draft.title && (
+                    <span className="draft-preview">{item.draft.ticket}</span>
+                  )}
+                  {item.draft.description && (
+                    <span className="draft-preview">{item.draft.description.slice(0, 160)}</span>
+                  )}
                   <div className="form-note">
                     {item.draft.demo
                       ? 'Demo'
@@ -349,7 +381,12 @@ export function DraftComposer({
       )}
       {storageError && (
         <p role="alert" className="error">
-          {storageError}
+          {storageError}{' '}
+          {unsaved && (
+            <button type="button" onClick={save}>
+              Retry save
+            </button>
+          )}
         </p>
       )}
       {recoveryNote && (
@@ -457,11 +494,13 @@ export function DraftComposer({
                 ? 'Configure an issue import command for this repository.'
                 : 'Imports the issue and available discussion into the description.'}
           </small>
-          {importWarnings.map((warning) => (
-            <p role="status" key={warning}>
-              {warning}
-            </p>
-          ))}
+          {priorImport?.repositoryId === primary &&
+            priorImport.references.includes(ticket.trim()) &&
+            priorImport.warnings.map((warning) => (
+              <p role="status" key={warning}>
+                {warning}
+              </p>
+            ))}
         </div>
       )}
       <MarkdownEditor value={description} onChange={setDescription} uploads={uploads} />

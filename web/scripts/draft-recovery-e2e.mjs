@@ -14,7 +14,10 @@ export async function auditDraftRecovery(parent, origin) {
   const created = [];
   const dialog = page.getByRole('dialog', { name: 'New task', exact: true });
   const open = async () => {
-    await page.getByRole('button', { name: 'New task', exact: true }).click();
+    await page
+      .locator('.topbar-actions')
+      .getByRole('button', { name: 'New task', exact: true })
+      .click();
     await dialog.waitFor();
   };
   const field = (name) => dialog.getByLabel(name, { exact: true });
@@ -26,6 +29,7 @@ export async function auditDraftRecovery(parent, origin) {
   const pending = (name) => dialog.getByRole('group', { name, exact: true });
   try {
     await page.route('**/api/**', (route) => route.fulfill({ json: { items: [] } }));
+    await page.route('**/api/setup', (route) => route.fulfill({ json: [] }));
     await page.route('**/api/bootstrap', async (route) => {
       const repositories = ['Website', 'Service'].map((name) => ({
         id: name.toLowerCase(),
@@ -34,6 +38,7 @@ export async function auditDraftRecovery(parent, origin) {
         cwd: '.',
         strategy: 'worktree',
         verificationMode: 'agent',
+        issueCommand: { command: 'fixture', args: [] },
         instructions: '',
         checks: [],
         setup: [],
@@ -44,9 +49,21 @@ export async function auditDraftRecovery(parent, origin) {
           configRevision: 'b'.repeat(64),
           config: { repositories },
           workflowPreview: true,
+          issueImportPreview: true,
         },
       });
     });
+    let imports = 0;
+    await page.route('**/api/issues/import', (route) =>
+      route.fulfill({
+        json: {
+          title: 'Imported',
+          ticket: 'ISSUE-10',
+          description: 'Imported context ' + ++imports,
+          warnings: ['Check issue scope'],
+        },
+      }),
+    );
     await page.route('**/api/tasks', async (route) => {
       if (route.request().method() !== 'POST') return route.fulfill({ json: [] });
       const body = route.request().postDataJSON();
@@ -115,6 +132,76 @@ export async function auditDraftRecovery(parent, origin) {
     await close();
     await open();
     assert.equal(await button('Restore').count(), 0, 'Opting out removes the current copy');
+    // Switch between drafts with the same title, leave the queue, and reload.
+    await field('Title').fill('Shared title');
+    await field('Description').fill('Local notes');
+    await dialog.getByRole('checkbox', { name: /Website/ }).check();
+    await field('Issue link or reference').fill('ISSUE-10');
+    await button('Import issue context').click();
+    await dialog.getByText('Check issue scope').waitFor();
+    await close();
+    await page.goto(origin + '/#overview');
+    await open();
+    await field('Title').fill('Shared title');
+    await field('Description').fill('Separate work');
+    await dialog.getByRole('checkbox', { name: /Service/ }).check();
+    await page.reload();
+    await open();
+    assert.equal(await pending('Shared title').count(), 2);
+    await pending('Shared title')
+      .filter({ hasText: 'Local notes' })
+      .getByRole('button', { name: 'Restore' })
+      .click();
+    await dialog.getByText('Check issue scope').waitFor();
+    await button('Import issue context').click();
+    await page.waitForFunction(() =>
+      document
+        .querySelector('textarea[aria-label="Description"]')
+        ?.value.includes('Imported context 2'),
+    );
+    assert.equal(
+      await field('Description').inputValue(),
+      'Local notes\n\n---\n\nImported context 2',
+    );
+    await close();
+    await open();
+    await pending('Shared title')
+      .filter({ hasText: 'Separate work' })
+      .getByRole('button', { name: 'Restore' })
+      .click();
+    assert.equal(await field('Description').inputValue(), 'Separate work');
+
+    // Fail one session write while editing, then cancel closing and retry.
+    await page.evaluate(() => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (this === sessionStorage && key.startsWith('relay-unfinished-v1-')) {
+          Storage.prototype.setItem = write;
+          throw new DOMException('Storage full', 'QuotaExceededError');
+        }
+        return write.call(this, key, value);
+      };
+    });
+    await field('Description').fill('Recover this latest edit');
+    await button('Retry save').waitFor();
+    let warned = false;
+    page.once('dialog', async (prompt) => {
+      warned = prompt.type() === 'confirm';
+      await prompt.dismiss();
+    });
+    await page.keyboard.press('Escape');
+    assert.ok(warned, 'Escape protects unsaved work');
+    assert.ok(await dialog.isVisible());
+    await button('Retry save').click();
+    await page.reload();
+    await open();
+    assert.equal(await pending('Shared title').count(), 2);
+    await pending('Shared title')
+      .filter({ hasText: 'Recover this latest edit' })
+      .getByRole('button', { name: 'Restore' })
+      .click();
+    assert.equal(await field('Description').inputValue(), 'Recover this latest edit');
+    assert.equal(created.length, 2, 'Restoring a draft never submits it');
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

@@ -2,7 +2,50 @@ import type { AgentOptions } from './AgentSettings';
 import type { RelayConfig, RepositoryProfile } from './types.ts';
 
 type Project = Pick<RepositoryProfile, 'id' | 'name' | 'path' | 'cwd' | 'strategy'>;
+export type ImportedContext = {
+  repositoryId: string;
+  references: string[];
+  description: string;
+  title: string;
+  warnings: string[];
+};
+type ImportMarker = Omit<ImportedContext, 'description'> & { offset: number };
+// Retain the location of unchanged imported text without saving another copy.
+// Editing the imported text invalidates the marker so refreshing cannot replace user edits.
+export function importMarker(
+  description: string,
+  previous: ImportedContext | null,
+): ImportMarker | undefined {
+  if (!previous || !description.endsWith(previous.description)) return;
+  const { description: text, ...metadata } = previous;
+  return { ...metadata, offset: description.length - text.length };
+}
+export function restoredImport(draft: UnfinishedDraft): ImportedContext | null {
+  const marker = draft.imported;
+  if (
+    !marker ||
+    !Number.isSafeInteger(marker.offset) ||
+    marker.offset < 0 ||
+    marker.offset > draft.description.length ||
+    typeof marker.repositoryId !== 'string' ||
+    !draft.projects.some((repo) => repo.id === marker.repositoryId) ||
+    typeof marker.title !== 'string' ||
+    !Array.isArray(marker.references) ||
+    !marker.references.every((ref) => typeof ref === 'string') ||
+    !Array.isArray(marker.warnings) ||
+    !marker.warnings.every((warning) => typeof warning === 'string')
+  )
+    return null;
+  return {
+    repositoryId: marker.repositoryId,
+    references: marker.references,
+    title: marker.title,
+    warnings: marker.warnings,
+    description: draft.description.slice(marker.offset),
+  };
+}
 export type UnfinishedDraft = {
+  imported?: ImportMarker;
   title: string;
   description: string;
   ticket: string;

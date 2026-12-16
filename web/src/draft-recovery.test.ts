@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   draftProjects,
+  importMarker,
+  restoredImport,
   scopeChanged,
   restoredAgents,
   saveRecovery,
@@ -123,4 +125,26 @@ test('restored agent settings drop disabled routes, associated models and unrela
     efforts: {},
   });
   assert.deepEqual(sample.agents, original);
+});
+
+test('issue refresh retains the imported suffix across restores without duplicating its text', () => {
+  const imported = {
+    title: 'Ticket',
+    repositoryId: 'one',
+    references: ['42', 'ISSUE-42'],
+    description: 'Imported issue text',
+    warnings: ['Scope changed'],
+  };
+  const description = 'My edits\n\n---\n\n' + imported.description;
+  const draft = { ...sample, description, imported: importMarker(description, imported) };
+  const storage = fakeStorage();
+  const key = saveRecovery(storage, draft);
+  assert.deepEqual(restoredImport(recoveries(storage)[0]!.draft), imported);
+  assert.equal(storage.getItem(key)!.split(imported.description).length, 2);
+  assert.equal(importMarker(description + ' edited', imported), undefined);
+  assert.equal(restoredImport({ ...draft, imported: { ...draft.imported!, offset: -1 } }), null);
+  assert.equal(
+    restoredImport({ ...draft, imported: { ...draft.imported!, repositoryId: 'other' } }),
+    null,
+  );
 });
