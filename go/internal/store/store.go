@@ -39,6 +39,7 @@ type Store struct {
 	lockIdentity, directoryIdentity, markerIdentity os.FileInfo
 	listeners                                       map[chan struct{}]struct{}
 	memoryReviews                                   *memoryReviewIndex
+	projectsVersion                                 string
 }
 
 func Open(dir string) (*Store, error) {
@@ -331,15 +332,34 @@ var ErrTaskExists = errors.New("task already exists")
 
 // Save updates or inserts a task in the isolated migration store.
 func (s *Store) Save(task json.RawMessage, event json.RawMessage) error {
-	_, err := s.save(task, event, false)
+	_, err := s.save(task, event, false, nil)
 	return err
 }
 
 // InsertTask never overwrites an existing task, even on an ID collision.
 func (s *Store) InsertTask(task json.RawMessage, event json.RawMessage) (json.RawMessage, error) {
-	return s.save(task, event, true)
+	return s.save(task, event, true, nil)
 }
-func (s *Store) save(task json.RawMessage, event json.RawMessage, createOnly bool) (json.RawMessage, error) {
+
+// InsertLinkedTask commits the draft, its event and its project membership together.
+// The callback runs inside the transaction and must not call the store.
+func (s *Store) InsertLinkedTask(task, event json.RawMessage, key string, link func(string, string) (string, error)) (json.RawMessage, error) {
+	return s.save(task, event, true, func(id string) error {
+		raw, exists, err := s.getMeta(key)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return errors.New("project no longer exists")
+		}
+		next, err := link(raw, id)
+		if err != nil {
+			return err
+		}
+		return s.setMeta(key, next)
+	})
+}
+func (s *Store) save(task json.RawMessage, event json.RawMessage, createOnly bool, link func(string) error) (json.RawMessage, error) {
 	task = alignSingleRepository(task)
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(task, &fields) != nil || fields == nil {
@@ -421,6 +441,11 @@ func (s *Store) save(task json.RawMessage, event json.RawMessage, createOnly boo
 		}
 		C.sqlite3_finalize(stmt)
 		if err != nil {
+			return nil, err
+		}
+	}
+	if link != nil {
+		if err = link(id); err != nil {
 			return nil, err
 		}
 	}

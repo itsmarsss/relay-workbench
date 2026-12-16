@@ -16,6 +16,7 @@ import (
 	"relay.local/relay/internal/insights"
 	"relay.local/relay/internal/memory"
 	"relay.local/relay/internal/process"
+	"relay.local/relay/internal/projects"
 	"relay.local/relay/internal/storage"
 	"relay.local/relay/internal/task"
 	"relay.local/relay/internal/tasksummary"
@@ -138,6 +139,24 @@ func (s *Service) context(chat Chat, message Message) ([]byte, error) {
 		rows, omitted, err := memory.ForPrompt(s.Store, chat.TaskID, repositoryIDs)
 		if err != nil {
 			return nil, err
+		}
+		// Limit project context to the current task and explicit mentions.
+		projectContext := map[string][]projects.Context{}
+		for _, item := range mentioned {
+			id, _ := obj(item)["id"].(string)
+			if id == "" {
+				continue
+			}
+			linked, err := projects.ForTask(s.Store, id)
+			if err != nil {
+				return nil, err
+			}
+			if len(linked) > 0 {
+				projectContext[id] = linked
+			}
+		}
+		if len(projectContext) > 0 {
+			result["projectsByTask"] = projectContext
 		}
 		result["memories"] = rows
 		result["omittedMemories"] = omitted

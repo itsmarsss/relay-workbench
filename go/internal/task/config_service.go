@@ -97,6 +97,9 @@ func (s ConfigurationService) Replace(expected string, raw map[string]any) (Conf
 // CreateTask snapshots configuration and persists the draft while configuration
 // writers are excluded. The caller must authenticate the user separately.
 func (s ConfigurationService) CreateTask(raw map[string]any) (map[string]any, error) {
+	return s.createTask(raw, s.Store)
+}
+func (s ConfigurationService) createTask(raw map[string]any, drafts TaskStore) (map[string]any, error) {
 	if s.Store == nil {
 		return nil, errors.New("configuration store unavailable")
 	}
@@ -109,7 +112,7 @@ func (s ConfigurationService) CreateTask(raw map[string]any) (map[string]any, er
 		if err = verify(); err != nil {
 			return err
 		}
-		result, err = (Service{Store: s.Store, Now: s.Now}).Create(raw, config)
+		result, err = (Service{Store: drafts, Now: s.Now}).Create(raw, config)
 		return err
 	})
 	return result, err

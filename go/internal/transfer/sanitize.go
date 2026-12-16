@@ -7,13 +7,15 @@ import (
 	"time"
 
 	"relay.local/relay/internal/assistant"
+	"relay.local/relay/internal/projects"
 	"relay.local/relay/internal/store"
 )
 
 type sanitizer struct {
-	legacy map[string][]assistant.Message
-	names  map[string]string
-	side   map[string][]assistant.Message
+	projects, projectBytes int
+	legacy                 map[string][]assistant.Message
+	names                  map[string]string
+	side                   map[string][]assistant.Message
 }
 
 func newSanitizer() *sanitizer {
@@ -104,6 +106,25 @@ func (s *sanitizer) record(r store.TransferRecord) (*store.TransferRecord, error
 			}
 			s.legacy[id] = messages
 			return nil, nil
+		case strings.HasPrefix(r.ID, projects.Prefix):
+			project, err := projects.Decode(r.Value)
+			if err != nil || r.ID != projects.Key(project.ID) {
+				return nil, errors.New("invalid archived project")
+			}
+			// Preserve assignments and notes as history. Imported project
+			// context stays out of agent prompts until explicitly restored.
+			project.Archived = true
+			encoded, err := json.Marshal(project)
+			if err != nil {
+				return nil, err
+			}
+			s.projects++
+			s.projectBytes += len(encoded)
+			if s.projects > store.ProjectLimit || s.projectBytes > store.ProjectBytes {
+				return nil, errors.New("archived projects exceed storage limits")
+			}
+			r.Value = string(encoded)
+			return &r, nil
 		case strings.HasPrefix(r.ID, "memory:"):
 			var value map[string]any
 			if json.Unmarshal([]byte(r.Value), &value) != nil || value == nil {

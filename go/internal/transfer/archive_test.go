@@ -17,6 +17,7 @@ import (
 
 	"relay.local/relay/internal/assistant"
 	"relay.local/relay/internal/attachments"
+	"relay.local/relay/internal/projects"
 	"relay.local/relay/internal/store"
 	"relay.local/relay/internal/task"
 	"relay.local/relay/internal/workflow"
@@ -97,6 +98,10 @@ func TestArchiveRoundTripQuarantinesWritersAndGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := str(created["id"])
+	project, err := projects.Save(db, "", map[string]any{"name": "Team", "notes": "Review this first", "tasks": []any{map[string]any{"taskId": id, "assignee": "Riley"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	created["status"], created["stage"], created["workspaceRoot"] = "running", "implement", "/another/instance/worktree"
 	created["automation"] = map[string]any{"enabled": true}
 	created["chosenApproach"] = map[string]any{"id": "unsafe"}
@@ -135,6 +140,13 @@ func TestArchiveRoundTripQuarantinesWritersAndGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer restored.Close()
+	rows, err := projects.List(restored)
+	if err != nil || len(rows) != 1 || !rows[0].Archived || rows[0].ID != project.ID || rows[0].Notes != project.Notes || len(rows[0].Tasks) != 1 || rows[0].Tasks[0] != project.Tasks[0] {
+		t.Fatalf("project history not preserved: %v %v", rows, err)
+	}
+	if contexts, err := projects.ForTask(restored, id); err != nil || len(contexts) != 0 {
+		t.Fatalf("restored project attached to prompt: %v %v", contexts, err)
+	}
 	raw, err = restored.Get(id)
 	if err != nil {
 		t.Fatal(err)
@@ -263,5 +275,18 @@ func TestLegacyExportIsReadOnlyAndRefusesRunningSource(t *testing.T) {
 	}
 	if err = Restore(context.Background(), bytes.NewReader(archive.Bytes()), filepath.Join(t.TempDir(), "migrated")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestProjectArchiveRejectsUnknownData(t *testing.T) {
+	id := strings.Repeat("a", 32)
+	raw := `{"id":"` + id + `","revision":1,"name":"P","teams":[],"people":[],"tasks":[]}`
+	for _, record := range []store.TransferRecord{
+		{Kind: "meta", ID: projects.Key(strings.Repeat("b", 32)), Value: raw},
+		{Kind: "meta", ID: projects.Key(id), Value: strings.TrimSuffix(raw, "}") + `,"runtime":true}`},
+	} {
+		if _, err := newSanitizer().record(record); err == nil {
+			t.Fatal("accepted malformed project archive")
+		}
 	}
 }

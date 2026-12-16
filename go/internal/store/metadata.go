@@ -36,6 +36,11 @@ var ErrMemoryFull = errors.New("delete unused memories before adding more")
 
 // Check inside the same store lock as the write, including multi-record stage handoffs.
 func (s *Store) setMeta(key, value string) error {
+	if strings.HasPrefix(key, "project:") {
+		if err := s.checkProjectSize(key, len(value)); err != nil {
+			return err
+		}
+	}
 	if strings.HasPrefix(key, "memory:") {
 		check, err := s.prepare("SELECT count(*) FROM meta WHERE key GLOB 'memory:*' AND key<>?")
 		if err != nil {
@@ -67,6 +72,9 @@ func (s *Store) setMeta(key, value string) error {
 		return s.err()
 	}
 	s.memoryChanged(key)
+	if strings.HasPrefix(key, "project:") {
+		s.projectsVersion = ""
+	}
 	return nil
 }
 
@@ -141,6 +149,9 @@ func (s *Store) DeleteMetaChecked(key string, validate func(string, bool) error)
 		return s.err()
 	}
 	s.memoryChanged(key)
+	if strings.HasPrefix(key, "project:") {
+		s.projectsVersion = ""
+	}
 	return nil
 }
 func (s *Store) ListMeta(prefix string) ([]MetaEntry, error) {
@@ -149,12 +160,15 @@ func (s *Store) ListMeta(prefix string) ([]MetaEntry, error) {
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
-	stmt, err := s.prepare(`SELECT key,value FROM meta WHERE instr(key,?)=1 ORDER BY key`)
+	return s.queryMeta(`SELECT key,value FROM meta WHERE instr(key,?)=1 ORDER BY key`, prefix)
+}
+func (s *Store) queryMeta(query string, arg string) ([]MetaEntry, error) {
+	stmt, err := s.prepare(query)
 	if err != nil {
 		return nil, err
 	}
 	defer C.sqlite3_finalize(stmt)
-	if err = s.bind(stmt, 1, prefix); err != nil {
+	if err = s.bind(stmt, 1, arg); err != nil {
 		return nil, err
 	}
 	result := []MetaEntry{}
