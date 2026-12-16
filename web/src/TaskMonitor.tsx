@@ -2,7 +2,7 @@ import { Icon, ProviderIcon } from './UI';
 import { TaskPicker } from './TaskPicker';
 import { ago, currentStage, nextStep, stageNames, plainSummary } from './presentation';
 import { statusLabel, type Task, type TaskView } from './types';
-import { columns, taskLane } from './board';
+import { columns, taskLane, isQueued } from './board';
 import { isLive, needsDecision, type Pane } from './deck';
 
 export { isLive, needsDecision };
@@ -124,9 +124,12 @@ export function TaskMonitor({
             <span className={`monitor-status ${isLive(task) ? 'is-live' : ''}`}>
               <span className="monitor-dot" aria-hidden="true" />
               {/* A task moved by hand on the board carries that column's name here too. */}
-              {task.statusOverride || taskLane(task) === 'investigated'
-                ? columns.find((row) => row[0] === taskLane(task))?.[1] || statusLabel(task.status)
-                : statusLabel(task.status)}
+              {isQueued(task)
+                ? 'Queued'
+                : task.statusOverride || taskLane(task) === 'investigated'
+                  ? columns.find((row) => row[0] === taskLane(task))?.[1] ||
+                    statusLabel(task.status)
+                  : statusLabel(task.status)}
             </span>
             <span className="monitor-repository" title={repositories}>
               {repositories || 'Unspecified'}

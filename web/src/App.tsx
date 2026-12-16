@@ -13,7 +13,8 @@ import { Modal } from './Modal';
 import { SettingsPage, MemoryPage } from './WorkspacePages';
 import { InboxPage, useInbox } from './Inbox';
 import { pageTitle, pendingConfirmations } from './approvals';
-import { seedPanes, newDeck, parseDeck, type Deck } from './deck';
+import { seedPanes } from './deck';
+import { useDeck } from './useDeck';
 import { type RelayConfig, type RepositoryProfile } from './types';
 import { TaskDeck } from './TaskDeck';
 import { useRelay } from './useRelay';
@@ -46,17 +47,6 @@ function preference(key: string) {
     return '';
   }
 }
-const storageKey = 'relay-react-deck-v1';
-function initialDeck(): Deck {
-  try {
-    const result = parseDeck(localStorage.getItem(storageKey));
-    const requested = new URLSearchParams(location.hash.split('?')[1]).get('tab');
-    if (result.tabs.some((tab) => tab.id === requested)) result.active = requested!;
-    return result;
-  } catch {
-    return newDeck();
-  }
-}
 export default function App() {
   const prefersReducedMotion = useReducedMotion();
   const {
@@ -73,7 +63,7 @@ export default function App() {
       importTicket,
       refresh,
     } = useRelay(),
-    [deck, setDeck] = useState(initialDeck),
+    [deck, setDeck, deckUnsaved] = useDeck(),
     [jumpOpen, setJumpOpen] = useState(false),
     [shortcuts, setShortcuts] = useState(() => preference('relay-single-keys') !== 'off'),
     [deckFull, setDeckFull] = useState(false),
@@ -113,19 +103,31 @@ export default function App() {
   const visitTab = route.kind === 'task' ? route.tab : 'overview';
   const validVisit = tasks.some((t) => t.id === visitID);
   useEffect(() => {
-    if (validVisit) setVisits((items) => remember(items, { id: visitID, tab: visitTab }));
+    if (!validVisit) return;
+    const visit = { id: visitID, tab: visitTab };
+    try {
+      const next = remember(readVisits(localStorage.getItem('relay-visits') || ''), visit);
+      localStorage.setItem('relay-visits', JSON.stringify(next));
+      setVisits(next);
+    } catch {
+      setVisits((items) => remember(items, visit));
+    }
   }, [visitID, visitTab, validVisit]);
   useEffect(() => {
-    try {
-      localStorage.setItem('relay-visits', JSON.stringify(visits));
-    } catch {}
-  }, [visits]);
+    function syncVisits(event: StorageEvent) {
+      if (event.key === 'relay-visits') setVisits(readVisits(preference('relay-visits')));
+    }
+    window.addEventListener('storage', syncVisits);
+    return () => window.removeEventListener('storage', syncVisits);
+  }, []);
   const lastTasks = taskDestinations(
     tasks.filter((t) => visits.some((v) => v.id === t.id)),
     visits,
     '',
   ).slice(0, 4);
-  const lastBoard = useRef('#tasks');
+  const returnView = typeof history === 'undefined' ? null : history.state?.board;
+  const lastBoard =
+    typeof returnView === 'string' && /^#tasks(?:\?|$)/.test(returnView) ? returnView : '#tasks';
   function openTask(id: string, tab: 'overview' | 'diff' = 'overview') {
     navigate('#task/' + id + '/' + tab);
   }
@@ -140,6 +142,7 @@ export default function App() {
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || event.repeat) return;
+      if ((event.target as HTMLElement)?.closest?.('.live-terminal-screen')) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         if (document.querySelector('dialog[open]:not(.orchestrator-dialog)')) return;
         event.preventDefault();
@@ -221,11 +224,6 @@ export default function App() {
   const sidebarDrag = useRef<{ x: number; width: number } | null>(null);
   const active = deck.tabs.find((tab) => tab.id === deck.active) || deck.tabs[0]!;
   useEffect(() => {
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(deck));
-    } catch {}
-  }, [deck]);
-  useEffect(() => {
     function followURL() {
       setRoute(parseRoute(location.hash));
       const requested = new URLSearchParams(location.hash.split('?')[1]).get('tab');
@@ -245,8 +243,8 @@ export default function App() {
   }, []);
   function navigate(hash: string) {
     const wasTasks = location.hash.startsWith('#tasks');
-    if (wasTasks && hash.startsWith('#task/')) lastBoard.current = location.hash;
-    history.pushState(null, '', hash);
+    const source = wasTasks ? location.hash : lastBoard;
+    history.pushState(hash.startsWith('#task/') ? { board: source } : null, '', hash);
     if (wasTasks && hash.startsWith('#tasks'))
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     setRoute(parseRoute(hash));
@@ -261,25 +259,35 @@ export default function App() {
     });
   }
   function openDeck(ids: string[] = []) {
-    if (deck.tabs.length >= 10) {
+    let added = '';
+    setDeck((current) => {
+      if (current.tabs.length >= 10) return current;
+      added = crypto.randomUUID();
+      const tab = {
+        id: added,
+        name: ids.length
+          ? 'Selection ' + current.tabs.length
+          : 'Workspace ' + (current.tabs.length + 1),
+        root: seedPanes(ids),
+        layout: 'grid' as const,
+        columns: 3 as const,
+        density: 'auto' as const,
+        mode: 'pinned' as const,
+      };
+      return { tabs: [...current.tabs, tab], active: tab.id };
+    });
+    if (!added) {
       setDeckFull(true);
-      return;
+      return false;
     }
-    const tab = {
-      id: crypto.randomUUID(),
-      name: ids.length ? 'Selection ' + deck.tabs.length : 'Workspace ' + (deck.tabs.length + 1),
-      root: seedPanes(ids),
-      layout: 'grid' as const,
-      columns: 3 as const,
-      density: 'auto' as const,
-      mode: 'pinned' as const,
-    };
-    setDeck((current) => ({ tabs: [...current.tabs, tab], active: tab.id }));
     setFocus('');
-    navigate('#deck?tab=' + tab.id);
+    navigate('#deck?tab=' + added);
+    return true;
   }
   function selectTab(id: string) {
-    setDeck((current) => ({ ...current, active: id }));
+    setDeck((current) =>
+      current.tabs.some((tab) => tab.id === id) ? { ...current, active: id } : current,
+    );
     setFocus('');
     history.pushState(null, '', `#deck?tab=${encodeURIComponent(id)}`);
     setRoute({ kind: 'deck' });
@@ -494,11 +502,7 @@ export default function App() {
             <div className="main-shell">
               <header className="app-topbar">
                 <nav className="breadcrumb" aria-label="Breadcrumb">
-                  {route.kind === 'task' ? (
-                    <a href={lastBoard.current}>Tasks</a>
-                  ) : (
-                    <span>Workspace</span>
-                  )}
+                  {route.kind === 'task' ? <a href={lastBoard}>Tasks</a> : <span>Workspace</span>}
                   <Icon name="chevron" size={13} />
                   <span>
                     {
@@ -603,7 +607,12 @@ export default function App() {
                     active={active}
                     tabs={deck.tabs}
                     tasks={tasks}
-                    error={error}
+                    error={
+                      error ||
+                      (deckUnsaved
+                        ? 'Deck changes are only in this window. Browser storage is unavailable.'
+                        : '')
+                    }
                     loading={!bootstrap}
                     focus={focus}
                     setFocus={setFocus}
@@ -621,7 +630,7 @@ export default function App() {
                       setDeck((current) => ({
                         ...current,
                         tabs: current.tabs.map((tab) =>
-                          tab.id === current.active ? { ...tab, ...patch } : tab,
+                          tab.id === active.id ? { ...tab, ...patch } : tab,
                         ),
                       }))
                     }
@@ -692,7 +701,7 @@ export default function App() {
                       const q = location.hash.split('?')[1];
                       navigate(`#task/${route.id}/${tab}${q ? '?' + q : ''}`);
                     }}
-                    onBack={() => navigate(lastBoard.current)}
+                    onBack={() => navigate(lastBoard)}
                     onDeck={() =>
                       navigate(
                         `#deck?tab=${encodeURIComponent(deck.active)}&task=${encodeURIComponent(route.id)}`,
@@ -863,16 +872,18 @@ export default function App() {
                         className="danger"
                         type="button"
                         onClick={() => {
-                          const remaining = deck.tabs.filter((tab) => tab.id !== modal.tabId);
-                          if (!remaining.length) return;
-                          setDeck({ tabs: remaining, active: remaining[0]!.id });
-                          setFocus('');
-                          history.pushState(
-                            null,
-                            '',
-                            `#deck?tab=${encodeURIComponent(remaining[0]!.id)}`,
-                          );
+                          let next = '';
+                          setDeck((current) => {
+                            const remaining = current.tabs.filter((tab) => tab.id !== modal.tabId);
+                            if (!remaining.length || remaining.length === current.tabs.length)
+                              return current;
+                            next = remaining[0]!.id;
+                            return { tabs: remaining, active: next };
+                          });
                           setModal(null);
+                          if (!next) return;
+                          setFocus('');
+                          history.pushState(null, '', `#deck?tab=${encodeURIComponent(next)}`);
                         }}
                       >
                         Close workspace

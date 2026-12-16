@@ -1,4 +1,4 @@
-import { inTaskScope } from './board.ts';
+import { inTaskScope, isQueued } from './board.ts';
 import type { Task, TaskView } from './types.ts';
 export type Pane = { type: 'pane'; id: string; taskId: string; view: TaskView };
 export type Split = {
@@ -40,28 +40,36 @@ export function newDeck(): Deck {
 // counting here too.
 export const needsDecision = (task: Task) => inTaskScope(task, 'attention');
 export const isLive = (task: Task) =>
-  task.currentRun?.status === 'running' ||
-  (task.status === 'running' &&
-    !['completed', 'complete', 'failed', 'cancelled'].includes(task.currentRun?.status || ''));
-// What a live deck shows without any setup: decisions first, then running work, then a
+  !isQueued(task) &&
+  (task.currentRun?.status === 'running' ||
+    (task.status === 'running' &&
+      !['completed', 'complete', 'failed', 'cancelled'].includes(task.currentRun?.status || '')));
+// What a live deck shows without any setup: decisions first, then running and queued work, then a
 // short tail of recent tasks so the deck is never blank while work exists.
 // With `include`, that task is shown even when it would not make the short tail.
 export function liveGroups(tasks: Task[], tail = 6, include = '') {
   const updated = (task: Task) => Date.parse(task.updatedAt || '') || 0;
   const recent = (a: Task, b: Task) => updated(b) - updated(a) || a.id.localeCompare(b.id);
-  const needs = tasks.filter(needsDecision).sort(recent);
-  const running = tasks.filter((task) => !needsDecision(task) && isLive(task)).sort(recent);
-  const rest = tasks
-    .filter(
-      (task) =>
-        !needsDecision(task) && !isLive(task) && !['cancelled', 'finished'].includes(task.status),
-    )
-    .sort(recent)
-    .filter((task, index) => index < tail || task.id === include);
+  const needs: Task[] = [],
+    running: Task[] = [],
+    queued: Task[] = [],
+    history: Task[] = [];
+  for (const task of tasks) {
+    if (needsDecision(task)) needs.push(task);
+    else if (isQueued(task)) queued.push(task);
+    else if (isLive(task)) running.push(task);
+    else if (!['cancelled', 'finished'].includes(task.status) || task.id === include)
+      history.push(task);
+  }
+  needs.sort(recent);
+  running.sort(recent);
+  queued.sort((a, b) => -recent(a, b));
+  const rest = history.sort(recent).filter((task, index) => index < tail || task.id === include);
   return (
     [
       ['needs', 'Needs you', needs],
       ['running', 'Running', running],
+      ['queued', 'Queued', queued],
       ['recent', 'Recently updated', rest],
     ] as const
   ).filter(([, , rows]) => rows.length > 0);

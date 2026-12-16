@@ -149,3 +149,29 @@ test('pinning a live deck carries over at most eight tasks', async () => {
     [''],
   );
 });
+
+test('queued follow-ups and checkout waits stay visible even without recent history', async () => {
+  const { liveGroups, isLive } = await import('./deck.ts');
+  const tasks: Task[] = [
+    {
+      id: 'checkout',
+      title: 'Checkout',
+      status: 'running',
+      waitingFor: { reason: 'Checkout in use' },
+    },
+    {
+      id: 'followup',
+      title: 'Follow-up',
+      status: 'completed',
+      currentRun: { id: 'run', stage: 'followup', status: 'queued' },
+    },
+    { id: 'done', title: 'Done', status: 'completed' },
+  ];
+  assert.equal(tasks.some(isLive), false);
+  const groups = liveGroups(tasks, 0);
+  assert.deepEqual(
+    groups.map(([id]) => id),
+    ['queued'],
+  );
+  assert.deepEqual(groups[0]![2].map((task) => task.id).sort(), ['checkout', 'followup']);
+});

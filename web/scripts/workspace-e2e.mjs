@@ -1,3 +1,4 @@
+import { auditContinuity } from './continuity-e2e.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, writeFile, rm, mkdir } from 'node:fs/promises';
@@ -117,6 +118,7 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
     demo: true,
   });
   browser = await chromium.launch({ executablePath: process.env.RELAY_CHROME, headless: true });
+  await auditContinuity(browser, origin, task);
   for (const [asset, contentType] of [
     ['theme.js', 'text/javascript'],
     ['relay.svg', 'image/svg+xml'],

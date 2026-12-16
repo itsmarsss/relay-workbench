@@ -150,6 +150,21 @@ const linkDraft = (task: Task, repositoryId: string, link?: PullRequest): LinkDr
   url: link?.url || '',
   status: link ? (link.state === 'open' ? (link.draft ? 'draft' : 'open') : link.state) : 'draft',
 });
+const selectionKey = 'relay-deck-selection-v1';
+function readSelection(): string[] {
+  try {
+    const value: unknown = JSON.parse(sessionStorage.getItem(selectionKey) || '[]');
+    return Array.isArray(value)
+      ? pickTasks(
+          [],
+          value.filter((id) => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id)),
+        )
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 export function TasksPage({
   tasks: loaded,
   onOpen,
@@ -159,12 +174,12 @@ export function TasksPage({
 }: {
   tasks: Task[];
   onOpen: (id: string) => void;
-  onOpenDeck?: (ids: string[]) => void;
+  onOpenDeck?: (ids: string[]) => boolean;
   onCreate: () => void;
   loading?: boolean;
 }) {
   const [filters, setFilters] = useState(currentFilters),
-    [picks, setPicks] = useState<string[]>([]),
+    [picks, setPicks] = useState(readSelection),
     [dragging, setDragging] = useState(''),
     [target, setTarget] = useState(''),
     [menu, setMenu] = useState<{ task: Task; x: number; y: number; move?: boolean } | null>(null),
@@ -260,6 +275,13 @@ export function TasksPage({
   const visible = narrowed.filter((task) => inTaskScope(task, filters.scope));
   const reset = () =>
     filter({ query: '', repositories: [], agent: '', cross: false, stage: '', scope: 'all' });
+  // A selection belongs to this browser tab until it is opened or cleared.
+  useEffect(() => {
+    try {
+      if (picks.length) sessionStorage.setItem(selectionKey, JSON.stringify(picks));
+      else sessionStorage.removeItem(selectionKey);
+    } catch {}
+  }, [picks]);
   const selected = picks.flatMap((id) => tasks.find((task) => task.id === id) || []);
   useEffect(() => {
     if (!loading)
@@ -820,7 +842,17 @@ export function TasksPage({
           <button className="text-button" onClick={() => setPicks([])}>
             Clear selection
           </button>
-          <button className="primary" onClick={() => onOpenDeck(selected.map((task) => task.id))}>
+          <button
+            className="primary"
+            onClick={() => {
+              if (onOpenDeck(selected.map((task) => task.id))) {
+                try {
+                  sessionStorage.removeItem(selectionKey);
+                } catch {}
+                setPicks([]);
+              }
+            }}
+          >
             <Icon name="board" size={15} /> Open in deck
           </button>
         </div>

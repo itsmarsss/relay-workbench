@@ -1,13 +1,32 @@
 import { useEffect, useRef, useState } from 'react';
+import { repositoryNames, ticketRef } from './presentation';
 import { createPortal } from 'react-dom';
 import { useAnchoredPopover, revealOption } from './useAnchoredPopover';
 import { OptionList, matchesQuery } from './UI';
 import type { Task } from './types';
 export function matchTasks(tasks: Task[], query: string): Task[] {
+  if (!query.trim()) return tasks;
   return tasks.filter((task) =>
-    matchesQuery(`${task.title} ${task.repository?.name || ''} ${task.id}`, query),
+    matchesQuery(
+      [
+        task.title,
+        repositoryNames(task),
+        task.ticket,
+        ticketRef(task.ticket),
+        task.currentRun?.harness,
+        task.id,
+      ].join(' '),
+      query,
+    ),
   );
 }
+export const taskOption = (task: Task) => ({
+  value: task.id,
+  label: task.title,
+  detail: [repositoryNames(task), ticketRef(task.ticket), task.id.slice(0, 8)]
+    .filter(Boolean)
+    .join(' · '),
+});
 export function TaskPicker({
   id,
   label = 'Task for pane',
@@ -132,11 +151,7 @@ export function TaskPicker({
             <OptionList
               id={listID}
               label="Tasks"
-              items={filtered.map((item) => ({
-                value: item.id,
-                label: item.title,
-                detail: item.repository?.name || 'Unspecified',
-              }))}
+              items={filtered.map(taskOption)}
               selected={selected}
               active={active}
               onActive={setActive}

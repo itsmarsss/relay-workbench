@@ -1,6 +1,6 @@
-import { taskProjects } from './board.ts';
+import { taskProjects, isQueued } from './board.ts';
 import { statusLabel, taskViews, type Task, type TaskView } from './types.ts';
-import { currentStage, repositoryNames, stageNames } from './presentation.ts';
+import { currentStage, repositoryNames, stageNames, ticketRef } from './presentation.ts';
 
 export type Visit = { id: string; tab: TaskView };
 export function readVisits(value: string): Visit[] {
@@ -30,8 +30,7 @@ export function projectLoad(tasks: Task[]) {
     for (const { id, name } of taskProjects(task)) {
       const item = groups.get(id) ?? { id, name, running: 0, queued: 0, waiting: 0, total: 0 };
       item.total++;
-      if (task.waitingFor || task.status === 'queued' || task.currentRun?.status === 'queued')
-        item.queued++;
+      if (isQueued(task)) item.queued++;
       else if (task.currentRun?.status === 'running' || task.status === 'running') item.running++;
       else if (['awaiting_plan', 'awaiting_final', 'blocked', 'interrupted'].includes(task.status))
         item.waiting++;
@@ -71,6 +70,7 @@ export function taskDestinations(tasks: Task[], recent: Visit[], query: string):
         title,
         task.id,
         task.ticket,
+        ticketRef(task.ticket),
         detail,
         task.status,
         task.latestSummary?.slice(0, 400),

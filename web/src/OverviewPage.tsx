@@ -2,7 +2,7 @@ import { useEffect, useState, useMemo } from 'react';
 import { GettingStarted } from './GettingStarted';
 import { Icon, ProviderIcon, providerName } from './UI';
 import { projectLoad } from './switcher';
-import { inTaskScope, taskLane, taskProjects } from './board';
+import { inTaskScope, taskLane, taskProjects, isQueued } from './board';
 import { AttentionList, TaskFacts } from './AttentionList';
 import { ago, currentStage, stageNames } from './presentation';
 import { isLive, runTime } from './TaskMonitor';
@@ -42,9 +42,7 @@ export function OverviewPage({
     '#tasks?scope=' + scope + (selected ? '&repo=' + encodeURIComponent(selected.id) : '');
   const waiting = scoped.filter((task) => inTaskScope(task, 'attention')).sort(newest);
   const active = scoped.filter((t) => inTaskScope(t, 'active')).sort(newest);
-  const queued = active.filter(
-    (t) => t.waitingFor || t.status === 'queued' || t.currentRun?.status === 'queued',
-  ).length;
+  const queued = active.filter(isQueued).length;
   const agents = new Set(
     active
       .filter(isLive)
@@ -214,9 +212,7 @@ export function OverviewPage({
                       task={task}
                       lead={
                         task.waitingFor?.reason ||
-                        (task.status === 'queued'
-                          ? 'Queued'
-                          : stageNames[stage] || statusLabel(task.status))
+                        (isQueued(task) ? 'Queued' : stageNames[stage] || statusLabel(task.status))
                       }
                     />
                   </span>

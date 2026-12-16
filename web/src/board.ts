@@ -168,6 +168,9 @@ export const taskScopes = [
   ['finished', 'Shipped'],
 ] as const;
 
+export const isQueued = (task: Task) =>
+  !!task.waitingFor || task.status === 'queued' || task.currentRun?.status === 'queued';
+
 export function inTaskScope(task: Task, scope: string) {
   const lane = taskLane(task);
   return (
@@ -175,9 +178,7 @@ export function inTaskScope(task: Task, scope: string) {
     (scope === 'attention'
       ? ['approach', 'final', 'attention'].includes(lane)
       : scope === 'active'
-        ? !!task.waitingFor ||
-          ['running', 'queued'].includes(task.status) ||
-          ['running', 'queued'].includes(task.currentRun?.status || '')
+        ? isQueued(task) || task.status === 'running' || task.currentRun?.status === 'running'
         : lane === scope)
   );
 }

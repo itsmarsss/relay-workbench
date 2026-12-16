@@ -330,6 +330,7 @@ export function TaskDeck({
     detailTask = tasks.find((task) => task.id === (live ? peek?.taskId : expanded?.taskId)),
     detailView = (live ? peek?.view : expanded?.view) || 'overview',
     waiting = watched.filter(needsDecision).length,
+    queued = groups.find(([id]) => id === 'queued')?.[2].length || 0,
     working = watched.filter((task) => !needsDecision(task) && isLive(task)).length;
   useEffect(() => setPeek(null), [active.id, live]);
   useEffect(() => {
@@ -388,7 +389,11 @@ export function TaskDeck({
             const note = loading
               ? 'Loading…'
               : live
-                ? [working && `${working} running`, !waiting && !working && 'Nothing running']
+                ? [
+                    working && `${working} running`,
+                    queued && `${queued} queued`,
+                    !waiting && !working && !queued && 'Nothing running',
+                  ]
                     .filter(Boolean)
                     .join(' · ')
                 : `${taskCount} watching`;
@@ -403,7 +408,7 @@ export function TaskDeck({
         <div className="segmented deck-mode" role="group" aria-label="Deck contents">
           <button
             aria-pressed={live}
-            title="Shows what needs you and what is running, automatically"
+            title="Shows what needs you and what is running or queued, automatically"
             onClick={() => {
               setEditing(false);
               setFocus('');
