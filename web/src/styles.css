@@ -3374,7 +3374,9 @@ body:has(dialog[open]) .main-shell > main {
 }
 .activity-entry-meta {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  overflow-wrap: anywhere;
   align-items: baseline;
   font-size: 12px;
   color: var(--muted);

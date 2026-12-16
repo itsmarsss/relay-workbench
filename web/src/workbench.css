@@ -4163,6 +4163,8 @@ main > .relay-conversations {
   margin: 0;
 }
 .activity-tools > summary {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   width: 100%;
   min-height: 22px;
   padding: 0;
