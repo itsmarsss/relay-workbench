@@ -91,11 +91,9 @@ func isTaskChanged(err error) bool {
 	return errors.As(err, &refused) && strings.Contains(refused.Message, "task changed since it was inspected")
 }
 
-// act runs a task action that needs the task's current revision. The task is read, build makes
-// the request body from it, and taskRevision is added. When the caller did not pin a revision
-// and the task changed between the read and the write, it is read and tried once more. Only
-// that generic conflict is retried: approval, acceptance, blocker and publication conflicts mean
-// what the caller decided on is no longer current, so they are returned for the caller to review.
+// act pins the revision read for an action unless the caller already provided
+// one. Only appending direction can retry on a newer task. Never reinterpret
+// a decision, edit or destructive request against a replacement revision.
 func (s *Server) act(ctx context.Context, args map[string]any, method, suffix string, build func(task map[string]any) (map[string]any, error)) (map[string]any, error) {
 	id, err := s.resolve(ctx, text(args["taskId"]))
 	if err != nil {
@@ -106,6 +104,9 @@ func (s *Server) act(ctx context.Context, args map[string]any, method, suffix st
 		current, err := s.task(ctx, id)
 		if err != nil {
 			return nil, err
+		}
+		if suffix == "/update-branch" && pinned != "" && current["taskRevision"] != pinned {
+			return nil, errors.New("the branch update changed. Read get_task and confirm the current result")
 		}
 		body := map[string]any{}
 		if build != nil {
@@ -118,7 +119,7 @@ func (s *Server) act(ctx context.Context, args map[string]any, method, suffix st
 			body["taskRevision"] = pinned
 		}
 		result, err := s.Client.Call(ctx, method, "/api/tasks/"+id+suffix, body, nil)
-		if err != nil && pinned == "" && attempt == 0 && isTaskChanged(err) {
+		if method == "POST" && suffix == "/message" && pinned == "" && attempt == 0 && isTaskChanged(err) {
 			continue
 		}
 		if err != nil {
@@ -232,7 +233,7 @@ func detail(task map[string]any) map[string]any {
 	if omitted := object(out["omitted"]); omitted != nil {
 		omitted["note"] = "Transcripts, full handoffs and evidence are left out. Use task_history, task_changes or task_activity for them."
 	}
-	for _, key := range []string{"currentRun", "latestSummary", "automation", "statusOverride"} {
+	for _, key := range []string{"currentRun", "latestSummary", "automation", "statusOverride", "waitingFor"} {
 		if value, ok := task[key]; ok && value != nil && value != "" {
 			out[key] = value
 		}

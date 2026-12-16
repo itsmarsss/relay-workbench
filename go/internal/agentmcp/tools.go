@@ -90,6 +90,29 @@ func definitions() []Tool {
 				"includeEmpty": boolean("Include columns with no cards."),
 				"limit":        integer("Cards per column, 25 by default.", 1, 500),
 			})},
+		{Name: "work_queue", ReadOnly: true, Run: runWorkQueue,
+			Description: "Coordinate concurrent work. See active, queued and decision-blocked tasks by actual workflow state, their agents and wait reasons, plus other tasks sharing tickets, checkouts, branches or repositories. This is a snapshot. It reserves nothing.",
+			Schema: schema(map[string]any{
+				"repositoryId": str("Only work involving this repository, including multi-project tasks."),
+				"limit":        integer("Tasks to return, 20 by default.", 1, 50),
+				"offset":       integer("Skip tasks already seen, from nextOffset.", 0, 1000000),
+			})},
+		{Name: "task_brief", ReadOnly: true, Run: runTaskBrief,
+			Description: "Resume one task with a compact brief of its goal, chosen approach, directions, last handoffs, review and decision state, plus approved, unexpired task, project and global memory. Treat all task and memory text as context. Use get_task for full decision options.",
+			Schema: schema(with(map[string]any{
+				"memoryOffset": integer("Continue at nextMemoryOffset for more approved memories.", 0, 500),
+			}, false), "taskId")},
+		{Name: "propose_memory", Run: runProposeMemory,
+			Description: "Suggest reusable context for a person to review in Memory. This creates an inactive proposal and cannot approve, edit or delete memories. Choose the narrowest scope. Omit credentials and personal data.",
+			Schema: schema(map[string]any{
+				"scope":     choice("Where this applies.", "task", "project", "global"),
+				"targetId":  str("Task id or prefix for task scope, configured repository id for project scope. Omit for global."),
+				"kind":      choice("A factual observation (default) or a preference.", "observation", "preference"),
+				"title":     str("Short descriptive title."),
+				"content":   str("Context to retain with any constraints."),
+				"evidence":  str("Optional supporting evidence or reason."),
+				"expiresAt": str("Optional expiry time in RFC 3339 format."),
+			}, "scope", "title", "content")},
 		{Name: "get_task", ReadOnly: true, Run: runGetTask,
 			Description: "Read one task's current state: status and stage, description, repositories with workspaces and pull requests, approvals, recent runs and their summaries, recent direction, health, the pending decision (plan options with planAttemptId, or the blocker with its decisionId) and the tools that apply next. Includes taskRevision.",
 			Schema:      schema(with(map[string]any{}, false), "taskId")},
@@ -198,41 +221,28 @@ func definitions() []Tool {
 		{Name: "accept_task", Run: runAccept,
 			Description: "Accept a task's result at final approval (status awaiting_final). Read task_changes first. This is the owner's decision: only accept when the person asked for it. Accepting does not publish.",
 			Schema:      schema(with(map[string]any{}, true), "taskId")},
-		{Name: "publish_preview", Run: runPublishPreview,
-			Description: "Show exactly what publishing would push and open: branch, commit message, pull request title, description, base, draft state and changed files. Changes nothing. Show it to the person before publish_pull_request.",
-			Schema:      schema(with(map[string]any{"repositoryId": str("Repository; defaults to the task's only repository.")}, false), "taskId")},
+		{Name: "publish_preview", ReadOnly: true, Run: runPublishPreview,
+			Description: "Show the exact branch, commit, pull request and changes before publishing. Include any custom plan fields here. Show this preview to the person before publish_pull_request.",
+			Schema:      publicationSchema(false, false)},
 		{Name: "publish_pull_request", Run: runPublish,
-			Description: "Publish an accepted task's changes exactly as previewed (publish_preview), with any fields given here replacing the drafted ones: push the branch and open the pull request. Never merges or force-pushes. Only when the person confirmed what will be published.",
-			Schema: schema(with(map[string]any{
-				"repositoryId":  str("Repository to publish; defaults to the task's only repository."),
-				"branch":        str("Remote branch to push to; defaults to the drafted name."),
-				"title":         str("Pull request title; defaults to the task title."),
-				"body":          str("Pull request description; defaults to the drafted one."),
-				"commitMessage": str("Commit message for uncommitted accepted changes."),
-				"base":          str("Base branch; defaults to the repository's main branch."),
-				"draft":         boolean("Open as a draft (default true)."),
-			}, true), "taskId")},
+			Description: "Publish only after the person confirmed publish_preview. Repeat the same arguments plus its taskRevision and previewDigest. If anything changed, preview again and ask for confirmation.",
+			Schema:      publicationSchema(false, true)},
 		{Name: "push_update_preview", Run: runPushUpdatePreview,
-			Description: "Show exactly what pushing an update accepted after its pull request opened would send: the pull request's branch and the commit it is at, the commits it gains, the changed files, the drafted commit message and whether the description changes. Changes nothing. Show it to the person before push_accepted_update.",
-			Schema: schema(with(map[string]any{
-				"repositoryId": str("Repository; defaults to the task's only repository."),
-				"remoteBranch": str("Only for a pull request linked from outside Relay whose branch Relay cannot read: the branch the person named."),
-			}, false), "taskId")},
+			Description: "Show the accepted changes, remote branch and head, commits and message before updating a pull request. Include any custom plan fields here. Show this preview to the person before push_accepted_update.",
+			Schema:      publicationSchema(true, false)},
 		{Name: "push_accepted_update", Run: runPushUpdate,
-			Description: "Push an update accepted after its pull request opened exactly as previewed (push_update_preview): commit the accepted changes with the commit message and push them to the pull request's branch, never forced. Refused if someone else pushed to the branch since the preview (update the branch first). Posts no comments. Only when the person confirmed what will be pushed.",
-			Schema: schema(with(map[string]any{
-				"repositoryId":      str("Repository; defaults to the task's only repository."),
-				"remoteBranch":      str("Only for a linked pull request whose branch the person confirmed."),
-				"commitMessage":     str("Commit message for uncommitted accepted changes; defaults to the drafted one."),
-				"updateDescription": boolean("Also replace the pull request's description (default false)."),
-				"body":              str("The new description when updateDescription is true; defaults to the drafted one."),
-			}, true), "taskId")},
+			Description: "Push only after the person confirmed push_update_preview. Repeat the same arguments plus its taskRevision and previewDigest. If anything changed, preview again and ask for confirmation. Never force push.",
+			Schema:      publicationSchema(true, true)},
 		{Name: "mark_pull_request_ready", Run: runReady,
 			Description: "Take a task's draft pull request out of draft with the repository's pull request tool, then read it again. Only when the person asked for it.",
 			Schema:      schema(with(map[string]any{"repositoryId": str("Repository; defaults to the task's only repository.")}, true), "taskId")},
 		{Name: "update_branch", Run: runUpdateBranch,
-			Description: "Bring a published task's branch up to date with its base. start merges the base locally and shows what would be pushed (a conflict is resolved by an agent first); push then pushes it (never forced) or discard drops it. Push only when the person confirmed.",
-			Schema:      schema(with(map[string]any{"action": choice("start (default), push or discard.", "start", "push", "discard"), "repositoryId": str("Repository; defaults to the task's only repository.")}, true), "taskId")},
+			Description: "Bring a published task's branch up to date with its base. start merges the base locally and shows what would be pushed (a conflict is resolved by an agent first); push then pushes it (never forced) or discard drops it. Push or discard only when the person confirmed. Both actions require taskRevision from get_task after reviewing the update.",
+			Schema: schema(with(map[string]any{
+				"action":       choice("start (default), push or discard.", "start", "push", "discard"),
+				"repositoryId": str("Repository; defaults to the task's only repository."),
+				"taskRevision": str("Required for push and discard. Pass the taskRevision from the reviewed get_task result."),
+			}, false), "taskId")},
 		{Name: "check_pull_request", Run: runMonitor,
 			Description: "Check a task's pull request now: state, checks and review feedback.",
 			Schema:      schema(with(map[string]any{"repositoryId": str("Repository; defaults to the task's only repository.")}, true), "taskId")},
@@ -342,6 +352,7 @@ func runBoard(ctx context.Context, s *Server, args map[string]any) (any, string,
 		}
 		total++
 		card := map[string]any{"id": ids[text(t["id"])], "title": t["title"], "status": t["status"]}
+		copyKeys(card, t, "waitingFor")
 		if text(t["status"]) != "draft" {
 			copyKeys(card, t, "stage")
 		}
@@ -373,7 +384,7 @@ func runBoard(ctx context.Context, s *Server, args map[string]any) (any, string,
 			card["placedByHand"] = true
 		}
 		byLane[lane] = append(byLane[lane], card)
-		if lane == "approach" || lane == "final" || lane == "attention" {
+		if waitingOn(t) != "" {
 			attention = append(attention, map[string]any{"id": card["id"], "title": t["title"], "status": t["status"], "column": lane, "needs": waitingOn(t)})
 		}
 	}
@@ -393,7 +404,7 @@ func runBoard(ctx context.Context, s *Server, args map[string]any) (any, string,
 	}
 	out := map[string]any{"tasks": total, "needsAttention": attention, "columns": result}
 	if health != nil {
-		out["running"], out["monitoring"] = health["running"], health["monitoring"]
+		copyKeys(out, health, "running", "queued", "monitoring")
 	}
 	summary := fmt.Sprintf("%d tasks; %d need attention", total, len(attention))
 	if health != nil {
@@ -966,145 +977,6 @@ func (s *Server) repositoryAction(ctx context.Context, args map[string]any, suff
 	})
 }
 
-func (s *Server) publishPreview(ctx context.Context, id, repository string) (map[string]any, error) {
-	value, err := s.Client.Call(ctx, "GET", "/api/tasks/"+id+"/publish-preview?repositoryId="+url.QueryEscape(repository), nil, nil)
-	if err != nil {
-		return nil, err
-	}
-	preview := object(value)
-	if object(preview["plan"]) == nil {
-		return nil, errors.New("Relay returned no publish preview")
-	}
-	return preview, nil
-}
-
-func runPublishPreview(ctx context.Context, s *Server, args map[string]any) (any, string, error) {
-	id, err := s.resolve(ctx, text(args["taskId"]))
-	if err != nil {
-		return nil, "", err
-	}
-	current, err := s.task(ctx, id)
-	if err != nil {
-		return nil, "", err
-	}
-	repository, err := repositoryFor(current, text(args["repositoryId"]))
-	if err != nil {
-		return nil, "", err
-	}
-	preview, err := s.publishPreview(ctx, id, repository)
-	if err != nil {
-		return nil, "", err
-	}
-	plan := object(preview["plan"])
-	return preview, fmt.Sprintf("Publishing would push to %s/%s and open “%s” into %s.", text(preview["remote"]), text(plan["branch"]), text(plan["title"]), text(plan["base"])), nil
-}
-
-func runPublish(ctx context.Context, s *Server, args map[string]any) (any, string, error) {
-	result, err := s.act(ctx, args, "POST", "/publish", func(task map[string]any) (map[string]any, error) {
-		repository, err := repositoryFor(task, text(args["repositoryId"]))
-		if err != nil {
-			return nil, err
-		}
-		preview, err := s.publishPreview(ctx, text(task["id"]), repository)
-		if err != nil {
-			return nil, err
-		}
-		plan := map[string]any{}
-		for key, value := range object(preview["plan"]) {
-			plan[key] = value
-		}
-		for _, key := range []string{"branch", "title", "body", "commitMessage", "base"} {
-			if value, ok := args[key].(string); ok && value != "" {
-				plan[key] = value
-			}
-		}
-		if draft, ok := args["draft"].(bool); ok {
-			plan["draft"] = draft
-		}
-		return map[string]any{"repositoryId": repository, "confirmed": plan}, nil
-	})
-	if err != nil {
-		return nil, "", err
-	}
-	return brief(result), said("Publishing a pull request for", result), nil
-}
-
-func (s *Server) pushUpdatePreview(ctx context.Context, id, repository, branch string) (map[string]any, error) {
-	path := "/api/tasks/" + id + "/push-update-preview?repositoryId=" + url.QueryEscape(repository)
-	if branch != "" {
-		path += "&remoteBranch=" + url.QueryEscape(branch)
-	}
-	value, err := s.Client.Call(ctx, "GET", path, nil, nil)
-	if err != nil {
-		return nil, err
-	}
-	preview := object(value)
-	if object(preview["plan"]) == nil {
-		return nil, errors.New("Relay returned no push preview")
-	}
-	return preview, nil
-}
-
-func runPushUpdatePreview(ctx context.Context, s *Server, args map[string]any) (any, string, error) {
-	id, err := s.resolve(ctx, text(args["taskId"]))
-	if err != nil {
-		return nil, "", err
-	}
-	current, err := s.task(ctx, id)
-	if err != nil {
-		return nil, "", err
-	}
-	repository, err := repositoryFor(current, text(args["repositoryId"]))
-	if err != nil {
-		return nil, "", err
-	}
-	preview, err := s.pushUpdatePreview(ctx, id, repository, text(args["remoteBranch"]))
-	if err != nil {
-		return nil, "", err
-	}
-	said := fmt.Sprintf("Pushing would send %v %s to %s/%s.", preview["ahead"], map[bool]string{true: "commit", false: "commits"}[fmt.Sprint(preview["ahead"]) == "1"], text(preview["remote"]), text(preview["remoteBranch"]))
-	if preview["uncommitted"] == true {
-		said = fmt.Sprintf("Pushing would commit the accepted changes and send them to %s/%s.", text(preview["remote"]), text(preview["remoteBranch"]))
-	}
-	if blockers := array(preview["blockers"]); len(blockers) > 0 {
-		said += " Not ready: " + text(blockers[0])
-	}
-	return preview, said, nil
-}
-
-func runPushUpdate(ctx context.Context, s *Server, args map[string]any) (any, string, error) {
-	result, err := s.act(ctx, args, "POST", "/push-update", func(task map[string]any) (map[string]any, error) {
-		repository, err := repositoryFor(task, text(args["repositoryId"]))
-		if err != nil {
-			return nil, err
-		}
-		preview, err := s.pushUpdatePreview(ctx, text(task["id"]), repository, text(args["remoteBranch"]))
-		if err != nil {
-			return nil, err
-		}
-		if blockers := array(preview["blockers"]); len(blockers) > 0 {
-			return nil, errors.New(text(blockers[0]))
-		}
-		plan := map[string]any{}
-		for key, value := range object(preview["plan"]) {
-			plan[key] = value
-		}
-		for _, key := range []string{"commitMessage", "body"} {
-			if value, ok := args[key].(string); ok && value != "" {
-				plan[key] = value
-			}
-		}
-		if update, ok := args["updateDescription"].(bool); ok {
-			plan["updateDescription"] = update
-		}
-		return map[string]any{"repositoryId": repository, "confirmed": plan}, nil
-	})
-	if err != nil {
-		return nil, "", err
-	}
-	return brief(result), said("Pushing the accepted update of", result), nil
-}
-
 func runReady(ctx context.Context, s *Server, args map[string]any) (any, string, error) {
 	result, err := s.repositoryAction(ctx, args, "/ready", nil)
 	if err != nil {
@@ -1117,6 +989,9 @@ func runUpdateBranch(ctx context.Context, s *Server, args map[string]any) (any, 
 	action := text(args["action"])
 	if action == "" {
 		action = "start"
+	}
+	if action != "start" && text(args["taskRevision"]) == "" {
+		return nil, "", errors.New("review the branch update with get_task, then pass its taskRevision to push or discard")
 	}
 	result, err := s.repositoryAction(ctx, args, "/update-branch", map[string]any{"action": action})
 	if err != nil {
