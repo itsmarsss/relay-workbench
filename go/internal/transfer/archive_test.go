@@ -290,3 +290,15 @@ func TestProjectArchiveRejectsUnknownData(t *testing.T) {
 		}
 	}
 }
+
+func TestNotebookImportRequiresReview(t *testing.T) {
+	record := store.TransferRecord{Kind: "meta", ID: "notebook:relay", Value: `{"revision":1,"markdown":"Imported","links":[]}`}
+	result, err := newSanitizer().record(record)
+	if err != nil || result == nil || !strings.Contains(result.Value, `"needsReview":true`) {
+		t.Fatalf("imported page not quarantined: %v %v", result, err)
+	}
+	record.Value = `{"revision":1,"markdown":"Imported","links":["file:///tmp/x"]}`
+	if _, err := newSanitizer().record(record); err == nil {
+		t.Fatal("invalid notebook imported")
+	}
+}

@@ -100,8 +100,22 @@ func TestEventOnlyAndDeleteTaskKeepOtherTasks(t *testing.T) {
 	if err = json.Unmarshal(event, &entry); err != nil || entry["seq"] != float64(1) || entry["taskId"] != "one" {
 		t.Fatalf("event %s %v", event, err)
 	}
+	keys := []string{"notebook:task:one", "agentmail:task:one", "terminal:one", "task-agent:one:repo"}
+	for _, key := range append(keys, "task-agent:one-more:repo") {
+		if err := s.SetMeta(key, "metadata"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err = s.DeleteTask("one"); err != nil {
 		t.Fatal(err)
+	}
+	for _, key := range keys {
+		if _, exists, err := s.GetMeta(key); err != nil || exists {
+			t.Fatalf("metadata survived deletion: %s %v", key, err)
+		}
+	}
+	if _, exists, err := s.GetMeta("task-agent:one-more:repo"); err != nil || !exists {
+		t.Fatal("lost another task's conversation")
 	}
 	if _, err = s.Get("one"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("task not deleted")
@@ -112,5 +126,30 @@ func TestEventOnlyAndDeleteTaskKeepOtherTasks(t *testing.T) {
 	}
 	if _, err = s.Get("two"); err != nil {
 		t.Fatal("unrelated task deleted")
+	}
+}
+
+func TestAgentMailRejectsChangedOwners(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err = db.Save(task("one", "first"), nil); err != nil {
+		t.Fatal(err)
+	}
+	project := &MetaEntry{Key: "project:a", Value: "linked"}
+	if err = db.SetMeta(project.Key, "unlinked"); err != nil {
+		t.Fatal(err)
+	}
+	appendEntry := func(string, bool) (string, error) { t.Fatal("unexpected delivery"); return "", nil }
+	if err = db.UpdateAgentMail("task:one", project, []string{"one"}, appendEntry); !errors.Is(err, ErrMetadataChanged) {
+		t.Fatal("accepted stale membership", err)
+	}
+	if err = db.DeleteTask("one"); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.UpdateAgentMail("task:one", nil, []string{"one"}, appendEntry); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("accepted deleted recipient", err)
 	}
 }

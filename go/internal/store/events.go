@@ -85,7 +85,12 @@ func (s *Store) DeleteTask(id string) error {
 			_ = s.exec("ROLLBACK")
 		}
 	}()
-	for _, query := range []string{"DELETE FROM events WHERE task_id=?", "DELETE FROM tasks WHERE id=?"} {
+	for _, query := range []string{
+		"DELETE FROM events WHERE task_id=?",
+		"DELETE FROM tasks WHERE id=?",
+		`DELETE FROM meta WHERE key IN ('notebook:task:'||?1, 'agentmail:task:'||?1, 'terminal:'||?1)
+ OR instr(key,'task-agent:'||?1||':')=1`,
+	} {
 		stmt, err := s.prepare(query)
 		if err != nil {
 			return err

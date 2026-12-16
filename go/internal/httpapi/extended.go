@@ -27,6 +27,14 @@ func result(w http.ResponseWriter, value any, err error, status int) {
 	}
 }
 func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
+	if r.URL.Path == "/api/notebook" {
+		s.notebookRoute(w, r)
+		return true
+	}
+	if r.URL.Path == "/api/agent-mail" || r.URL.Path == "/api/agent-directory" {
+		s.agentMailRoute(w, r)
+		return true
+	}
 	if s.transferRoute(w, r) {
 		return true
 	}

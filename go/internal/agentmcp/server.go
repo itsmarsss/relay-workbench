@@ -44,16 +44,18 @@ type Server struct {
 	Client  *Client
 	Version string
 	tools   []Tool
+	address string
 }
 
 func NewServer(client *Client) *Server {
-	return &Server{Client: client, Version: "1.0.0", tools: definitions()}
+	return &Server{Client: client, Version: "1.0.0", tools: append(definitions(), agentTools()...)}
 }
 
 // Main runs `relay-go mcp`: a stdio MCP server for the Relay at --url.
 func Main(args []string, input io.Reader, output, diagnostic io.Writer) int {
 	flags := flag.NewFlagSet("relay-go mcp", flag.ContinueOnError)
 	flags.SetOutput(diagnostic)
+	agent := flags.String("agent", "", "Limit to a task agent and its coordination tools")
 	address := flags.String("url", "http://127.0.0.1:4310", "Address of the running Relay")
 	if err := flags.Parse(args); err != nil {
 		return 2
@@ -67,7 +69,14 @@ func Main(args []string, input io.Reader, output, diagnostic io.Writer) int {
 		fmt.Fprintln(diagnostic, err)
 		return 2
 	}
-	if err = NewServer(client).Serve(context.Background(), input, output); err != nil {
+	server := NewServer(client)
+	if *agent != "" {
+		if err = server.scopeToTask(*agent); err != nil {
+			fmt.Fprintln(diagnostic, err)
+			return 2
+		}
+	}
+	if err = server.Serve(context.Background(), input, output); err != nil {
 		fmt.Fprintln(diagnostic, err)
 		return 1
 	}
@@ -194,7 +203,7 @@ func (s *Server) dispatch(ctx context.Context, line []byte, wait *sync.WaitGroup
 				version = requested
 			}
 		}
-		return reply(map[string]any{"protocolVersion": version, "capabilities": map[string]any{"tools": map[string]any{"listChanged": false}}, "serverInfo": map[string]any{"name": "relay", "version": s.Version}, "instructions": instructions})
+		return reply(map[string]any{"protocolVersion": version, "capabilities": map[string]any{"tools": map[string]any{"listChanged": false}}, "serverInfo": map[string]any{"name": "relay", "version": s.Version}, "instructions": s.guidance()})
 	case "ping":
 		return reply(map[string]any{})
 	case "tools/list":

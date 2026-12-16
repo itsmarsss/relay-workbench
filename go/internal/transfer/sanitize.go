@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"relay.local/relay/internal/assistant"
+	"relay.local/relay/internal/notebook"
 	"relay.local/relay/internal/projects"
 	"relay.local/relay/internal/store"
 )
@@ -81,6 +82,7 @@ func (s *sanitizer) record(r store.TransferRecord) (*store.TransferRecord, error
 			if json.Unmarshal([]byte(r.Value), &chat) != nil {
 				return nil, errors.New("invalid archived conversation")
 			}
+			chat.SessionID, chat.SessionProvider, chat.Allowed = "", "", nil
 			sanitizeMessages(chat.Messages)
 			chat.Revision++
 			raw, _ := json.Marshal(chat)
@@ -106,6 +108,13 @@ func (s *sanitizer) record(r store.TransferRecord) (*store.TransferRecord, error
 			}
 			s.legacy[id] = messages
 			return nil, nil
+		case strings.HasPrefix(r.ID, notebook.Prefix):
+			value, err := notebook.Import(strings.TrimPrefix(r.ID, notebook.Prefix), r.Value)
+			if err != nil {
+				return nil, err
+			}
+			r.Value = value
+			return &r, nil
 		case strings.HasPrefix(r.ID, projects.Prefix):
 			project, err := projects.Decode(r.Value)
 			if err != nil || r.ID != projects.Key(project.ID) {
@@ -147,7 +156,7 @@ func (s *sanitizer) record(r store.TransferRecord) (*store.TransferRecord, error
 func sanitizeMessages(messages []assistant.Message) {
 	for i := range messages {
 		m := &messages[i]
-		if m.Status == "running" {
+		if m.Status == "running" || m.Status == "queued" {
 			m.Status = "interrupted"
 			m.Error = "Imported from another instance; send again to continue."
 		}
