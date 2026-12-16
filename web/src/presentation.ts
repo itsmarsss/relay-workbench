@@ -1,4 +1,4 @@
-import { statusLabel, type Task } from './types';
+import { statusLabel, type Task } from './types.ts';
 export const stageNames: Record<string, string> = {
   triage: 'Triage',
   investigate: 'Investigation',
@@ -39,6 +39,7 @@ export function nextStep(task: Task): string {
   // A queued task says what it is waiting for: an agent slot, its checkout, the repository lock.
   if (task.status === 'queued' && task.waitingFor?.reason) return task.waitingFor.reason;
   if (task.status === 'completed') {
+    if (task.preset === 'investigate') return 'Read findings';
     const states = pullRequestStates(task);
     if (!states.length)
       return (task as { demo?: boolean }).demo ? 'Demo finished' : 'Publish or follow up';

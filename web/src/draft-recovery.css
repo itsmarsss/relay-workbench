@@ -1,0 +1,37 @@
+.draft-recoveries .draft-recovery-list {
+  max-height: min(32dvh, 240px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.draft-recovery-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 4px;
+}
+.draft-recovery-row + .draft-recovery-row {
+  border-top: 1px solid var(--line);
+}
+.draft-recovery-row > div {
+  flex: 1 1 180px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.draft-recovery-row strong {
+  font-size: 14px;
+}
+.draft-recovery-row > button {
+  font-size: 12px;
+  min-height: 32px;
+  padding: 4px 10px;
+}
+.draft-recovery-row > button:first-of-type {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.check-row.draft-recovery-option {
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: -12px;
+}

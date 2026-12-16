@@ -1,3 +1,4 @@
+import { TaskViews } from './TaskViews';
 import { QuickApprove } from './AttentionList';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
@@ -7,6 +8,10 @@ import {
   columns,
   taskLane,
   boardFilters,
+  boardURL,
+  deckSelectionLimit,
+  pickTasks,
+  taskProjects,
   filteredTasks,
   taskScopes,
   inTaskScope,
@@ -15,7 +20,7 @@ import {
   boardOrder,
   placeCard,
 } from './board';
-import { Select, Icon, ProviderIcon } from './UI';
+import { Select, Icon, ProviderIcon, providerName } from './UI';
 import { Notice, request, useMutation, useSession } from './Session';
 import { TaskMeta } from './TaskMeta';
 import { useWorkspaceSizes } from './useWorkspaceSizes';
@@ -148,15 +153,18 @@ const linkDraft = (task: Task, repositoryId: string, link?: PullRequest): LinkDr
 export function TasksPage({
   tasks: loaded,
   onOpen,
+  onOpenDeck,
   onCreate,
   loading = false,
 }: {
   tasks: Task[];
   onOpen: (id: string) => void;
+  onOpenDeck?: (ids: string[]) => void;
   onCreate: () => void;
   loading?: boolean;
 }) {
   const [filters, setFilters] = useState(currentFilters),
+    [picks, setPicks] = useState<string[]>([]),
     [dragging, setDragging] = useState(''),
     [target, setTarget] = useState(''),
     [menu, setMenu] = useState<{ task: Task; x: number; y: number; move?: boolean } | null>(null),
@@ -243,17 +251,36 @@ export function TasksPage({
   function filter(patch: Partial<typeof filters>) {
     const next = { ...filters, ...patch };
     setFilters(next);
-    const p = new URLSearchParams();
-    if (next.query) p.set('q', next.query);
-    if (next.repository) p.set('repo', next.repository);
-    p.set('view', next.layout);
-    if (next.scope !== 'all') p.set('scope', next.scope);
-    if (next.stage) p.set('stage', next.stage);
-    if (next.sort !== 'priority') p.set('sort', next.sort);
-    p.set('empty', next.showEmpty ? '1' : '0');
-    history.replaceState(null, '', '#tasks' + (p.size ? '?' + p.toString() : ''));
+    history.replaceState(null, '', boardURL(next));
   }
-  const visible = filteredTasks(tasks, filters, filters.layout === 'board');
+  const narrowed = useMemo(
+    () => filteredTasks(tasks, { ...filters, scope: 'all' }, filters.layout === 'board'),
+    [tasks, filters],
+  );
+  const visible = narrowed.filter((task) => inTaskScope(task, filters.scope));
+  const reset = () =>
+    filter({ query: '', repositories: [], agent: '', cross: false, stage: '', scope: 'all' });
+  const selected = picks.flatMap((id) => tasks.find((task) => task.id === id) || []);
+  useEffect(() => {
+    if (!loading)
+      setPicks((current) => {
+        const remaining = current.filter((id) => tasks.some((task) => task.id === id));
+        return remaining.length === current.length ? current : remaining;
+      });
+  }, [tasks, loading]);
+  // Group picks follow the order of the list or expanded board columns on screen.
+  const available = (
+    filters.layout === 'list'
+      ? visible
+      : columns.flatMap(([lane]) =>
+          folded.includes(lane) ? [] : visible.filter((task) => taskLane(task) === lane),
+        )
+  ).filter((task) => !picks.includes(task.id));
+  const room = Math.max(0, deckSelectionLimit - selected.length);
+  const togglePick = (id: string) =>
+    setPicks((ids) =>
+      ids.includes(id) ? ids.filter((other) => other !== id) : pickTasks(ids, [id]),
+    );
   const populated = columns.filter(([lane]) => visible.some((task) => taskLane(task) === lane));
   // The board never reflows mid-drag; every stage stays reachable from the dock instead.
   const lanes = filters.showEmpty || tasks.length === 0 ? columns : populated;
@@ -294,14 +321,27 @@ export function TasksPage({
       },
     };
   };
-  const repositories = [
-    ...new Map(
-      tasks
-        .flatMap((t) => [t.repository, ...(t.repositories || []).map((row) => row.repository)])
-        .filter((r): r is NonNullable<typeof r> => !!r)
-        .map((r) => [r.id, r]),
-    ).values(),
-  ];
+  const repositories = useMemo(
+    () =>
+      new Map(
+        tasks
+          .flatMap(taskProjects)
+          .sort((a, b) => a.name.localeCompare(b.name))
+          .map((repo) => [repo.id, repo.name]),
+      ),
+    [tasks],
+  );
+  const agents = [
+    ...new Set(tasks.map((task) => task.currentRun?.harness).filter((id): id is string => !!id)),
+  ].sort();
+  const toggleRepository = (id: string) =>
+    filter({
+      repositories: !id
+        ? []
+        : filters.repositories.includes(id)
+          ? filters.repositories.filter((repo) => repo !== id)
+          : [...filters.repositories, id],
+    });
   async function move(task: Task, lane: string) {
     const column = columns.find((row) => row[0] === lane);
     if (!column || taskLane(task) === lane) return;
@@ -357,11 +397,9 @@ export function TasksPage({
   }
   // The issue reference opens the issue when the ticket is a link. A link cannot sit inside the
   // button that opens the task, so it goes on the card's meta line; a plain reference stays put.
-  const ticketShown = (task: Task) =>
-    filters.layout === 'board' ? ticketRef(task.ticket).startsWith('#') : !!ticketRef(task.ticket);
   const ticketLink = (task: Task) => {
     const url = ticketURL(task.ticket || '');
-    return url && ticketShown(task) ? (
+    return url ? (
       <a
         className="task-ticket"
         href={url}
@@ -375,8 +413,10 @@ export function TasksPage({
     ) : null;
   };
   const ticketText = (task: Task) =>
-    ticketShown(task) && !ticketURL(task.ticket || '') ? (
-      <span className="task-ticket">{ticketRef(task.ticket)}</span>
+    task.ticket && !ticketURL(task.ticket) ? (
+      <span className="task-ticket" title={task.ticket}>
+        {ticketRef(task.ticket)}
+      </span>
     ) : null;
   const dropLine = (lane: string, before: string | null) =>
     dragging &&
@@ -389,6 +429,7 @@ export function TasksPage({
       className={`task-card ${filters.layout === 'board' ? 'board-task-card' : ''} ${dragging === task.id ? 'is-dragging' : ''}`}
       data-lane={taskLane(task)}
       data-task={task.id}
+      data-picked={picks.includes(task.id)}
       draggable={!mutation.busy}
       onDragStartCapture={(e) => {
         e.dataTransfer.setData('text/plain', task.id);
@@ -418,6 +459,24 @@ export function TasksPage({
         setMenu({ task, x: bounds.left + 20, y: bounds.top + 20, move: true });
       }}
     >
+      {onOpenDeck && (
+        <label
+          className="task-pick"
+          title={
+            room || picks.includes(task.id)
+              ? 'Select for the task deck'
+              : 'A task deck fits eight tasks'
+          }
+        >
+          <input
+            type="checkbox"
+            aria-label={`Select ${task.title} for deck`}
+            checked={picks.includes(task.id)}
+            onChange={() => togglePick(task.id)}
+            disabled={!room && !picks.includes(task.id)}
+          />
+        </label>
+      )}
       <button className="task-card-open" onClick={() => onOpen(task.id)}>
         {filters.layout === 'board' ? (
           <>
@@ -436,8 +495,9 @@ export function TasksPage({
             )}
             <span className="board-task-next">
               <span>
-                {task.statusOverride
-                  ? 'Manual status'
+                {task.statusOverride && 'Moved · '}
+                {task.status === 'queued'
+                  ? nextStep(task)
                   : stageNote(task)
                     ? `${waitingKind(task)} · ${stageNote(task)}`
                     : nextStep(task)}
@@ -451,27 +511,40 @@ export function TasksPage({
         ) : (
           <>
             <span className="task-card-copy">
-              <strong>{task.title}</strong>
+              <strong title={task.title}>{task.title}</strong>
               <small>
+                <Icon name="repository" size={13} />
                 {repositoryNames(task)}
                 {ticketText(task) && <> · {ticketText(task)}</>}
                 {stageNote(task) && ` · ${stageNote(task)}`}
               </small>
               {(task.error || task.latestSummary) && (
-                <span className="task-card-summary">
+                <span className={`task-card-summary ${task.error ? 'is-error' : ''}`}>
                   {plainSummary(task.error || task.latestSummary)}
                 </span>
               )}
             </span>
+            {task.currentRun?.harness ? (
+              <span
+                className="task-agent"
+                title={task.currentRun.status === 'running' ? 'Running now' : 'Last run'}
+              >
+                <ProviderIcon provider={task.currentRun.harness} size={17} />
+                <span>{providerName(task.currentRun.harness)}</span>
+                <small>{task.currentRun.actualModel || task.currentRun.model}</small>
+              </span>
+            ) : (
+              <span className="task-agent" />
+            )}
             <span className="task-card-state">
               <span className={`task-status status-${task.statusOverride?.value || task.status}`}>
                 {columns.find((row) => row[0] === taskLane(task))?.[1]}
               </span>
-              <strong>{nextStep(task)}</strong>
+              <strong title={nextStep(task)}>
+                {task.statusOverride && 'Moved · '}
+                {nextStep(task)}
+              </strong>
               <time>{ago(task.updatedAt)}</time>
-            </span>
-            <span className="task-card-chevron">
-              <Icon name="chevron" size={18} />
             </span>
           </>
         )}
@@ -533,7 +606,7 @@ export function TasksPage({
   );
   return (
     <section
-      className="tasks-page"
+      className="tasks-page task-queue"
       aria-busy={loading}
       onDragOver={(e) => {
         if (!(e.target as Element).closest('[data-drop-zone]')) {
@@ -543,10 +616,8 @@ export function TasksPage({
       }}
     >
       <div className="page-title">
-        <div>
-          <h1>Tasks</h1>
-          <p>Everything in flight, grouped by stage.</p>
-        </div>
+        <h1>Tasks</h1>
+        <TaskViews filters={filters} onApply={filter} />
         <div className="segmented task-layout-switch" role="group" aria-label="Task layout">
           {(['board', 'list'] as const).map((layout) => (
             <button
@@ -571,7 +642,7 @@ export function TasksPage({
             onClick={() => filter({ scope })}
           >
             {label}
-            <span>{tasks.filter((task) => inTaskScope(task, scope)).length}</span>
+            <span>{narrowed.filter((task) => inTaskScope(task, scope)).length}</span>
             {filters.scope === scope && (
               <motion.span className="scope-indicator" layoutId="task-scope" />
             )}
@@ -584,7 +655,7 @@ export function TasksPage({
           <input
             type="search"
             aria-label="Search tasks"
-            placeholder="Search title, repository, or issue…"
+            placeholder="Search issues, tasks, models…"
             value={filters.query}
             onChange={(e) => filter({ query: e.target.value })}
           />
@@ -593,12 +664,41 @@ export function TasksPage({
           <span className="sr-only">Repository</span>
           <Select
             label="Filter repository"
-            value={filters.repository}
+            value=""
             options={[
-              { value: '', label: 'All repositories' },
-              ...repositories.map((r) => ({ value: r.id, label: r.name })),
+              {
+                value: '',
+                label: filters.repositories.length ? 'Add repository' : 'All repositories',
+                disabled: true,
+              },
+              ...[...repositories].map(([value, label]) => ({
+                value,
+                label,
+                disabled: filters.repositories.includes(value),
+              })),
             ]}
-            onChange={(repository) => filter({ repository })}
+            onChange={toggleRepository}
+            disabled={
+              repositories.size === 0 ||
+              [...repositories.keys()].every((id) => filters.repositories.includes(id))
+            }
+          />
+        </label>
+        <label className="task-filter-field">
+          <span className="sr-only">Agent</span>
+          <Select
+            label="Filter agent"
+            value={filters.agent}
+            options={[
+              { value: '', label: 'All agents' },
+              ...agents.map((value) => ({
+                value,
+                label: providerName(value),
+                icon: <ProviderIcon provider={value} size={15} />,
+                detail: 'Current or most recent run',
+              })),
+            ]}
+            onChange={(agent) => filter({ agent })}
           />
         </label>
         <label className="task-filter-field">
@@ -627,19 +727,66 @@ export function TasksPage({
           />
         </label>
       </div>
+      {filters.repositories.length > 0 && (
+        <div className="task-repo-picks" role="group" aria-label="Included repositories">
+          <span>Any of</span>
+          {filters.repositories.map((id) => (
+            <button
+              key={id}
+              onClick={() => toggleRepository(id)}
+              aria-label={`Remove repository ${repositories.get(id) || id}`}
+            >
+              <Icon name="repository" size={13} />
+              <span>{repositories.get(id) || id}</span>
+              <Icon name="close" size={13} />
+            </button>
+          ))}
+        </div>
+      )}
       <div className="task-results-toolbar">
         <p role="status">
           {loading ? 'Loading tasks…' : `${visible.length} of ${tasks.length} tasks`}
         </p>
+        {onOpenDeck && !!available.length && !!room && (
+          <button
+            className="text-button"
+            onClick={() =>
+              setPicks(
+                pickTasks(
+                  picks,
+                  available.map((task) => task.id),
+                ),
+              )
+            }
+          >
+            {available.length > room
+              ? `Select first ${room}`
+              : selected.length
+                ? 'Select remaining'
+                : 'Select all'}
+          </button>
+        )}
         <div className="inline">
-          {(filters.query || filters.repository || filters.stage || filters.scope !== 'all') && (
-            <button
-              className="text-button"
-              onClick={() => filter({ query: '', repository: '', stage: '', scope: 'all' })}
-            >
+          {!!(
+            filters.query ||
+            filters.repositories.length ||
+            filters.agent ||
+            filters.cross ||
+            filters.stage ||
+            filters.scope !== 'all'
+          ) && (
+            <button className="text-button" onClick={reset}>
               Clear filters
             </button>
           )}
+          <label className="inline">
+            <input
+              type="checkbox"
+              checked={filters.cross}
+              onChange={(e) => filter({ cross: e.target.checked })}
+            />
+            Cross-repo only
+          </label>
           {filters.layout === 'board' && (
             <label className="inline">
               <input
@@ -652,6 +799,32 @@ export function TasksPage({
           )}
         </div>
       </div>
+      {onOpenDeck && !!selected.length && (
+        <div className="task-deck-selection" role="group" aria-label="Task deck selection">
+          <strong role="status">
+            {selected.length} / {deckSelectionLimit} selected
+          </strong>
+          <div className="task-deck-picks">
+            {selected.map((task) => (
+              <button
+                key={task.id}
+                title={task.title}
+                aria-label={`Deselect ${task.title}`}
+                onClick={() => togglePick(task.id)}
+              >
+                <span>{task.title}</span>
+                <Icon name="close" size={13} />
+              </button>
+            ))}
+          </div>
+          <button className="text-button" onClick={() => setPicks([])}>
+            Clear selection
+          </button>
+          <button className="primary" onClick={() => onOpenDeck(selected.map((task) => task.id))}>
+            <Icon name="board" size={15} /> Open in deck
+          </button>
+        </div>
+      )}
       {(mutation.error || orderError) && <Notice>{mutation.error || orderError}</Notice>}
       {loading ? null : tasks.length === 0 && filters.layout !== 'board' ? (
         <div className="empty-state">
@@ -669,9 +842,7 @@ export function TasksPage({
           <Icon name="search" size={28} />
           <h2>No matching tasks</h2>
           <p>Try another filter or clear your search.</p>
-          <button onClick={() => filter({ query: '', repository: '', stage: '', scope: 'all' })}>
-            Clear filters
-          </button>
+          <button onClick={reset}>Clear filters</button>
         </div>
       ) : filters.layout === 'list' ? (
         <div className="task-list">{visible.map(card)}</div>
@@ -925,7 +1096,7 @@ export function TasksPage({
             e.preventDefault();
             void mutation
               .run(`/api/tasks/${linking.task.id}/pull-request`, {
-                taskRevision: tasks.find((task) => task.id === linking.task.id)?.taskRevision,
+                taskRevision: linking.task.taskRevision,
                 repositoryId: linking.repositoryId,
                 url: linking.url.trim(),
                 state: linking.status === 'draft' ? 'open' : linking.status,
@@ -946,8 +1117,7 @@ export function TasksPage({
                   onClick={() =>
                     void mutation
                       .run(`/api/tasks/${linking.task.id}/pull-request`, {
-                        taskRevision: tasks.find((task) => task.id === linking.task.id)
-                          ?.taskRevision,
+                        taskRevision: linking.task.taskRevision,
                         repositoryId: linking.repositoryId,
                         url: null,
                       })

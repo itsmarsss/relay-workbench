@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Markdown } from './Markdown';
 import { DiffLines, EffectView, Gates, GatedPreview, Tradeoffs } from './Decisions';
 import { request, useSession, Notice } from './Session';
@@ -8,6 +8,8 @@ import { Icon } from './UI';
 import { approvalText } from './chat-transcript';
 import { ago, plainSummary, stageNames } from './presentation';
 import {
+  decisionKey,
+  selectedDecisions,
   effectHeadline,
   kindLabels,
   operationLabels,
@@ -25,6 +27,7 @@ import {
 // one list, so their counts agree) and reloads it whenever Relay reports a change.
 export function useInbox(token: string | undefined, changes: unknown) {
   const [items, setItems] = useState<InboxItem[]>([]),
+    [memoryReview, setMemoryReview] = useState(0),
     [loading, setLoading] = useState(true),
     [error, setError] = useState('');
   const latest = useRef(0);
@@ -33,10 +36,11 @@ export function useInbox(token: string | undefined, changes: unknown) {
     let timer: number | undefined;
     const load = () => {
       const id = ++latest.current;
-      request<{ items: InboxItem[] }>('/api/inbox', token)
+      request<{ items: InboxItem[]; memoryReview?: number }>('/api/inbox', token)
         .then((value) => {
           if (id === latest.current) {
             setItems(value.items || []);
+            setMemoryReview(value.memoryReview || 0);
             setError('');
           }
         })
@@ -57,7 +61,7 @@ export function useInbox(token: string | undefined, changes: unknown) {
       window.removeEventListener('relay-data-change', soon);
     };
   }, [token, changes]);
-  return { items, loading, error };
+  return { items, loading, error, memoryReview };
 }
 
 const clipName = (name = '') => (name.length > 48 ? name.slice(0, 47) + '…' : name);
@@ -241,13 +245,15 @@ function CardBody({ item }: { item: InboxItem }) {
 function InboxCard({
   item,
   checked,
+  selectingDisabled,
   onCheck,
   onOpen,
 }: {
   item: InboxItem;
   checked: boolean;
+  selectingDisabled: boolean;
   onCheck: (value: boolean) => void;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, tab?: 'overview' | 'diff') => void;
 }) {
   const { bootstrap } = useSession();
   const [busy, setBusy] = useState(false),
@@ -286,6 +292,7 @@ function InboxCard({
           <input
             type="checkbox"
             aria-label={`Select ${item.title || kind}`}
+            disabled={selectingDisabled}
             checked={checked}
             onChange={(event) => onCheck(event.target.checked)}
           />
@@ -322,7 +329,7 @@ function InboxCard({
         </p>
       )}
       {(item.kind === 'confirmation' || folded) && (
-        <Confirmation item={folded || item} onDone={changed} />
+        <Confirmation key={decisionKey(item)} item={folded || item} onDone={changed} />
       )}
       {error && <Notice>{error}</Notice>}
       {!folded && item.kind !== 'confirmation' && (
@@ -359,7 +366,10 @@ function InboxCard({
             </button>
           )}
           {item.taskId && ['plan', 'final', 'blocker', 'stopped'].includes(item.kind) && (
-            <button type="button" onClick={() => onOpen(item.taskId!)}>
+            <button
+              type="button"
+              onClick={() => onOpen(item.taskId!, item.kind === 'final' ? 'diff' : 'overview')}
+            >
               {item.kind === 'blocker'
                 ? 'Decide'
                 : item.kind === 'plan'
@@ -416,16 +426,26 @@ export function InboxPage({
   items: InboxItem[];
   loading: boolean;
   error?: string;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, tab?: 'overview' | 'diff') => void;
 }) {
   const { bootstrap } = useSession();
   const [picked, setPicked] = useState<string[]>([]),
     [busy, setBusy] = useState(false),
+    [selectionChanged, setSelectionChanged] = useState(false),
     [failures, setFailures] = useState<string[]>([]);
-  const choosable = items.filter(selectable),
-    chosen = choosable.filter((item) => picked.includes(item.id));
+  const choosable = useMemo(() => items.filter(selectable), [items]);
+  const chosen = useMemo(() => new Set(selectedDecisions(items, picked)), [items, picked]);
+  // A refreshed card loses its check immediately, even before this effect runs.
+  // Forget vanished picks too, so they cannot be revived by a later refresh.
+  useEffect(() => {
+    if (!busy && chosen.size !== picked.length) {
+      setPicked(Array.from(chosen, decisionKey));
+      setSelectionChanged(true);
+    }
+  }, [busy, chosen, picked.length]);
   async function approveSelected() {
     setBusy(true);
+    setSelectionChanged(false);
     setFailures([]);
     const failed: string[] = [];
     for (const item of chosen) {
@@ -462,26 +482,34 @@ export function InboxPage({
             <label className="inline">
               <input
                 type="checkbox"
-                checked={chosen.length === choosable.length}
-                onChange={(event) =>
-                  setPicked(event.target.checked ? choosable.map((item) => item.id) : [])
-                }
+                disabled={busy}
+                checked={chosen.size === choosable.length}
+                onChange={(event) => {
+                  setSelectionChanged(false);
+                  setPicked(event.target.checked ? choosable.map(decisionKey) : []);
+                }}
               />
               Select all
             </label>
             <button
               type="button"
               className="primary"
-              disabled={busy || !chosen.length}
+              disabled={busy || !chosen.size}
               onClick={() => void approveSelected()}
             >
               <Icon name="check" size={15} />
-              {busy ? 'Working…' : `Approve selected${chosen.length ? ` (${chosen.length})` : ''}`}
+              {busy ? 'Working…' : `Approve selected${chosen.size ? ` (${chosen.size})` : ''}`}
             </button>
           </div>
         )}
       </div>
       {error && <Notice>{error}</Notice>}
+      {selectionChanged && (
+        <p role="status">
+          Some decisions changed or left the inbox and were deselected. Review them before selecting
+          again.
+        </p>
+      )}
       {!!failures.length && (
         <Notice>
           <Markdown text={failures.map((line) => `- ${line}`).join('\n')} />
@@ -492,12 +520,15 @@ export function InboxPage({
           <InboxCard
             key={item.id}
             item={item}
-            checked={picked.includes(item.id)}
-            onCheck={(value) =>
+            checked={chosen.has(item)}
+            selectingDisabled={busy}
+            onCheck={(value) => {
+              setSelectionChanged(false);
+              const key = decisionKey(item);
               setPicked((current) =>
-                value ? [...current, item.id] : current.filter((id) => id !== item.id),
-              )
-            }
+                value ? [...current, key] : current.filter((id) => id !== key),
+              );
+            }}
             onOpen={onOpen}
           />
         ))}

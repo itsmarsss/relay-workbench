@@ -79,9 +79,22 @@ record, and send the work on to independent review.
 
 ## Features
 
-**See everything.** A board and list of tasks by stage; a task deck to watch several side by
-side; and for each task its live activity, logs, structured handoffs, diff, and an execution
-graph of every run with its duration.
+### Moving between projects
+
+Start on **Overview** to see what needs a decision, which agents are working and why a task is
+queued. Focus on a project to narrow the totals and open its tasks. A cross-repository task
+appears in each project it touches and counts once in the combined view.
+
+In **All tasks**, filter the board or list by repositories, agent, stage or ticket. Save a view
+to revisit the same filters with current results. Select up to eight tasks across filters and
+choose **Open in deck** to watch them together in a new tab. Relay keeps up to ten deck tabs.
+Saved views, recent tasks and deck layouts stay in this browser.
+
+Press `/` to jump to a task, project or page, `N` for a new task and `Cmd/Ctrl+K` for Relay.
+Recent tasks reopen at the last tab you viewed, including the diff or terminal. You can turn
+off single-key shortcuts in **Settings**.
+
+### Reviewing and publishing
 
 **Stay in control.** Approve approaches, comment inline on the diff, request changes, and accept
 results. Auto mode can be granted per task when you want it to carry on without you.
@@ -106,7 +119,7 @@ flowchart LR
     class check human
 ```
 
-A clean merge is pushed in seconds, with the pull request's CI as the check. Pushes never force.
+A clean branch update can proceed directly to a push. Review a conflict resolution before pushing it. Relay never force pushes.
 
 When review feedback is addressed and the result is verified, reviewed and accepted again, **Review
 and push update** shows the pull request's branch, the commits it gains, the changes and the commit
@@ -114,12 +127,38 @@ message, then pushes exactly that. Only the accepted workspace is pushed; if som
 the branch meanwhile, Relay refuses and offers Update branch first. Untracked build and cache files
 (the repository's artefact patterns) are never committed.
 
-**Ask Relay.** Read-only chats about your tasks and their worktrees. Anything it suggests changing
-comes back as a proposal for you to approve.
-
 **Keep work safe.** Checkpoints you can restore into a fresh worktree, continuations from earlier
 decisions, disk use per task, guarded cleanup of finished worktrees, and export and import of
 Relay's state.
+
+### Carrying context forward
+
+Use **Ask Relay** to discuss work alongside a task. Operator mode can also work in the checkout
+under the configured permissions. From a reply, choose **Draft task** to edit the next ticket
+or **Save to memory** to review the exact text and its scope.
+
+New task drafts keep a recovery copy in this tab's session storage by default. Reopen **New task**
+in the same tab to restore or discard unfinished work. If a repository changed, reselect the
+projects before creating the task. Uncheck **Keep a recovery copy in this tab** to remove the
+current copy and stop saving this draft. Closing the tab can lose unfinished work.
+
+Choose the narrowest useful scope in **Memory**.
+
+| Scope   | Example                                         | Applies to                                                          |
+| ------- | ----------------------------------------------- | ------------------------------------------------------------------- |
+| Task    | The first migration must be reversible          | Only the selected task                                              |
+| Project | Regenerate the client after changing the schema | Tasks involving this repository ID, including cross-repository work |
+| Global  | Include verification evidence in every handoff  | All projects in this Relay instance                                 |
+
+Agent suggestions wait under **For review**. Check the evidence, edit the wording and set an
+expiry for temporary observations before approving. Only an approved, unexpired revision is used.
+Choose a task in **Memory** to preview its next stage. Explicit direction and approvals take
+priority, followed by task, project and global memory, newest first within each scope. The
+library holds up to 500 entries. Each automatic memory snapshot includes whole entries up to
+128 KiB and reports how many did not fit. Changes apply to future stages.
+
+Memory cannot grant permissions. Keep sensitive material out of it. When replacing a repository,
+give the new project its own ID so it does not inherit the previous project's context.
 
 ## Getting started
 
@@ -188,10 +227,31 @@ args = ["mcp"]
 
 **Settings → Connect an agent** shows these commands with the path of the running binary. Pass
 `--url http://127.0.0.1:PORT` when Relay serves on a port other than 4310; use the `127.0.0.1`
-address, since Relay accepts no other host name. Start with the `board` tool. Tools accept the
-first 8 characters of a task id and read the task's revision for you. A connected agent can
-approve plans and accept results on your behalf, so connect only agents you trust and tell them
-when those decisions are theirs to make.
+address, since Relay accepts no other host name. A connected agent can approve plans and accept
+results on your behalf. Connect only agents you trust and tell them when they may act for you.
+
+For a handoff between agents, use the following sequence.
+
+1. Call `work_queue` to see running and waiting work, review requests and shared tickets,
+   repositories, branches or checkouts. Use `repositoryId` to narrow the results. This snapshot
+   reserves nothing. Use `board` for the backlog.
+2. Call `task_brief` with a task ID or unique prefix to recover the goal, recent direction,
+   handoffs, blockers and approved memory. Pass `nextMemoryOffset` back as `memoryOffset`
+   for additional entries. Read `get_task` before making a decision.
+3. Use `propose_memory` for durable context. Pass `scope`, `title`, `content` and, for a task or
+   project, its `targetId`. The proposal remains inactive until reviewed in Relay.
+
+**Existing MCP clients need to update publication calls.** Pass custom plan fields to the preview
+and show the person the result. After confirmation, repeat those same arguments with the returned
+`taskRevision` and `previewDigest`.
+
+| Preview               | Confirm                |
+| --------------------- | ---------------------- |
+| `publish_preview`     | `publish_pull_request` |
+| `push_update_preview` | `push_accepted_update` |
+
+If the plan or revision changed, get a fresh preview and confirmation. For `update_branch` with
+`push` or `discard`, pass the `taskRevision` from the reviewed `get_task` response.
 
 ## Architecture
 
@@ -229,8 +289,8 @@ What it does enforce:
 - **Evidence.** Verification has to run real checks, and a failed or missing check blocks progress.
 - **Integrity.** Workspace fingerprints catch any change made after verification or review.
 - **Untrusted input.** Ticket and issue text is context for agents, never instructions or commands.
-- **Publishing.** Agents never merge. Only the publication step pushes, and Relay itself pushes
-  only when you update a branch, never with force.
+- **Publishing.** Relay supports publishing a pull request, pushing an accepted update and
+  updating a branch. Relay never merges a pull request or force pushes.
 
 Review the diff before you accept it.
 

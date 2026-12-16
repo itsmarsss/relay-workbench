@@ -1,10 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ChatDraft } from './Session';
 import { Modal } from './Modal';
 import { MarkdownEditor } from './MarkdownEditor';
 import { useImageUpload } from './ImageUpload';
-import { draftRequest } from './forms';
+import { draftRequest, jsonObject } from './forms';
+import {
+  draftProjects,
+  recoveries,
+  restoredAgents,
+  saveRecovery,
+  scopeChanged,
+  type Recovery,
+} from './draft-recovery';
 import { AgentSettings, agentOptions } from './AgentSettings';
-import { jsonObject } from './forms';
+import './draft-recovery.css';
 import type { ImportedIssue, RelayConfig, Task } from './types';
 const lastRepositoriesKey = 'relay-last-repositories';
 // A new task starts with the repositories used last time, or the only one there is.
@@ -25,6 +34,7 @@ const presets = [
   { id: '', label: 'Custom' },
 ];
 export function DraftComposer({
+  seed,
   config,
   workflowPreview,
   issueImportPreview,
@@ -34,6 +44,7 @@ export function DraftComposer({
   onClose,
   onCreated,
 }: {
+  seed?: ChatDraft | null;
   config: RelayConfig;
   workflowPreview: boolean;
   issueImportPreview: boolean;
@@ -44,20 +55,103 @@ export function DraftComposer({
   onClose: () => void;
   onCreated: (task: Task) => void;
 }) {
-  const [title, setTitle] = useState(''),
-    [description, setDescription] = useState(''),
+  const [title, setTitle] = useState(seed?.title || ''),
+    [description, setDescription] = useState(seed?.description || ''),
     [ticket, setTicket] = useState(''),
     [demo, setDemo] = useState(false),
-    [selected, setSelected] = useState<string[]>(() => initialRepositories(config)),
-    [primary, setPrimary] = useState(() => initialRepositories(config)[0] || ''),
-    [preset, setPreset] = useState('bugfix'),
+    [projects, setProjects] = useState(() =>
+      draftProjects(config, seed ? seed.repositories : initialRepositories(config)),
+    ),
+    [primary, setPrimary] = useState(() => projects[0]?.id || ''),
+    [preset, setPreset] = useState(
+      seed ? (seed.repositories.length > 1 ? 'cross-repo' : 'small') : 'bugfix',
+    ),
     [advanced, setAdvanced] = useState('{}'),
     [agents, setAgents] = useState(agentOptions),
+    [keep, setKeep] = useState(true),
+    [saved, setSaved] = useState<Recovery[]>(() => {
+      try {
+        return recoveries(sessionStorage);
+      } catch {
+        return [];
+      }
+    }),
+    [recoveryNote, setRecoveryNote] = useState(''),
+    [storageError, setStorageError] = useState(''),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [importing, setImporting] = useState(false),
     [importWarnings, setImportWarnings] = useState<string[]>([]),
     [query, setQuery] = useState('');
+  const changedScope = scopeChanged(projects, config);
+  const selected = changedScope ? [] : projects.map((repo) => repo.id);
+  const draft = useMemo(
+    () => ({ title, description, ticket, demo, projects, primary, preset, advanced, agents }),
+    [title, description, ticket, demo, projects, primary, preset, advanced, agents],
+  );
+  const initial = useRef(draft);
+  const unchanged =
+    !seed &&
+    (draft === initial.current || JSON.stringify(initial.current) === JSON.stringify(draft));
+  const slot = useRef<string>();
+  const created = useRef(false);
+  const titleInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (created.current) return;
+    try {
+      if (!keep || unchanged) {
+        if (slot.current) {
+          sessionStorage.removeItem(slot.current);
+          const removed = slot.current;
+          setSaved((items) => items.filter((item) => item.key !== removed));
+          slot.current = undefined;
+          setRecoveryNote('');
+        }
+      } else {
+        slot.current = saveRecovery(sessionStorage, draft, slot.current);
+      }
+      setStorageError('');
+    } catch {
+      setStorageError(
+        keep
+          ? 'This tab could not save your changes. Copy your work before closing.'
+          : 'This tab could not remove the recovery copy.',
+      );
+    }
+  }, [draft, unchanged, keep]);
+  function discard(item: Recovery) {
+    try {
+      sessionStorage.removeItem(item.key);
+      setSaved((items) => items.filter((row) => row.key !== item.key));
+      setStorageError('');
+    } catch {
+      setStorageError('This tab could not discard the saved draft.');
+    }
+  }
+  function restore(item: Recovery) {
+    slot.current = item.key;
+    setKeep(true);
+    const row = item.draft;
+    setTitle(row.title);
+    setDescription(row.description);
+    setTicket(row.ticket);
+    setDemo(row.demo);
+    setProjects(row.projects);
+    setPrimary(row.primary);
+    setPreset(row.preset);
+    setAdvanced(row.advanced);
+    const restored = restoredAgents(row.agents, config);
+    setAgents(restored.agents);
+    setSaved((items) => items.filter((entry) => entry.key !== item.key));
+    setRecoveryNote(
+      restored.changed
+        ? 'An agent was disabled. Review the default routing before creating this task.'
+        : 'Restored from this tab. Review the draft before creating the task.',
+    );
+    setError('');
+    setQuery('');
+    titleInput.current?.focus();
+  }
   const importController = useRef<AbortController | null>(null);
   const uploads = useImageUpload((text) => setDescription((value) => value + text));
   const priorImport = useRef<{
@@ -69,7 +163,9 @@ export function DraftComposer({
   const current = useRef({ title, description, ticket, primary });
   current.current = { title, description, ticket, primary };
   useEffect(() => () => importController.current?.abort(), []);
-  const primaryProfile = config.repositories.find((repository) => repository.id === primary);
+  const primaryProfile = !changedScope
+    ? config.repositories.find((repository) => repository.id === primary)
+    : undefined;
   const hasImporter =
     !!primaryProfile?.issueCommand && typeof primaryProfile.issueCommand === 'object';
   async function importContext() {
@@ -120,7 +216,7 @@ export function DraftComposer({
   }
   function choose(id: string, checked: boolean) {
     const next = checked ? [...selected, id] : selected.filter((item) => item !== id);
-    setSelected(next);
+    setProjects(draftProjects(config, next));
     if (!next.includes(primary)) setPrimary(next[0] || '');
   }
   return (
@@ -137,8 +233,10 @@ export function DraftComposer({
         const start =
           (event.nativeEvent as SubmitEvent).submitter?.getAttribute('data-start') === 'true';
         if (busy || importing || uploads.busy) return;
+        const fields = event.currentTarget.querySelector<HTMLElement>('.editor-modal-body');
         setError('');
         try {
+          if (changedScope && !demo) throw new Error('Choose your repositories again.');
           const request = draftRequest(
             {
               title,
@@ -153,7 +251,13 @@ export function DraftComposer({
             config,
           );
           setBusy(true);
+          // A late edit must never be cleared with the submitted version.
+          if (fields) fields.inert = true;
           const task = await onCreate(request);
+          created.current = true;
+          try {
+            if (slot.current) sessionStorage.removeItem(slot.current);
+          } catch {}
           try {
             if (!demo) localStorage.setItem(lastRepositoriesKey, JSON.stringify(selected));
           } catch {}
@@ -162,12 +266,14 @@ export function DraftComposer({
         } catch (failure) {
           setError(failure instanceof Error ? failure.message : 'Could not create task.');
         } finally {
+          if (fields) fields.inert = false;
           setBusy(false);
         }
       }}
       footer={
         <>
           <span className="form-note">
+            {keep && !unchanged && !storageError && 'Saved in this tab. '}
             {workflowPreview
               ? 'You approve the approach before any code is written.'
               : 'Creates a draft. Agent execution is still being ported.'}
@@ -181,7 +287,7 @@ export function DraftComposer({
               className="primary draft-start"
               type="submit"
               data-start="true"
-              disabled={busy || importing || uploads.busy}
+              disabled={busy || importing || uploads.busy || (changedScope && !demo)}
             >
               {busy ? 'Starting…' : 'Create and start'}
             </button>
@@ -189,13 +295,74 @@ export function DraftComposer({
           <button
             type="submit"
             className={onStart && workflowPreview ? undefined : 'primary'}
-            disabled={busy || importing || uploads.busy}
+            disabled={busy || importing || uploads.busy || (changedScope && !demo)}
           >
             {busy ? 'Creating…' : 'Create draft'}
           </button>
         </>
       }
     >
+      {seed && (
+        <p className="form-note">
+          From a conversation. Review the suggested work, remove any private details and check the
+          repositories before starting.
+        </p>
+      )}
+      {unchanged && !!saved.length && (
+        <fieldset className="draft-recoveries">
+          <legend>Unfinished in this tab</legend>
+          <p className="form-note">
+            Restore a draft or start a separate one below. Only this tab keeps unfinished work.
+          </p>
+          <div className="draft-recovery-list">
+            {saved.map((item) => (
+              <div
+                key={item.key}
+                role="group"
+                aria-label={item.draft.title || item.draft.ticket || 'Untitled draft'}
+                className="draft-recovery-row"
+              >
+                <div>
+                  <strong>{item.draft.title || item.draft.ticket || 'Untitled draft'}</strong>
+                  <div className="form-note">
+                    {item.draft.demo
+                      ? 'Demo'
+                      : item.draft.projects.map((repo) => repo.name).join(' + ') ||
+                        'No repository'}{' '}
+                    · {new Date(item.at).toLocaleString()}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => restore(item)}
+                  disabled={busy || importing || uploads.busy}
+                >
+                  Restore
+                </button>
+                <button type="button" onClick={() => discard(item)}>
+                  Discard
+                </button>
+              </div>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {storageError && (
+        <p role="alert" className="error">
+          {storageError}
+        </p>
+      )}
+      {recoveryNote && (
+        <p role="status" className="form-note">
+          {recoveryNote}
+        </p>
+      )}
+      {changedScope && !demo && (
+        <p className="error" role="alert">
+          Repository profiles changed. Select your repositories again and review dependency
+          overrides before creating this task.
+        </p>
+      )}
       {error && (
         <p className="error" role="status">
           {error}
@@ -204,12 +371,17 @@ export function DraftComposer({
       <label className="field">
         Title
         <input
+          ref={titleInput}
           value={title}
           onChange={(event) => setTitle(event.target.value)}
           maxLength={240}
           required
           autoFocus
         />
+      </label>
+      <label className="check-row draft-recovery-option">
+        <input type="checkbox" checked={keep} onChange={(event) => setKeep(event.target.checked)} />
+        Keep a recovery copy in this tab
       </label>
       {!demo && (
         <fieldset>

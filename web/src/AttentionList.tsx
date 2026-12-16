@@ -10,9 +10,8 @@ import {
   waitingKind,
 } from './presentation';
 import type { Task } from './types';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { request, useSession } from './Session';
-import { asText, latestPlan } from './task-data';
 
 export function TaskFacts({ task, lead }: { task: Task; lead?: string }) {
   const ref = ticketRef(task.ticket);
@@ -36,48 +35,29 @@ export function QuickApprove({
   className?: string;
   label?: string;
 }) {
-  const { bootstrap } = useSession();
-  const [plan, setPlan] = useState<{
-      option: string;
-      title: string;
-      attempt: string;
-      revision: string;
-    } | null>(null),
-    [busy, setBusy] = useState(false),
+  // Share the inbox snapshot. Fetching full histories for every visible
+  // plan made opening a busy board cost one additional request per task.
+  const { bootstrap, plans } = useSession();
+  const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
-  useEffect(() => {
-    let alive = true;
-    void request<Record<string, unknown>>(`/api/tasks/${task.id}`)
-      .then((full) => {
-        const current = latestPlan(full);
-        const option = current?.options.find((item) => item.id === current.recommendedId);
-        if (alive && current && option)
-          setPlan({
-            option: option.id,
-            title: option.title,
-            attempt: current.attemptId,
-            revision: asText(full.taskRevision),
-          });
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [task.id, task.updatedAt]);
-  if (!plan) return null;
+  const item = plans?.get(task.id);
+  const option = item?.plan?.recommended;
+  const attempt = item?.plan?.planAttemptId;
+  const revision = item?.taskRevision;
+  if (!option?.id || !attempt || !revision || task.taskRevision !== revision) return null;
   return (
     <button
       type="button"
       className={className}
       disabled={busy || !bootstrap}
-      title={error || `Approve “${plan.title}”, the recommended approach`}
+      title={error || `Approve “${option.title || option.id}”, the recommended approach`}
       onClick={() => {
         setBusy(true);
         setError('');
         void request(`/api/tasks/${task.id}/approve-plan`, bootstrap?.token, {
-          optionId: plan.option,
-          planAttemptId: plan.attempt,
-          taskRevision: plan.revision,
+          optionId: option.id,
+          planAttemptId: attempt,
+          taskRevision: revision,
         })
           .then(() => window.dispatchEvent(new Event('relay-data-change')))
           .catch((failure) =>

@@ -1,0 +1,229 @@
+.memory-library {
+  max-width: 1080px;
+  width: 100%;
+  container-type: inline-size;
+}
+.memory-library .page-title {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.memory-library .page-title > div {
+  flex: 1 1 22rem;
+}
+.memory-context,
+.memory-tools,
+.memory-states,
+.memory-meta,
+.memory-provenance,
+.memory-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.memory-context {
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  background: var(--accent-soft);
+  border-radius: var(--radius);
+  font-size: 14px;
+}
+.memory-context > div:first-child {
+  flex: 1 1 20rem;
+}
+.memory-context strong,
+.memory-context a {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+}
+.memory-context p {
+  margin: 2px 0 0;
+  font-size: 13px;
+}
+.memory-context .search-select {
+  flex: 1 1 14rem;
+  min-width: 0;
+  max-width: 24rem;
+}
+.memory-library a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+.memory-tools {
+  margin: 12px 0;
+}
+.memory-tools input {
+  min-width: 0;
+  flex: 1 1 16rem;
+}
+.memory-tools .search-select {
+  flex: 1 1 12rem;
+  max-width: min(100%, 18rem);
+}
+.memory-states {
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.memory-states button,
+.memory-actions button {
+  padding: 5px 10px;
+  min-height: 32px;
+  font-size: 13px;
+}
+.memory-states button {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.memory-states button[aria-pressed='true'] {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--text);
+}
+.memory-states span {
+  font-variant-numeric: tabular-nums;
+}
+.memory-entry {
+  padding: 18px 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.memory-entry:first-child {
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+.memory-entry:last-child {
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+.memory-entry:only-child {
+  border-radius: var(--radius);
+}
+.memory-entry + .memory-entry {
+  border-top: 0;
+}
+.memory-entry h2 {
+  margin: 8px 0 4px;
+  font-size: 17px;
+}
+.memory-entry .prose {
+  margin: 6px 0;
+  font-size: 14px;
+}
+.memory-entry .prose :is(p, ul, ol):first-child {
+  margin-top: 0;
+}
+.memory-entry .prose :is(p, ul, ol):last-child {
+  margin-bottom: 0;
+}
+.memory-entry summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+}
+.memory-entry details {
+  margin-top: 10px;
+}
+.memory-meta,
+.memory-provenance {
+  font-size: 12px;
+  color: var(--muted);
+  gap: 4px 12px;
+}
+.memory-meta [data-state] {
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--status-neutral);
+  color: var(--status-neutral-ink);
+  font-weight: 620;
+}
+.memory-meta [data-state='active'] {
+  background: var(--status-done);
+  color: var(--status-done-ink);
+}
+.memory-meta [data-state='proposed'],
+.memory-move {
+  background: var(--status-attention);
+  color: var(--status-attention-ink);
+}
+.memory-provenance {
+  margin: 12px 0;
+}
+.memory-actions {
+  gap: 6px;
+}
+.memory-actions .danger {
+  margin-left: auto;
+}
+.memory-editor .field {
+  min-width: 0;
+}
+.memory-editor .form-grid {
+  gap: 0 14px;
+}
+.memory-editor .text-button {
+  margin-bottom: 10px;
+}
+.memory-editor .memory-move {
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.memory-editor details p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.memory-notice {
+  font-size: 14px;
+  color: var(--success);
+}
+@container (max-width: 560px) {
+  .memory-entry {
+    padding: 14px;
+  }
+  .memory-library .search-select {
+    max-width: 100%;
+  }
+  .memory-states button,
+  .memory-actions button {
+    padding: 6px 9px;
+    min-height: 38px;
+  }
+}
+.memory-load {
+  width: 100%;
+  margin-top: 12px;
+}
+.memory-raw {
+  white-space: pre-wrap;
+  margin: 6px 0;
+}
+@container (min-width: 760px) {
+  .memory-entry {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 16px;
+    padding: 16px 18px;
+  }
+  .memory-entry > * {
+    grid-column: 1/-1;
+    min-width: 0;
+  }
+  .memory-entry .memory-meta,
+  .memory-entry h2 {
+    grid-column: 1;
+  }
+  .memory-entry .memory-actions {
+    grid-column: 2;
+    grid-row: 1/3;
+    align-self: start;
+  }
+  .memory-entry .memory-provenance {
+    margin: 8px 0 0;
+  }
+  .memory-entry h2 {
+    margin: 5px 0 0;
+  }
+}

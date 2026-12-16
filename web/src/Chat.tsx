@@ -1,3 +1,5 @@
+import { MemoryEditor } from './MemoryEditor';
+import { taskProjects } from './board';
 import { ProposalCard } from './Decisions';
 import { groupProposals, type Proposal } from './approvals';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -78,7 +80,7 @@ export function ChatPanel({
   compact?: boolean;
   persistSelection?: boolean;
 }) {
-  const { bootstrap } = useSession(),
+  const { bootstrap, draftFromChat } = useSession(),
     list = useResource<Chat[]>(
       '/api/chats' + (taskId ? '?taskId=' + encodeURIComponent(taskId) : ''),
     ),
@@ -86,6 +88,8 @@ export function ChatPanel({
     mutation = useMutation();
   const [selected, setSelected] = useState(() => (persistSelection ? requestedChat() : '')),
     [draft, setDraft] = useState(''),
+    [capture, setCapture] = useState<Message | null>(null),
+    [remembered, setRemembered] = useState(''),
     [editing, setEditing] = useState(''),
     [cursor, setCursor] = useState(0),
     [activeMention, setActiveMention] = useState(0),
@@ -519,6 +523,39 @@ export function ChatPanel({
             setBehind(!follow.current);
           }}
         >
+          {capture && bootstrap && (
+            <MemoryEditor
+              edit={{
+                seed: {
+                  title: capture.question.trim().replace(/\s+/g, ' ').slice(0, 100),
+                  content: capture.answer,
+                  evidence:
+                    'Conversation · ' +
+                    (capture.provider || 'Relay') +
+                    ' · ' +
+                    capture.id.slice(0, 8),
+                  scope: taskId ? 'task' : 'project',
+                  targetId: taskId,
+                  kind: 'observation',
+                },
+              }}
+              tasks={tasks.data || []}
+              taskId={taskId}
+              selected={tasks.data?.find((t) => t.id === taskId)}
+              taskOptions={(tasks.data || []).map((t) => ({
+                value: t.id,
+                label: t.title,
+                detail: t.id.slice(0, 8),
+              }))}
+              repos={bootstrap.config.repositories.map((r) => ({ value: r.id, label: r.name }))}
+              current={null}
+              onClose={() => setCapture(null)}
+              onSave={() => {
+                setRemembered(capture.id);
+                setCapture(null);
+              }}
+            />
+          )}
           <div ref={content} className="chat-content">
             {(!current || current.messages.length === 0) && (
               <div className="chat-welcome">
@@ -629,6 +666,40 @@ export function ChatPanel({
                     <AssistantTurn message={message} onDecide={decide} fileHref={linkFile} />
                   )}
                   {message.error && <Notice>{message.error}</Notice>}
+                  {message.status === 'complete' && message.answer?.trim() && (
+                    <div className="answer-tools">
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => {
+                          const origin = tasks.data?.find((t) => t.id === taskId);
+                          const repositories = origin ? taskProjects(origin).map((r) => r.id) : [];
+                          draftFromChat?.({
+                            title: message.question.trim().replace(/\s+/g, ' ').slice(0, 120),
+                            description:
+                              message.question + '\n\n## Conversation notes\n\n' + message.answer,
+                            repositories: repositories.every((id) =>
+                              bootstrap?.config.repositories.some((r) => r.id === id),
+                            )
+                              ? repositories
+                              : [],
+                          });
+                        }}
+                      >
+                        <Icon name="tasks" size={14} />
+                        Draft task
+                      </button>
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => setCapture(message)}
+                      >
+                        <Icon name="memory" size={14} />
+                        Save to memory
+                      </button>
+                      {remembered === message.id && <small role="status">Saved</small>}
+                    </div>
+                  )}
                   {message.status === 'interrupted' && !message.error && (
                     <p className="muted">Response stopped. Your question is saved.</p>
                   )}

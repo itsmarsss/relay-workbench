@@ -90,7 +90,9 @@ export function boardFilters(
   const q = new URLSearchParams(hash.split('?')[1]);
   return {
     query: q.get('q') || '',
-    repository: q.get('repo') || '',
+    repositories: [...new Set(q.getAll('repo').filter(Boolean))],
+    cross: q.get('cross') === '1',
+    agent: q.get('agent') || '',
     layout: ['board', 'list'].includes(q.get('view') || '')
       ? (q.get('view') as 'board' | 'list')
       : defaults.layout || 'list',
@@ -101,6 +103,58 @@ export function boardFilters(
       : 'priority',
     showEmpty: q.has('empty') ? q.get('empty') === '1' : (defaults.showEmpty ?? false),
   };
+}
+
+export type BoardFilters = ReturnType<typeof boardFilters>;
+
+// A saved view restores the same URL a person can bookmark. No cached task data.
+export function boardURL(filters: BoardFilters) {
+  const p = new URLSearchParams();
+  if (filters.query) p.set('q', filters.query);
+  for (const id of filters.repositories) p.append('repo', id);
+  if (filters.cross) p.set('cross', '1');
+  if (filters.agent) p.set('agent', filters.agent);
+  p.set('view', filters.layout);
+  if (filters.scope !== 'all') p.set('scope', filters.scope);
+  if (filters.stage) p.set('stage', filters.stage);
+  if (filters.sort !== 'priority') p.set('sort', filters.sort);
+  p.set('empty', filters.showEmpty ? '1' : '0');
+  return '#tasks?' + p.toString();
+}
+export type TaskViewPreset = { name: string; url: string };
+export function savedTaskViews(value: string | null): TaskViewPreset[] {
+  const views: TaskViewPreset[] = [];
+  try {
+    const input: unknown = JSON.parse(value || '[]');
+    if (Array.isArray(input))
+      for (const item of input) {
+        if (
+          typeof item?.name !== 'string' ||
+          !item.name.trim() ||
+          item.name.length > 60 ||
+          views.some((v) => v.name === item.name.trim()) ||
+          typeof item.url !== 'string' ||
+          !item.url.startsWith('#tasks?')
+        )
+          continue;
+        views.push({ name: item.name.trim(), url: boardURL(boardFilters(item.url)) });
+      }
+  } catch {}
+  return views;
+}
+
+export const deckSelectionLimit = 8;
+// Keep prior picks when switching filters. Preserve selection order when the queue refreshes.
+export function pickTasks(selected: string[], ids: string[]) {
+  return [...new Set([...selected, ...ids])].slice(0, deckSelectionLimit);
+}
+
+export function taskProjects(task: Task) {
+  const projects = [
+    task.repository,
+    ...(task.repositories || []).map((row) => row.repository),
+  ].filter((r): r is NonNullable<typeof r> => !!r);
+  return [...new Map(projects.map((r) => [r.id, r])).values()];
 }
 
 export const taskScopes = [
@@ -121,7 +175,9 @@ export function inTaskScope(task: Task, scope: string) {
     (scope === 'attention'
       ? ['approach', 'final', 'attention'].includes(lane)
       : scope === 'active'
-        ? ['discovery', 'progress', 'review'].includes(lane)
+        ? !!task.waitingFor ||
+          ['running', 'queued'].includes(task.status) ||
+          ['running', 'queued'].includes(task.currentRun?.status || '')
         : lane === scope)
   );
 }
@@ -142,26 +198,38 @@ export function filteredTasks(
           ? 2
           : 3;
   const updated = (task: Task) => Date.parse(task.updatedAt || '') || 0;
+  const terms = filters.query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const repositories = new Set(filters.repositories);
   return tasks
-    .filter(
-      (task) =>
-        inTaskScope(task, filters.scope) &&
-        (!filters.stage || taskLane(task) === filters.stage) &&
-        (!filters.repository ||
-          task.repository?.id === filters.repository ||
-          task.repositories?.some((row) => row.repository?.id === filters.repository)) &&
-        [
-          task.title,
-          task.repository?.name,
-          ...(task.repositories || []).map((row) => row.repository?.name),
-          task.id,
-          task.ticket,
-          task.latestSummary,
-        ]
-          .join(' ')
-          .toLowerCase()
-          .includes(filters.query.trim().toLowerCase()),
-    )
+    .filter((task) => {
+      if (
+        !inTaskScope(task, filters.scope) ||
+        (filters.stage && taskLane(task) !== filters.stage) ||
+        (filters.agent && task.currentRun?.harness !== filters.agent)
+      )
+        return false;
+      if (!repositories.size && !filters.cross && !terms.length) return true;
+      const projects = taskProjects(task);
+      if (filters.cross && projects.length < 2) return false;
+      if (repositories.size && !projects.some((repo) => repositories.has(repo.id))) return false;
+      if (!terms.length) return true;
+      const text = [
+        task.title,
+        ...projects.map((repo) => repo.name),
+        task.id,
+        task.ticket,
+        task.ticket?.match(/\/(?:issues|pulls?)\/(\d+)/)?.[1]?.replace(/^/, '#'),
+        task.latestSummary,
+        task.error,
+        task.waitingFor?.reason,
+        task.currentRun?.harness,
+        task.currentRun?.actualModel || task.currentRun?.model,
+        ...(task.pullRequests || []).map((pr) => '#' + pr.number),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return terms.every((term) => text.includes(term));
+    })
     .sort((a, b) => {
       if (placed && filters.sort === 'priority' && (a.boardRank != null || b.boardRank != null))
         return a.boardRank == null ? -1 : b.boardRank == null ? 1 : a.boardRank - b.boardRank;

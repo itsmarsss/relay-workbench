@@ -597,7 +597,12 @@ export function PublicationPanel({ task }: { task: FullTask }) {
     [cleaning, setCleaning] = useState(false),
     [notice, setNotice] = useState('');
   const rows = entries(task);
-  if (task.demo === true) return null;
+  if (
+    task.demo === true ||
+    (task.preset === 'investigate' &&
+      !rows.some((row) => row.publication || asObject(row.pullRequestLink)?.url))
+  )
+    return null;
   if (
     task.status !== 'completed' &&
     !rows.some((row) => row.publication || row.delivery || asObject(row.pullRequestLink)?.url)
@@ -682,7 +687,7 @@ export function PublicationPanel({ task }: { task: FullTask }) {
                     {state || 'unknown'}
                   </span>
                 )}
-                {task.status === 'completed' && !publication && (
+                {task.status === 'completed' && task.preset !== 'investigate' && !publication && (
                   <button
                     className="primary"
                     disabled={mutation.busy || busy}

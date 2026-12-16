@@ -124,7 +124,7 @@ export function TaskSidebar({ task }: { task: FullTask }) {
           </button>
         </div>
         <ol>
-          {stages.map((stage, index) => {
+          {(task.preset === 'investigate' ? stages.slice(0, 2) : stages).map((stage, index) => {
             // A pull request opened by hand, outside Relay's publish step.
             const linked =
               stage === 'publish' && !task.publication
@@ -272,33 +272,39 @@ export function TaskSidebar({ task }: { task: FullTask }) {
           )}
         </section>
       )}
-      {/* Memory is what a run was given; a task that never ran has nothing to report. */}
-      {Array.isArray(task.attempts) && task.attempts.length > 0 && (
-        <section className="surface task-memory-summary">
-          <div className="section-heading">
-            <h2>Memory</h2>
-            <span>{memories.length} in latest run</span>
-          </div>
-          {memories.length ? (
-            <details>
-              <summary>
-                {memories.length} approved {memories.length === 1 ? 'memory' : 'memories'} supplied
-              </summary>
-              <ul>
-                {memories.slice(0, 20).map((entry, index) => (
-                  <li key={index}>{asText(asObject(entry)?.title) || 'Untitled memory'}</li>
-                ))}
-              </ul>
-            </details>
-          ) : (
-            <p>No memories included in the latest run.</p>
-          )}
-          <a href="#memory">
-            Manage memory
-            <Icon name="arrow" size={14} />
+      <section className="surface task-memory-summary">
+        <div className="section-heading">
+          <h2>Memory</h2>
+          <a href={'#memory?task=' + task.id + '&add=1'}>
+            <Icon name="plus" size={14} /> Add memory
           </a>
-        </section>
-      )}
+        </div>
+        {memories.length ? (
+          <details>
+            <summary>{memories.length} in latest run</summary>
+            <ul>
+              {memories.map((entry, index) => (
+                <li key={index}>
+                  {asText(asObject(entry)?.title) || 'Untitled memory'}{' '}
+                  <small>{asText(asObject(entry)?.scope)}</small>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : (
+          <p>
+            {attempts.length
+              ? 'No memories recorded for the latest run.'
+              : 'Preview the context agents will receive.'}
+          </p>
+        )}
+        {typeof task.omittedMemories === 'number' && task.omittedMemories > 0 && (
+          <p>{task.omittedMemories} more exceeded the context limit.</p>
+        )}
+        <a href={'#memory?task=' + task.id}>
+          Preview next stage <Icon name="arrow" size={14} />
+        </a>
+      </section>
       <section className="surface task-facts" aria-label="Task details">
         <div className="section-heading">
           <h2>Details</h2>

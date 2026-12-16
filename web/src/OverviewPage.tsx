@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { GettingStarted } from './GettingStarted';
-import { Icon, ProviderIcon, RelayMark, providerName } from './UI';
-import { inTaskScope, taskLane } from './board';
+import { Icon, ProviderIcon, providerName } from './UI';
+import { projectLoad } from './switcher';
+import { inTaskScope, taskLane, taskProjects } from './board';
 import { AttentionList, TaskFacts } from './AttentionList';
 import { ago, currentStage, stageNames } from './presentation';
 import { isLive, runTime } from './TaskMonitor';
@@ -23,12 +24,35 @@ export function OverviewPage({
   onNavigate: (hash: string) => void;
   onCreate: () => void;
 }) {
-  const waiting = tasks.filter((task) => inTaskScope(task, 'attention')).sort(newest);
-  const active = tasks.filter((task) => inTaskScope(task, 'active')).sort(newest);
-  const backlog = tasks.filter((task) => taskLane(task) === 'backlog').sort(newest);
-  const finished = tasks
-    .filter((task) => ['done', 'finished'].includes(taskLane(task)))
-    .sort(newest);
+  const project = new URLSearchParams(
+    typeof location === 'undefined' ? '' : location.hash.split('?')[1],
+  ).get('repo');
+  function setProject(id: string) {
+    if (id === (project || '')) return;
+    setShowAll(false);
+    onNavigate(id ? '#overview?repo=' + encodeURIComponent(id) : '#overview');
+  }
+  const [showAll, setShowAll] = useState(false);
+  const projects = useMemo(() => projectLoad(tasks), [tasks]);
+  const selected = projects.find((item) => item.id === project);
+  const scoped = selected
+    ? tasks.filter((t) => taskProjects(t).some((p) => p.id === selected.id))
+    : tasks;
+  const target = (scope: string) =>
+    '#tasks?scope=' + scope + (selected ? '&repo=' + encodeURIComponent(selected.id) : '');
+  const waiting = scoped.filter((task) => inTaskScope(task, 'attention')).sort(newest);
+  const active = scoped.filter((t) => inTaskScope(t, 'active')).sort(newest);
+  const queued = active.filter(
+    (t) => t.waitingFor || t.status === 'queued' || t.currentRun?.status === 'queued',
+  ).length;
+  const agents = new Set(
+    active
+      .filter(isLive)
+      .map((t) => t.currentRun?.harness)
+      .filter(Boolean),
+  );
+  const backlog = scoped.filter((task) => taskLane(task) === 'backlog').sort(newest);
+  const finished = scoped.filter((task) => taskLane(task) === 'done').sort(newest);
   const [now, setNow] = useState(() => Date.now());
   const live = active.some(isLive);
   useEffect(() => {
@@ -41,9 +65,6 @@ export function OverviewPage({
   const approvals = waiting.filter((task) =>
     ['awaiting_plan', 'awaiting_final'].includes(task.status),
   ).length;
-  const runningStages = [
-    ...new Set(active.map((task) => stageNames[currentStage(task)] || 'Queued')),
-  ];
   const stats = [
     {
       scope: 'attention',
@@ -62,11 +83,9 @@ export function OverviewPage({
     {
       scope: 'active',
       count: active.length,
-      label: 'Running',
+      label: 'In flight',
       detail: active.length
-        ? runningStages.length > 2
-          ? `Across ${runningStages.length} stages`
-          : runningStages.join(', ')
+        ? active.length - queued + ' running · ' + queued + ' queued'
         : 'No agents working',
       tone: active.length ? 'running' : '',
     },
@@ -80,7 +99,7 @@ export function OverviewPage({
     {
       scope: 'done',
       count: finished.length,
-      label: 'Done',
+      label: 'Accepted',
       detail: finished.length
         ? `Latest ${ago(finished[0]?.updatedAt).toLowerCase()}`
         : 'Nothing yet',
@@ -91,18 +110,65 @@ export function OverviewPage({
   return (
     <section className="overview-page" aria-busy={loading}>
       <div className="overview-heading">
-        <h1>{greeting}</h1>
+        <div>
+          <h1>{greeting}</h1>
+          {!!tasks.length && (
+            <p>
+              {plural(scoped.length, 'task', 'tasks')} ·{' '}
+              {selected ? selected.name : plural(projects.length, 'project', 'projects')}
+              {!!agents.size && ' · ' + [...agents].map((id) => providerName(id!)).join(', ')}
+            </p>
+          )}
+        </div>
+        {!!tasks.length && (
+          <button onClick={() => onNavigate('#inbox')}>
+            <Icon name="inbox" size={16} />
+            Approval inbox{decisions ? ' · ' + decisions : ''}
+          </button>
+        )}
       </div>
       <GettingStarted tasks={tasks} onNavigate={onNavigate} onCreate={onCreate} />
+      {projects.length > 1 && (
+        <div className="project-strip" role="group" aria-label="Focus on a project">
+          <button aria-pressed={!selected} onClick={() => setProject('')}>
+            All projects
+          </button>
+          {projects.map((item) => (
+            <button
+              key={item.id}
+              aria-pressed={selected?.id === item.id}
+              onClick={() => setProject(item.id)}
+            >
+              <Icon name="repository" size={15} />
+              <span>{item.name}</span>
+              <small>{item.total}</small>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="overview-stats" role="group" aria-label="Workspace summary">
         {stats.map((stat) => (
           <button
             key={stat.scope}
             className="overview-stat"
             data-tone={stat.tone || undefined}
-            onClick={() => onNavigate(`#tasks?scope=${stat.scope}`)}
+            onClick={() => onNavigate(target(stat.scope))}
           >
-            <span className="overview-stat-label">{stat.label}</span>
+            <span className="overview-stat-label">
+              <Icon
+                name={
+                  stat.scope === 'attention'
+                    ? 'inbox'
+                    : stat.scope === 'active'
+                      ? 'bolt'
+                      : stat.scope === 'backlog'
+                        ? 'tasks'
+                        : 'check'
+                }
+                size={16}
+              />
+              {stat.label}
+            </span>
             <strong>{loading ? '–' : stat.count}</strong>
             <small>{loading ? 'Loading…' : stat.detail}</small>
           </button>
@@ -114,19 +180,20 @@ export function OverviewPage({
             <h2 id="needs-you-heading">
               Needs you <span className="count-chip">{waiting.length}</span>
             </h2>
-            <button className="text-button" onClick={() => onNavigate('#inbox')}>
-              Approval inbox{decisions ? ` · ${decisions}` : ''}
-              <Icon name="arrow" size={16} />
-            </button>
+            {waiting.length > 5 && (
+              <button className="text-button" onClick={() => setShowAll(!showAll)}>
+                {showAll ? 'Show fewer' : 'Show all ' + waiting.length}
+              </button>
+            )}
           </div>
-          <AttentionList tasks={waiting} onOpen={open} />
+          <AttentionList tasks={showAll ? waiting : waiting.slice(0, 5)} onOpen={open} />
         </section>
       )}
       {!!active.length && (
         <section className="overview-section" aria-labelledby="running-heading">
           <div className="section-heading">
             <h2 id="running-heading">
-              Running now <span className="count-chip">{active.length}</span>
+              Agent queue <span className="count-chip">{active.length}</span>
             </h2>
             <button className="text-button" onClick={() => onNavigate('#deck')}>
               Task deck
@@ -143,7 +210,15 @@ export function OverviewPage({
                   <span className={`live-dot ${isLive(task) ? 'is-live' : ''}`} />
                   <span className="quiet-copy">
                     <strong>{task.title}</strong>
-                    <TaskFacts task={task} lead={stageNames[stage] || statusLabel(task.status)} />
+                    <TaskFacts
+                      task={task}
+                      lead={
+                        task.waitingFor?.reason ||
+                        (task.status === 'queued'
+                          ? 'Queued'
+                          : stageNames[stage] || statusLabel(task.status))
+                      }
+                    />
                   </span>
                   <span className="quiet-agent">
                     {task.currentRun?.harness && (
@@ -170,7 +245,7 @@ export function OverviewPage({
               <h2 id="backlog-heading">
                 Up next <span className="count-chip">{backlog.length}</span>
               </h2>
-              <button className="text-button" onClick={() => onNavigate('#tasks?scope=backlog')}>
+              <button className="text-button" onClick={() => onNavigate(target('backlog'))}>
                 Backlog
                 <Icon name="arrow" size={16} />
               </button>
@@ -196,52 +271,70 @@ export function OverviewPage({
               </p>
             )}
           </section>
-          <section className="overview-section" aria-labelledby="finished-heading">
-            <div className="section-heading">
-              <h2 id="finished-heading">
-                Recently finished <span className="count-chip">{finished.length}</span>
-              </h2>
-              <button className="text-button" onClick={() => onNavigate('#tasks?scope=done')}>
-                All finished
-                <Icon name="arrow" size={16} />
-              </button>
-            </div>
-            {finished.length ? (
-              <div className="quiet-list">
-                {finished.slice(0, 8).map((task) => (
-                  <button className="quiet-row" key={task.id} onClick={() => open(task)}>
-                    <span className="quiet-copy">
-                      <strong>{task.title}</strong>
-                      <TaskFacts task={task} lead={statusLabel(task.status)} />
-                      {task.latestSummary && (
-                        <span className="quiet-summary">{task.latestSummary}</span>
-                      )}
-                    </span>
-                    <time>{ago(task.updatedAt)}</time>
+          <div className="overview-right">
+            {projects.length > 0 && (
+              <section className="overview-section project-load" aria-labelledby="projects-heading">
+                <div className="section-heading">
+                  <h2 id="projects-heading">Project activity</h2>
+                  <button className="text-button" onClick={() => onNavigate('#repositories')}>
+                    Repositories <Icon name="arrow" size={16} />
                   </button>
-                ))}
-              </div>
-            ) : (
-              <p className="overview-empty">Accepted work will appear here.</p>
+                </div>
+                <div className="quiet-list">
+                  {(selected ? [selected] : projects.slice(0, 6)).map((p) => (
+                    <button
+                      key={p.id}
+                      className="quiet-row"
+                      onClick={() => onNavigate('#tasks?repo=' + encodeURIComponent(p.id))}
+                    >
+                      <span className="project-monogram" aria-hidden="true">
+                        {Array.from(p.name)[0]?.toUpperCase()}
+                      </span>
+                      <span className="quiet-copy">
+                        <strong>{p.name}</strong>
+                        <small>
+                          {plural(p.waiting, 'decision', 'decisions')} · {p.running} running ·{' '}
+                          {p.queued} queued
+                        </small>
+                      </span>
+                      <time>{plural(p.total, 'task', 'tasks')}</time>
+                    </button>
+                  ))}
+                </div>
+              </section>
             )}
-          </section>
-        </div>
-      ) : (
-        !loading && (
-          <div className="welcome-card">
-            <RelayMark size={56} />
-            <h2>Your next task has a whole team behind it.</h2>
-            <p>
-              Investigation, thoughtful design, implementation, and an independent review —
-              connected by one clear thread.
-            </p>
-            <button className="primary" onClick={onCreate}>
-              Create your first task
-            </button>
-            <small>You approve the approach. You have the final say.</small>
+            <section className="overview-section" aria-labelledby="finished-heading">
+              <div className="section-heading">
+                <h2 id="finished-heading">
+                  Recently accepted <span className="count-chip">{finished.length}</span>
+                </h2>
+                <button className="text-button" onClick={() => onNavigate(target('done'))}>
+                  All accepted
+                  <Icon name="arrow" size={16} />
+                </button>
+              </div>
+              {finished.length ? (
+                <div className="quiet-list">
+                  {finished.slice(0, 8).map((task) => (
+                    <button className="quiet-row" key={task.id} onClick={() => open(task)}>
+                      <span className="quiet-copy">
+                        <strong>{task.title}</strong>
+                        <TaskFacts task={task} lead={statusLabel(task.status)} />
+                        {task.latestSummary && (
+                          <span className="quiet-summary">{task.latestSummary}</span>
+                        )}
+                      </span>
+                      <time>{ago(task.updatedAt)}</time>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="overview-empty">Accepted work will appear here.</p>
+              )}
+            </section>
           </div>
-        )
-      )}
+        </div>
+      ) : null}
     </section>
   );
 }

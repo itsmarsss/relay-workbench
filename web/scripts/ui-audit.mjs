@@ -1,3 +1,6 @@
+import { auditDraftRecovery } from './draft-recovery-e2e.mjs';
+import { auditMemory } from './memory-e2e.mjs';
+import { auditTaskQueue } from './task-queue-e2e.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -541,6 +544,31 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   await page.getByRole('button', { name: 'Approve approach', exact: true }).click();
   await page.getByRole('button', { name: 'Accept result', exact: true }).waitFor();
 
+  await page.reload();
+  const accept = page.getByRole('button', { name: 'Accept result', exact: true });
+  await accept.waitFor();
+  await page.keyboard.press('Enter');
+  assert(await accept.isVisible(), 'Loading a task never preselects acceptance');
+  await page.goto(origin + '/#settings');
+  await page.getByLabel('Single-key shortcuts').uncheck();
+  await page.reload();
+  await page.getByLabel('Single-key shortcuts').waitFor();
+  await page.keyboard.press('/');
+  await page.keyboard.press('n');
+  assert.equal(
+    await page.locator('dialog[open]').count(),
+    0,
+    'Global character shortcuts can be disabled',
+  );
+  await page.getByLabel('Single-key shortcuts').check();
+  await page.getByText('Other MCP clients', { exact: true }).click();
+  const connection = JSON.parse(await page.locator('.connect-example code').textContent());
+  assert.ok(connection.command);
+  assert.deepEqual(connection.args, ['mcp', '--url', origin]);
+  await page.getByText('Try a read-only handoff', { exact: true }).click();
+  await page.setViewportSize({ width: 320, height: 720 });
+  await audit('mobile-agent-connection');
+  await page.setViewportSize({ width: 1512, height: 982 });
   await page.goto(origin + '/#tasks');
   await page.getByRole('button', { name: /^Actions for Queue fixture 15$/ }).click();
   await audit('task-actions');
@@ -1135,6 +1163,23 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   await page.evaluate(() => localStorage.setItem('relay-low-motion', 'true'));
   await page.reload();
 
+  await auditDraftRecovery(page, origin);
+  await auditTaskQueue(page, origin);
+  await auditMemory(page, origin);
+  await page.goto(origin + '/#overview');
+  await page.locator('main h1').first().waitFor();
+  await page.keyboard.press('/');
+  const find = page.getByRole('combobox', { name: 'Search tasks, projects and pages' });
+  await find.fill(task.id);
+  await page.locator('#jump-results [role=option]').first().waitFor();
+  await audit('jump-to-task');
+  await find.press('Enter');
+  await page.waitForURL('**/#task/' + task.id + '/*');
+  await page.goto(origin + '/#task/' + task.id + '/diff');
+  await page.locator('.recent-tasks button').first().waitFor();
+  await page.goto(origin + '/#overview');
+  await page.locator('.recent-tasks button').first().click();
+  await page.waitForURL('**/#task/' + task.id + '/diff');
   const routes = [
     'overview',
     'tasks?view=list',

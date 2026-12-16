@@ -1231,27 +1231,27 @@ html:has(dialog[open]) {
 }
 
 :root {
-  --page: #eef0ec;
+  --page: #f6f8fa;
   --surface: #fff;
-  --sidebar: #e6eae4;
-  --topbar: #f6f7f4;
-  --soft: #e7ebe4;
-  --text: #121a17;
-  --muted: #46544b;
-  --line: #cfd6cf;
-  --line-strong: #8a968c;
-  --accent: #14362f;
-  --accent-soft: #dcebdd;
-  --nav-active: #d3e0d1;
-  --nav-ink: #173d2c;
+  --sidebar: #eef2f6;
+  --topbar: #ffffff;
+  --soft: #e9eef3;
+  --text: #162333;
+  --muted: #506074;
+  --line: #d9e1e8;
+  --line-strong: #8796a8;
+  --accent: #08695f;
+  --accent-soft: #dff4ee;
+  --nav-active: #d1eae4;
+  --nav-ink: #06574f;
   --danger: #b3261e;
   --success: #1c6b3a;
   --radius: 7px;
   --border: var(--line);
   --on-accent: #fff;
-  --focus: #2f7d57;
-  --status-neutral: #e9ece7;
-  --status-neutral-ink: #46544b;
+  --focus: #08766b;
+  --status-neutral: #e9edf2;
+  --status-neutral-ink: #506074;
   --status-running: #e1ebff;
   --status-running-ink: #2147b8;
   --status-attention: #fdf0c8;
@@ -1265,25 +1265,25 @@ html:has(dialog[open]) {
   color-scheme: light;
 }
 :root[data-theme='dark'] {
-  --page: #131513;
-  --surface: #1d201d;
-  --sidebar: #181a18;
-  --topbar: #171917;
-  --soft: #2a2e2a;
-  --text: #e9eeea;
-  --muted: #a7b3aa;
-  --line: #343a34;
-  --line-strong: #6b776d;
-  --accent: #bfe3d6;
-  --accent-soft: #233229;
-  --nav-active: #2a382d;
-  --nav-ink: #cbe8d2;
+  --page: #0e141c;
+  --surface: #161f2a;
+  --sidebar: #111a24;
+  --topbar: #131c26;
+  --soft: #202d3a;
+  --text: #edf3fa;
+  --muted: #aebed1;
+  --line: #2c3947;
+  --line-strong: #708397;
+  --accent: #69ddc5;
+  --accent-soft: #153832;
+  --nav-active: #17413e;
+  --nav-ink: #a5f4e1;
   --danger: #ff9d8f;
   --success: #86d3a2;
-  --on-accent: #0f2a22;
-  --focus: #8fd1a8;
-  --status-neutral: #272b27;
-  --status-neutral-ink: #c3cdc5;
+  --on-accent: #092b27;
+  --focus: #76efdc;
+  --status-neutral: #253040;
+  --status-neutral-ink: #c1cddb;
   --status-running: #1a2b4f;
   --status-running-ink: #adc6ff;
   --status-attention: #3f2f0b;
@@ -1303,8 +1303,8 @@ html:has(dialog[open]) {
   display: inline-grid;
   place-items: center;
   flex: none;
-  background: #193b35;
-  color: #d4efb8;
+  background: var(--accent);
+  color: var(--on-accent);
   border-radius: 9px;
 }
 .provider-mark {

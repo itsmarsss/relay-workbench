@@ -1,8 +1,10 @@
+import { QuickSwitch } from './QuickSwitch';
+import { readVisits, remember, taskDestinations } from './switcher';
 import { useConfirmationNotifications, useTaskNotifications } from './Notifications';
 import { ignoreStrayFileDrops } from './ImageUpload';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MotionConfig, motion, useReducedMotion } from 'motion/react';
-import { SessionProvider } from './Session';
+import { SessionProvider, type ChatDraft } from './Session';
 import { RelayPage, ChatPanel } from './Chat';
 import { Appearance, type Theme } from './Appearance';
 import { OverviewPage } from './OverviewPage';
@@ -11,7 +13,7 @@ import { Modal } from './Modal';
 import { SettingsPage, MemoryPage } from './WorkspacePages';
 import { InboxPage, useInbox } from './Inbox';
 import { pageTitle, pendingConfirmations } from './approvals';
-import { emptyPane, newDeck, parseDeck, type Deck } from './deck';
+import { seedPanes, newDeck, parseDeck, type Deck } from './deck';
 import { type RelayConfig, type RepositoryProfile } from './types';
 import { TaskDeck } from './TaskDeck';
 import { useRelay } from './useRelay';
@@ -72,6 +74,10 @@ export default function App() {
       refresh,
     } = useRelay(),
     [deck, setDeck] = useState(initialDeck),
+    [jumpOpen, setJumpOpen] = useState(false),
+    [shortcuts, setShortcuts] = useState(() => preference('relay-single-keys') !== 'off'),
+    [deckFull, setDeckFull] = useState(false),
+    [visits, setVisits] = useState(() => readVisits(preference('relay-visits'))),
     [collapsed, setCollapsed] = useState(() => preference('relay-sidebar-collapsed') === 'true'),
     [sidebarWidth, setSidebarWidth] = useState(() =>
       Math.max(208, Math.min(340, Number(preference('relay-sidebar-width')) || 232)),
@@ -97,11 +103,32 @@ export default function App() {
       parseRoute(typeof location === 'undefined' ? '' : location.hash),
     ),
     [draftOpen, setDraftOpen] = useState(false),
+    [draftSeed, setDraftSeed] = useState<ChatDraft | null>(null),
     [repoEditor, setRepoEditor] = useState<{
       config: RelayConfig;
       revision: string;
       profile?: RepositoryProfile;
     } | null>(null);
+  const visitID = route.kind === 'task' ? route.id : '';
+  const visitTab = route.kind === 'task' ? route.tab : 'overview';
+  const validVisit = tasks.some((t) => t.id === visitID);
+  useEffect(() => {
+    if (validVisit) setVisits((items) => remember(items, { id: visitID, tab: visitTab }));
+  }, [visitID, visitTab, validVisit]);
+  useEffect(() => {
+    try {
+      localStorage.setItem('relay-visits', JSON.stringify(visits));
+    } catch {}
+  }, [visits]);
+  const lastTasks = taskDestinations(
+    tasks.filter((t) => visits.some((v) => v.id === t.id)),
+    visits,
+    '',
+  ).slice(0, 4);
+  const lastBoard = useRef('#tasks');
+  function openTask(id: string, tab: 'overview' | 'diff' = 'overview') {
+    navigate('#task/' + id + '/' + tab);
+  }
   const motionDisabled = lowMotion || prefersReducedMotion;
   const dark = theme === 'dark' || (theme === 'system' && systemDark);
   useEffect(() => {
@@ -112,29 +139,54 @@ export default function App() {
   }, []);
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || event.repeat) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         if (document.querySelector('dialog[open]:not(.orchestrator-dialog)')) return;
         event.preventDefault();
         setRelayOpen((current) => !current);
-      } else if (
-        !event.metaKey &&
-        !event.ctrlKey &&
-        !event.altKey &&
-        event.key.toLowerCase() === 'n' &&
-        bootstrap &&
-        !document.querySelector('dialog[open]') &&
-        !(event.target as HTMLElement)?.closest('input,textarea,select,[contenteditable="true"]')
-      ) {
+        return;
+      }
+      if (
+        !shortcuts ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        document.querySelector('dialog[open]') ||
+        (event.target as HTMLElement)?.closest(
+          'input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=combobox],[role=textbox]',
+        )
+      )
+        return;
+      if (event.key === '/') {
+        event.preventDefault();
+        setJumpOpen(true);
+      } else if (event.key.toLowerCase() === 'n' && bootstrap) {
         event.preventDefault();
         setDraftOpen(true);
       }
     }
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [bootstrap]);
+  }, [bootstrap, shortcuts]);
+  useEffect(() => {
+    try {
+      localStorage.setItem('relay-single-keys', shortcuts ? 'on' : 'off');
+    } catch {}
+  }, [shortcuts]);
   useTaskNotifications(tasks, !!bootstrap);
   // The inbox is the one list of decisions: the nav badge, the page title and the inbox page agree.
   const inbox = useInbox(bootstrap?.token, tasks),
+    plans = useMemo(
+      () =>
+        new Map(
+          inbox.items.flatMap((item) =>
+            item.kind === 'plan' && item.taskId && !item.stale && !item.confirmation
+              ? [[item.taskId, item] as const]
+              : [],
+          ),
+        ),
+      [inbox.items],
+    ),
     waiting = inbox.items.length,
     confirmations = pendingConfirmations(inbox.items);
   useEffect(() => {
@@ -192,7 +244,11 @@ export default function App() {
     };
   }, []);
   function navigate(hash: string) {
+    const wasTasks = location.hash.startsWith('#tasks');
+    if (wasTasks && hash.startsWith('#task/')) lastBoard.current = location.hash;
     history.pushState(null, '', hash);
+    if (wasTasks && hash.startsWith('#tasks'))
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
     setRoute(parseRoute(hash));
     setModal(null);
   }
@@ -204,6 +260,24 @@ export default function App() {
       ...(profile ? { profile: structuredClone(profile) } : {}),
     });
   }
+  function openDeck(ids: string[] = []) {
+    if (deck.tabs.length >= 10) {
+      setDeckFull(true);
+      return;
+    }
+    const tab = {
+      id: crypto.randomUUID(),
+      name: ids.length ? 'Selection ' + deck.tabs.length : 'Workspace ' + (deck.tabs.length + 1),
+      root: seedPanes(ids),
+      layout: 'grid' as const,
+      columns: 3 as const,
+      density: 'auto' as const,
+      mode: 'pinned' as const,
+    };
+    setDeck((current) => ({ tabs: [...current.tabs, tab], active: tab.id }));
+    setFocus('');
+    navigate('#deck?tab=' + tab.id);
+  }
   function selectTab(id: string) {
     setDeck((current) => ({ ...current, active: id }));
     setFocus('');
@@ -212,8 +286,20 @@ export default function App() {
   }
 
   return (
-    <SessionProvider value={{ bootstrap, refresh }}>
-      <Appearance.Provider value={{ theme, setTheme, lowMotion, setLowMotion }}>
+    <SessionProvider
+      value={{
+        bootstrap,
+        refresh,
+        plans: inbox.error ? undefined : plans,
+        draftFromChat: (seed) => {
+          setDraftSeed(seed);
+          setDraftOpen(true);
+        },
+      }}
+    >
+      <Appearance.Provider
+        value={{ theme, setTheme, lowMotion, setLowMotion, shortcuts, setShortcuts }}
+      >
         <MotionConfig
           skipAnimations={!!motionDisabled}
           reducedMotion={lowMotion ? 'always' : 'user'}
@@ -258,7 +344,11 @@ export default function App() {
                 {workspaceNavigation.map(([kind, label, icon]) => (
                   <button
                     aria-label={
-                      kind === 'inbox' && waiting ? `${label}, ${waiting} need you` : label
+                      kind === 'inbox' && waiting
+                        ? `${label}, ${waiting} need you`
+                        : kind === 'memory' && inbox.memoryReview
+                          ? `Memory, ${inbox.memoryReview} for review`
+                          : label
                     }
                     title={label}
                     aria-current={
@@ -286,6 +376,11 @@ export default function App() {
                     {!collapsed && (
                       <>
                         {label}{' '}
+                        {kind === 'memory' && inbox.memoryReview > 0 && (
+                          <span className="nav-count" title="Suggestions for review">
+                            {inbox.memoryReview}
+                          </span>
+                        )}
                         {kind === 'inbox' && waiting > 0 && (
                           <span className="nav-count is-attention" aria-hidden="true">
                             {waiting}
@@ -296,6 +391,21 @@ export default function App() {
                   </button>
                 ))}
               </nav>
+              {!collapsed && lastTasks.length > 0 && (
+                <nav className="recent-tasks" aria-label="Recently opened">
+                  <div className="sidebar-section-label">Recent tasks</div>
+                  {lastTasks.map((item) => (
+                    <button
+                      key={item.hash}
+                      title={item.label + ' · ' + item.detail}
+                      onClick={() => navigate(item.hash)}
+                    >
+                      <Icon name="clock" size={14} />
+                      <span>{item.label}</span>
+                    </button>
+                  ))}
+                </nav>
+              )}
               <div className="sidebar-bottom">
                 <button
                   className="sidebar-settings"
@@ -321,13 +431,12 @@ export default function App() {
                   )}
                 <div
                   className="connection"
-                  title={connected ? 'Connected locally · Rewrite preview' : 'Reconnecting'}
+                  title={connected ? 'Connected locally' : 'Reconnecting'}
                 >
                   <span className={`connection-dot ${connected ? '' : 'offline'}`} />
                   {!collapsed && (
                     <>
                       <span>{connected ? 'Connected locally' : 'Reconnecting'}</span>
-                      <small>v0.1 · Go</small>
                     </>
                   )}
                 </div>
@@ -385,7 +494,11 @@ export default function App() {
             <div className="main-shell">
               <header className="app-topbar">
                 <nav className="breadcrumb" aria-label="Breadcrumb">
-                  {route.kind === 'task' ? <a href="#tasks">Tasks</a> : <span>Workspace</span>}
+                  {route.kind === 'task' ? (
+                    <a href={lastBoard.current}>Tasks</a>
+                  ) : (
+                    <span>Workspace</span>
+                  )}
                   <Icon name="chevron" size={13} />
                   <span>
                     {
@@ -408,6 +521,20 @@ export default function App() {
                   </span>
                 </nav>
                 <div className="topbar-actions">
+                  <button
+                    className="jump-trigger"
+                    aria-label="Jump to a task, project or page"
+                    aria-keyshortcuts={shortcuts ? '/' : undefined}
+                    onClick={() => setJumpOpen(true)}
+                  >
+                    <Icon name="search" size={16} />
+                    <span>Jump to</span>
+                    {shortcuts && (
+                      <kbd className="keyboard-hint" aria-hidden="true">
+                        /
+                      </kbd>
+                    )}
+                  </button>
                   <span className="shortcut-action">
                     <button
                       className="relay-shortcut"
@@ -429,16 +556,18 @@ export default function App() {
                     <button
                       className="primary"
                       aria-label="New task"
-                      aria-keyshortcuts="n"
+                      aria-keyshortcuts={shortcuts ? 'n' : undefined}
                       disabled={!bootstrap}
                       onClick={() => setDraftOpen(true)}
                     >
                       <Icon name="plus" size={16} />
                       <span>New task</span>
                     </button>
-                    <kbd className="keyboard-hint" aria-hidden="true">
-                      N
-                    </kbd>
+                    {shortcuts && (
+                      <kbd className="keyboard-hint" aria-hidden="true">
+                        N
+                      </kbd>
+                    )}
                   </span>
                 </div>
               </header>
@@ -458,7 +587,7 @@ export default function App() {
                   <RestartBanner
                     tasks={tasks}
                     onResume={(id) => act(id, 'resume')}
-                    onOpen={(id) => navigate(`#task/${id}/overview`)}
+                    onOpen={openTask}
                   />
                 )}
                 {route.kind === 'overview' ? (
@@ -482,20 +611,7 @@ export default function App() {
                       new URLSearchParams(location.hash.split('?')[1] || '').get('task') || ''
                     }
                     onSelect={selectTab}
-                    onAdd={() => {
-                      const tab = {
-                        id: crypto.randomUUID(),
-                        name: `Workspace ${deck.tabs.length + 1}`,
-                        root: emptyPane(),
-                        layout: 'grid' as const,
-                        columns: 3 as const,
-                        density: 'auto' as const,
-                        mode: 'pinned' as const,
-                      };
-                      setDeck((current) => ({ tabs: [...current.tabs, tab], active: tab.id }));
-                      setFocus('');
-                      history.pushState(null, '', `#deck?tab=${encodeURIComponent(tab.id)}`);
-                    }}
+                    onAdd={() => openDeck()}
                     onRename={() => {
                       setTabName(active.name);
                       setModal({ kind: 'rename', tabId: active.id });
@@ -514,9 +630,10 @@ export default function App() {
                   />
                 ) : route.kind === 'tasks' ? (
                   <TasksPage
+                    onOpenDeck={openDeck}
                     tasks={tasks}
                     loading={!bootstrap}
-                    onOpen={(id) => navigate(`#task/${id}/overview`)}
+                    onOpen={openTask}
                     onCreate={() => setDraftOpen(true)}
                   />
                 ) : route.kind === 'inbox' ? (
@@ -524,10 +641,10 @@ export default function App() {
                     items={inbox.items}
                     loading={!bootstrap || inbox.loading}
                     error={inbox.error}
-                    onOpen={(id) => navigate(`#task/${id}/overview`)}
+                    onOpen={openTask}
                   />
                 ) : route.kind === 'memory' ? (
-                  <MemoryPage />
+                  <MemoryPage tasks={tasks} />
                 ) : route.kind === 'settings' || route.kind === 'agents' ? (
                   bootstrap ? (
                     <SettingsPage key={route.kind} mode={route.kind} onSave={updateConfig} />
@@ -575,7 +692,7 @@ export default function App() {
                       const q = location.hash.split('?')[1];
                       navigate(`#task/${route.id}/${tab}${q ? '?' + q : ''}`);
                     }}
-                    onBack={() => navigate('#tasks')}
+                    onBack={() => navigate(lastBoard.current)}
                     onDeck={() =>
                       navigate(
                         `#deck?tab=${encodeURIComponent(deck.active)}&task=${encodeURIComponent(route.id)}`,
@@ -608,6 +725,40 @@ export default function App() {
               )}
             {/* The task page's conversation renders here, as a column beside the page. */}
             <div id="ask-dock" className="ask-dock-slot" />
+            {jumpOpen && (
+              <QuickSwitch
+                visits={visits}
+                tasks={tasks}
+                pages={[
+                  ...workspaceNavigation,
+                  ['settings', 'Settings', 'settings'],
+                  ['storage', 'Storage', 'repository'],
+                ].map(([kind, label, icon]) => ({
+                  label: label!,
+                  icon: icon!,
+                  hash: '#' + kind,
+                  detail: 'Workspace',
+                }))}
+                onClose={() => setJumpOpen(false)}
+                onNavigate={navigate}
+              />
+            )}
+            {deckFull && (
+              <Modal title="All ten deck tabs are in use" onClose={() => setDeckFull(false)}>
+                <p>
+                  Close an unused tab in Task deck, then open your selection again. Your existing
+                  layouts are unchanged.
+                </p>
+                <button
+                  onClick={() => {
+                    setDeckFull(false);
+                    navigate('#deck');
+                  }}
+                >
+                  Go to task deck
+                </button>
+              </Modal>
+            )}
             {relayOpen && (
               <Modal
                 title="Relay agent"
@@ -650,15 +801,21 @@ export default function App() {
             )}
             {draftOpen && bootstrap && (
               <DraftComposer
+                seed={draftSeed}
                 config={bootstrap.config}
                 workflowPreview={bootstrap.workflowPreview}
                 issueImportPreview={bootstrap.issueImportPreview}
                 onImport={importTicket}
                 onCreate={create}
                 onStart={(task) => act(task.id, 'start')}
-                onClose={() => setDraftOpen(false)}
+                onClose={() => {
+                  setDraftOpen(false);
+                  setDraftSeed(null);
+                }}
                 onCreated={(task) => {
                   setDraftOpen(false);
+                  setDraftSeed(null);
+                  setRelayOpen(false);
                   navigate(`#task/${task.id}/overview`);
                 }}
               />

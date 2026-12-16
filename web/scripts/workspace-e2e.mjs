@@ -140,6 +140,18 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   await page.getByText('Finished answer', { exact: true }).waitFor();
   await page.reload();
   await page.getByText('Finished answer', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Draft task', exact: true }).first().click();
+  const chatDraft = page.getByRole('dialog', { name: 'New task' });
+  await chatDraft.waitFor();
+  assert(
+    await chatDraft
+      .locator('textarea')
+      .evaluateAll((fields) => fields.some((f) => f.value.includes('Finished answer'))),
+    'Conversation context is editable before creating a task',
+  );
+  await chatDraft.getByRole('checkbox', { name: 'Keep a recovery copy in this tab' }).uncheck();
+  await chatDraft.getByRole('button', { name: 'Cancel' }).click();
+  await chatDraft.waitFor({ state: 'hidden' });
   // Images: drop one on the composer's edge (not the text box) and paste a screenshot.
   const imageInput = page.getByRole('textbox', { name: 'Message Relay' });
   const attach = async (how) =>
@@ -393,6 +405,14 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   await page.getByRole('textbox', { name: 'Ask Relay about this task' }).fill('Inspect this task');
   await page.getByRole('textbox', { name: 'Ask Relay about this task' }).press('Enter');
   await page.getByText('Finished answer', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Save to memory', exact: true }).first().click();
+  const captureMemory = page.getByRole('dialog', { name: 'Add memory' });
+  await captureMemory.getByRole('button', { name: /^Memory scope: Task/ }).waitFor();
+  assert.match(
+    await captureMemory.getByRole('textbox', { name: 'Content', exact: true }).inputValue(),
+    /Finished answer/,
+  );
+  await captureMemory.getByRole('button', { name: 'Cancel' }).click();
   // A second conversation on the task: the dock's switcher reaches the first one again.
   await page.getByRole('button', { name: 'New side conversation' }).click();
   await page.getByText('Finished answer', { exact: true }).waitFor({ state: 'detached' });

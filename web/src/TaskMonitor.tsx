@@ -47,6 +47,7 @@ export function TaskMonitor({
   onDrop: (id: string) => void;
   onMove: (offset: number) => void;
 }) {
+  const wait = task?.waitingFor?.reason;
   const time = task ? runTime(task, now) : null;
   const stage = currentStage(task);
   const repositories = task?.repositories?.length
@@ -123,7 +124,7 @@ export function TaskMonitor({
             <span className={`monitor-status ${isLive(task) ? 'is-live' : ''}`}>
               <span className="monitor-dot" aria-hidden="true" />
               {/* A task moved by hand on the board carries that column's name here too. */}
-              {task.statusOverride
+              {task.statusOverride || taskLane(task) === 'investigated'
                 ? columns.find((row) => row[0] === taskLane(task))?.[1] || statusLabel(task.status)
                 : statusLabel(task.status)}
             </span>
@@ -140,9 +141,9 @@ export function TaskMonitor({
           </button>
           <p
             className={`monitor-update ${task.error ? 'has-error' : ''}`}
-            title={task.error || task.latestSummary || nextStep(task)}
+            title={wait || task.error || task.latestSummary || nextStep(task)}
           >
-            {plainSummary(task.error || task.latestSummary) || nextStep(task)}
+            {wait || plainSummary(task.error || task.latestSummary) || nextStep(task)}
           </p>
           <footer className="monitor-footer">
             <span

@@ -206,7 +206,8 @@ function TailOutput({ label, text }: { label: string; text: string }) {
 }
 
 function bannerTone(task: Task): { tone: string; kicker: string } {
-  const lane = taskLane(task);
+  const lane = taskLane({ ...task, statusOverride: null });
+  if (lane === 'investigated') return { tone: 'done', kicker: 'Investigation complete' };
   if (['approach', 'final'].includes(lane)) return { tone: 'decision', kicker: 'Needs you' };
   // A pause someone asked for is not a failure.
   if (task.status === 'paused') return { tone: 'neutral', kicker: 'Paused' };
@@ -277,20 +278,12 @@ export function TaskPage({
     [pushing, setPushing] = useState(false),
     [cleaning, setCleaning] = useState(false);
   const planRevision = task ? latestPlan(task)?.attemptId : undefined;
-  // When the task is waiting on a decision, the keyboard starts on it (Enter or Space decides),
-  // unless the person is already somewhere else on the page.
+  // Keep the initial focus away from actions that approve work or start processes.
+  const [expandedTitle, setExpandedTitle] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (!task) return;
-    const frame = requestAnimationFrame(() => {
-      if (document.activeElement && document.activeElement !== document.body) return;
-      document
-        .querySelector<HTMLElement>(
-          '.plan-decision .primary, .status-banner .task-page-actions .primary, .blocker-actions .primary',
-        )
-        ?.focus({ preventScroll: true });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [task?.id, task?.status, planRevision, Array.isArray(task?.attempts) && task.attempts.length]);
+    if (document.activeElement === document.body) heading.current?.focus({ preventScroll: true });
+  }, [task?.id]);
   // A fresh plan starts with its recommended option (or its only option) chosen, so approving
   // what the planner recommends is one click.
   useEffect(() => {
@@ -298,12 +291,12 @@ export function TaskPage({
     setSelectedOption(
       current?.recommendedId || (current?.options.length === 1 ? current.options[0]!.id : ''),
     );
-    setBlockerOption('');
   }, [planRevision]);
   // A check that fails on the base commit too comes with a suggested reason to waive it; the
   // person still reads, edits and submits it.
   const blockerID = task ? currentBlocker(task)?.id : undefined;
   useEffect(() => {
+    setBlockerOption('');
     setBlockerNote(task ? currentBlocker(task)?.suggestedNote || '' : '');
   }, [blockerID]);
   useEffect(() => {
@@ -501,7 +494,7 @@ export function TaskPage({
   }
   if (!task)
     return (
-      <section className="task-page">
+      <section className="task-page" data-view={tab}>
         <button className="back" onClick={onBack}>
           <Icon name="back" size={16} />
           All tasks
@@ -536,6 +529,7 @@ export function TaskPage({
   const single = !(Array.isArray(task.repositories) && task.repositories.length > 1);
   const unpublished =
     task.status === 'completed' &&
+    task.preset !== 'investigate' &&
     !task.demo &&
     single &&
     !asText(asObject(task.publication)?.url) &&
@@ -598,12 +592,27 @@ export function TaskPage({
     </div>
   );
   return (
-    <section className="task-page">
+    <section className="task-page" data-view={tab}>
       <div className="task-page-heading">
         <div className="task-page-title">
-          <h1>{task.title}</h1>
+          <h1 ref={heading} tabIndex={-1} data-clipped={task.title.length > 60 && !expandedTitle}>
+            {task.title}
+          </h1>
+          {task.title.length > 60 && (
+            <button
+              className="text-button expand-task-title"
+              aria-expanded={expandedTitle}
+              onClick={() => setExpandedTitle(!expandedTitle)}
+            >
+              {expandedTitle ? 'Collapse title' : 'Show full title'}
+            </button>
+          )}
           <div className="task-meta">
-            <span className={`task-status status-${task.status}`}>{statusLabel(task.status)}</span>
+            <span className={`task-status status-${task.status}`}>
+              {task.preset === 'investigate' && task.status === 'completed'
+                ? 'Investigated'
+                : statusLabel(task.status)}
+            </span>
             <span>{repositoryNames(task)}</span>
             {task.ticket &&
               (url ? (
@@ -660,6 +669,12 @@ export function TaskPage({
           {/* The decision panels below state the same thing with the controls attached. */}
           {!blocker && !plan && (
             <section className={`status-banner tone-${banner.tone}`} aria-label="Current status">
+              {tab !== 'overview' && (
+                <button className="text-button return-overview" onClick={() => onTab('overview')}>
+                  Back to overview
+                  <Icon name="arrow" size={14} />
+                </button>
+              )}
               <div className="status-banner-body">
                 {kicker}
                 <h2>{awaitingReview ? 'Ready for your review' : nextStep(task)}</h2>
@@ -1072,6 +1087,9 @@ export function TaskPage({
               </div>
             ) : (
               <div className="task-detail-panel">
+                <h2 className="sr-only">
+                  {taskViews.find((view) => view.id === tab)?.label} for this task
+                </h2>
                 <TaskPanel key={`${id}:${tab}`} task={task} view={tab} />
               </div>
             )}

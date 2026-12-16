@@ -274,7 +274,24 @@ export const selectable = (item: InboxItem) =>
   item.kind !== 'push-update' &&
   item.kind !== 'publish' &&
   !item.stale &&
-  (item.approval?.preview?.items?.length || 0) <= 1;
+  ((item.confirmation || item).approval?.preview?.items?.length || 0) <= 1 &&
+  !!primaryRequest(item);
+
+// A card id survives a replacement plan, a new task revision, or a folded chat
+// proposal. A checkbox is consent to the exact decision displayed when picked.
+export function decisionKey(item: InboxItem) {
+  return JSON.stringify([
+    item.id,
+    item.taskRevision,
+    item.plan?.planAttemptId,
+    primaryRequest(item),
+  ]);
+}
+
+export function selectedDecisions(items: InboxItem[], keys: string[]) {
+  const picked = new Set(keys);
+  return items.filter((item) => selectable(item) && picked.has(decisionKey(item)));
+}
 
 // pendingConfirmations counts operator steps waiting on the person, wherever they are shown.
 export const pendingConfirmations = (items: InboxItem[]) =>

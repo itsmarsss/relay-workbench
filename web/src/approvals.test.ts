@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  decisionKey,
+  selectedDecisions,
   effectHeadline,
   evidenceLine,
   groupProposals,
@@ -126,4 +128,84 @@ test('the tab title shows what waits, confirmations first', () => {
   assert.equal(pageTitle('Relay', 0, 0), 'Relay');
   assert.equal(pageTitle('Relay', 3, 0), '(3) Relay');
   assert.equal(pageTitle('Relay', 3, 1), '(3) Confirm a step · Relay');
+});
+
+test('an inbox selection stays on the decision and revision that were reviewed', () => {
+  const plan: InboxItem = {
+    id: 'plan:t',
+    kind: 'plan',
+    taskId: 't',
+    taskRevision: 'r1',
+    plan: { planAttemptId: 'a', recommended: { id: 'best' } },
+  };
+  const final: InboxItem = { id: 'final:u', kind: 'final', taskId: 'u', taskRevision: 'r2' };
+  const picks = [plan, final].map(decisionKey);
+  assert.deepEqual(selectedDecisions([structuredClone(final), structuredClone(plan)], picks), [
+    final,
+    plan,
+  ]);
+  assert.deepEqual(selectedDecisions([{ ...final, taskRevision: 'r3' }, plan], picks), [plan]);
+  for (const replacement of [
+    { ...plan, plan: { ...plan.plan, planAttemptId: 'b' } },
+    { ...plan, plan: { ...plan.plan, recommended: { id: 'other' } } },
+    { ...plan, stale: 'Replaced' },
+    {
+      ...plan,
+      proposals: [
+        {
+          id: 'p',
+          kind: 'proposal',
+          chatId: 'c',
+          proposal: { id: 'p', kind: 'task', reason: '', status: 'pending', body: {} },
+        },
+      ],
+    },
+  ]) {
+    assert.deepEqual(selectedDecisions([replacement, final], picks), [final]);
+  }
+});
+
+test('folded chat approvals have their own identity and a group cannot be selected in bulk', () => {
+  const confirmation: InboxItem = {
+    id: 'confirmation:c',
+    kind: 'confirmation',
+    chatId: 'c',
+    approval: {
+      id: 'one',
+      tool: 'tool',
+      rule: 'review',
+      reason: '',
+      status: 'pending',
+      createdAt: '',
+    },
+  };
+  const item: InboxItem = {
+    id: 'final:t',
+    kind: 'final',
+    taskId: 't',
+    taskRevision: 'r1',
+    confirmation,
+  };
+  const picks = [decisionKey(item)];
+  assert.deepEqual(selectedDecisions([item], picks), [item]);
+  assert.deepEqual(selectedDecisions([{ ...item, confirmation: undefined }], picks), []);
+  assert.deepEqual(
+    selectedDecisions(
+      [
+        {
+          ...item,
+          confirmation: { ...confirmation, approval: { ...confirmation.approval!, id: 'two' } },
+        },
+      ],
+      picks,
+    ),
+    [],
+  );
+  const row = { taskId: 't', title: 'Task', operation: 'accept', effect: {}, selected: true };
+  const group = {
+    ...confirmation,
+    approval: { ...confirmation.approval!, preview: { items: [row, { ...row, taskId: 'u' }] } },
+  };
+  assert.equal(selectable(group), false);
+  assert.equal(selectable({ ...item, confirmation: group }), false);
 });

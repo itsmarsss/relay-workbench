@@ -7,8 +7,15 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import type { InboxItem } from './approvals';
 import { isTask, type Bootstrap } from './types';
-const Session = createContext<{ bootstrap: Bootstrap | null; refresh: () => Promise<void> }>({
+export type ChatDraft = { title: string; description: string; repositories: string[] };
+const Session = createContext<{
+  plans?: ReadonlyMap<string, InboxItem>;
+  draftFromChat?: (seed: ChatDraft) => void;
+  bootstrap: Bootstrap | null;
+  refresh: () => Promise<void>;
+}>({
   bootstrap: null,
   refresh: async () => {},
 });

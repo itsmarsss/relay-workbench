@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import type { Task } from './types.ts';
 import {
   boardFilters,
+  boardURL,
+  savedTaskViews,
+  pickTasks,
   taskLane,
   filteredTasks,
   foldedLanes,
@@ -31,7 +34,9 @@ test('board overrides change presentation without advancing workflow gates', () 
   );
   assert.deepEqual(boardFilters('#tasks?q=fix+it&repo=abc&view=list'), {
     query: 'fix it',
-    repository: 'abc',
+    repositories: ['abc'],
+    cross: false,
+    agent: '',
     layout: 'list',
     scope: 'all',
     stage: '',
@@ -54,7 +59,9 @@ test('task filters preserve views in URLs and reject unknown values', () => {
     boardFilters('#tasks?view=board&scope=attention&stage=final&sort=recent&empty=1'),
     {
       query: '',
-      repository: '',
+      repositories: [],
+      cross: false,
+      agent: '',
       layout: 'board',
       scope: 'attention',
       stage: 'final',
@@ -99,7 +106,7 @@ test('task queue prioritizes decisions and searches every selected repository', 
     ['approval'],
   );
   assert.deepEqual(
-    filteredTasks(tasks, { ...filters, query: 'SECONDARY', repository: 'second' }).map(
+    filteredTasks(tasks, { ...filters, query: 'SECONDARY', repositories: ['second'] }).map(
       (task) => task.id,
     ),
     ['approval'],
@@ -109,7 +116,7 @@ test('task queue prioritizes decisions and searches every selected repository', 
     ['running'],
   );
   assert.equal(
-    filteredTasks(tasks, { ...filters, scope: 'attention', repository: 'missing' }).length,
+    filteredTasks(tasks, { ...filters, scope: 'attention', repositories: ['missing'] }).length,
     0,
   );
   assert.deepEqual(tasks, original, 'Filtering and sorting must not change workflow state');
@@ -190,4 +197,97 @@ test('a completed task whose pull requests merged is finished', () => {
   const merged = [{ ...pr, state: 'merged' }];
   assert.equal(taskLane({ ...base, status: 'paused', pullRequests: merged }), 'finished');
   assert.notEqual(taskLane({ ...base, status: 'running', pullRequests: merged }), 'finished');
+});
+
+test('one view can follow several projects and narrow by cross-project tasks and agent', () => {
+  const api = { id: 'api', name: 'API' },
+    ui = { id: 'web', name: 'Website' };
+  const one = {
+    id: 'a',
+    title: 'Repair',
+    status: 'blocked',
+    repository: api,
+    repositories: [{ repository: api }],
+    currentRun: { id: '1', harness: 'codex' },
+  };
+  const two = {
+    ...one,
+    id: 'b',
+    repositories: [{ repository: api }, { repository: ui }],
+    ticket: 'https://example.org/repo/issues/42',
+    currentRun: { id: '2', harness: 'claude', actualModel: 'opus' },
+  };
+  const three = { ...one, id: 'c', repository: ui, repositories: [{ repository: ui }] };
+  const ids = (hash: string) =>
+    filteredTasks([one, two, three], boardFilters(hash)).map((t) => t.id);
+  assert.deepEqual(ids('#tasks?repo=web'), ['b', 'c']);
+  assert.deepEqual(ids('#tasks?repo=web&repo=api&agent=codex'), ['a', 'c']);
+  assert.deepEqual(ids('#tasks?repo=api&cross=1'), ['b']);
+  assert.deepEqual(ids('#tasks?agent=claude&q=%2342+web+OPUS+Repair'), ['b']);
+  assert.deepEqual(ids('#tasks?repo=missing&cross=1'), []);
+  assert.deepEqual(ids('#tasks?agent=missing'), []);
+});
+test('saved views only restore task URLs and known filters', () => {
+  const filters = boardFilters(
+    '#tasks?view=board&repo=a%2Cb&repo=b&repo=b&cross=1&sort=title&agent=codex&q=notes%3F&scope=active&stage=review&empty=1',
+  );
+  assert.deepEqual(filters.repositories, ['a,b', 'b']);
+  const url = boardURL(filters);
+  assert.deepEqual(boardFilters(url), filters);
+  for (const bad of ['oops', '{}', 'null', '[null, {}, 3]', null])
+    assert.deepEqual(savedTaskViews(bad), []);
+  assert.deepEqual(
+    savedTaskViews(
+      JSON.stringify([
+        { name: '   ', url },
+        { name: 'News', url: 'https://example.org' },
+        { name: ' My view ', url: url + '&other=1' },
+        { name: 'My view', url: '#tasks?view=list' },
+      ]),
+    ),
+    [{ name: 'My view', url }],
+  );
+});
+test('deck picks span filters, stay ordered, and respect the eight-pane limit', () => {
+  const previous = ['z', 'a'];
+  assert.deepEqual(pickTasks(previous, ['a', 'b', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']), [
+    'z',
+    'a',
+    'b',
+    'c',
+    'd',
+    'e',
+    'f',
+    'g',
+  ]);
+  assert.deepEqual(previous, ['z', 'a']);
+});
+
+test('live work follows the process even if someone moved its board card', () => {
+  const parked = {
+    id: 'task',
+    title: 'Queued task',
+    status: 'queued',
+    statusOverride: { value: 'parked', lane: 'parked' },
+  };
+  assert.equal(inTaskScope(parked, 'active'), true);
+  assert.equal(taskLane(parked), 'parked');
+  assert.equal(
+    inTaskScope(
+      {
+        ...parked,
+        status: 'completed',
+        currentRun: { id: 'run', status: 'running', auxiliary: true },
+      },
+      'active',
+    ),
+    true,
+  );
+  assert.equal(
+    inTaskScope(
+      { ...parked, status: 'draft', statusOverride: { value: 'running', lane: 'progress' } },
+      'active',
+    ),
+    false,
+  );
 });
