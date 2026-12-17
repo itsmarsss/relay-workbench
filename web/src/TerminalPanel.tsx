@@ -1,5 +1,6 @@
 import './terminal-display.css';
 import { terminalChunk } from './terminal-input';
+import { watchTerminal } from './terminal-stream';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useResource, useSession, request, Notice } from './Session';
 import { MemoryEditor } from './MemoryEditor';
@@ -65,18 +66,23 @@ function terminalTheme() {
     ),
   };
 }
+const previewStatus = 'Read-only preview · Waiting for a live view';
 export function Screen({
   taskId,
   info,
+  output,
   onWindows,
   onStatus,
 }: {
   taskId: string;
   info: NonNullable<LiveTerminal['terminal']>;
+  output?: string;
   onWindows: () => void;
   onStatus: (status: string) => void;
 }) {
   const host = useRef<HTMLDivElement>(null),
+    surface = useRef<HTMLDivElement>(null),
+    [preview, setPreview] = useState(false),
     { bootstrap } = useSession();
   const windowsChanged = useRef(onWindows),
     statusChanged = useRef(onStatus);
@@ -92,10 +98,10 @@ export function Screen({
         import('@xterm/xterm'),
         import('@xterm/addon-fit'),
       ]);
-      if (stopped || !host.current) return;
-      const controller = new AbortController();
+      if (stopped || !host.current || !surface.current) return;
       let disposed = false,
-        connected: boolean | undefined,
+        viewer: AbortSignal | undefined,
+        connected: boolean | undefined = false,
         inputFailed = false,
         sending = false,
         typed = '',
@@ -123,25 +129,27 @@ export function Screen({
       });
       const fit = new FitAddon();
       term.loadAddon(fit);
-      term.open(host.current);
+      term.open(surface.current);
       term.textarea?.setAttribute(
         'aria-label',
         info.interactive ? 'Interactive terminal' : 'Agent terminal output',
       );
       const send = (body: Record<string, unknown>) => {
+        const signal = viewer;
+        if (!signal || signal.aborted) return;
         queue = queue
           .then(async () => {
-            if (disposed || inputFailed) return;
+            if (disposed || inputFailed || signal.aborted) return;
             await request(
               `/api/tasks/${taskId}/terminal-input`,
               bootstrap.token,
               { session: info.session, ...body },
               'POST',
-              controller.signal,
+              signal,
             );
           })
           .catch((error) => {
-            if (!disposed) {
+            if (!disposed && !signal.aborted) {
               inputFailed = true;
               connected = false;
               setStatus(String(error.message || 'Terminal input failed'));
@@ -259,7 +267,24 @@ export function Screen({
         resizeTimer = window.setTimeout(resize, 100);
       });
       observer.observe(host.current);
-      async function stream() {
+      async function stream(signal: AbortSignal) {
+        viewer = signal;
+        setPreview(false);
+        setStatus('Connecting…');
+        connected = undefined;
+        lastSize = '';
+        signal.addEventListener(
+          'abort',
+          () => {
+            connected = false;
+            typed = '';
+            restoring = false;
+          },
+          { once: true },
+        );
+        const controller = new AbortController();
+        const stop = () => controller.abort();
+        signal.addEventListener('abort', stop, { once: true });
         let ended = false;
         try {
           const response = await fetch(
@@ -281,15 +306,15 @@ export function Screen({
               }),
             );
           };
-          while (!disposed) {
+          while (!signal.aborted) {
             const { value, done } = await reader.read();
-            if (done) break;
+            if (done || signal.aborted) break;
             pending += decoder.decode(value, { stream: true });
             // tmux captures up to 8 MiB of ANSI data before base64 encoding.
             if (pending.length > 12 * 1024 * 1024)
               throw new Error('Terminal stream exceeded buffer');
             let end: number;
-            while ((end = pending.indexOf('\n\n')) >= 0) {
+            while (!signal.aborted && (end = pending.indexOf('\n\n')) >= 0) {
               const frame = pending.slice(0, end);
               pending = pending.slice(end + 2);
               if (!frame.startsWith('data: ')) continue;
@@ -314,7 +339,7 @@ export function Screen({
               // A resize must not reflow the preceding pane's pending output or race
               // the new snapshot. xterm writes asynchronously, especially with history.
               await drained;
-              if (disposed || ended || inputFailed) return;
+              if (signal.aborted || ended || inputFailed) return;
               const distance = pane === message.pane ? scrollDistance() : 0;
               pane = message.pane;
               restoring = true;
@@ -323,7 +348,7 @@ export function Screen({
               if (data.length) {
                 write(data);
                 await drained;
-                if (disposed || inputFailed) return;
+                if (signal.aborted || inputFailed) return;
               }
               restoring = false;
               connected = true;
@@ -333,22 +358,27 @@ export function Screen({
               setStatus(info.interactive ? 'You have control' : 'Live · viewing agent output');
             }
           }
-          if (!disposed && !ended) {
+          if (!signal.aborted && !ended) {
             connected = false;
             setStatus('Terminal disconnected. Reconnect to resume.');
           }
         } catch (error) {
+          if (signal.aborted) return;
           connected = false;
+          setStatus(error instanceof Error ? error.message : 'Terminal disconnected');
+        } finally {
+          signal.removeEventListener('abort', stop);
           controller.abort();
-          if (!disposed)
-            setStatus(error instanceof Error ? error.message : 'Terminal disconnected');
         }
       }
-      void stream();
+      const stop = watchTerminal(host.current, stream, () => {
+        setPreview(true);
+        setStatus(previewStatus);
+      });
       resize();
       cleanup = () => {
         disposed = true;
-        controller.abort();
+        stop();
         clearTimeout(resizeTimer);
         observer.disconnect();
         window.removeEventListener('resize', place);
@@ -374,7 +404,15 @@ export function Screen({
       onKeyDown={(event) => {
         if (event.key === 'Escape') event.stopPropagation();
       }}
-    />
+    >
+      <div ref={surface} hidden={preview} style={{ height: '100%' }} />
+      {preview && (
+        <div className="terminal-preview">
+          <p>Waiting for a live view. Switch away from another terminal to free a spot.</p>
+          {output && <pre>{output.replace(/\x1b\[[0-9;:]*m/g, '')}</pre>}
+        </div>
+      )}
+    </div>
   );
 }
 type LiveRow = {
@@ -545,6 +583,7 @@ export function TerminalPanel({
     closing = !!live.data?.closing,
     ready = !live.loading && !live.error && !starting && !closing,
     terminal = live.data?.available ? live.data.terminal : undefined,
+    activity = !terminal?.interactive && !raw && task?.currentRun?.id,
     windows = terminal ? live.data?.windows : undefined,
     rows =
       Array.isArray(task?.repositories) && task.repositories.length > 1
@@ -769,16 +808,20 @@ export function TerminalPanel({
               Return control
             </button>
           )}
-          {terminal && !['You have control', 'Live · viewing agent output'].includes(status) && (
-            <button
-              onClick={() => {
-                setConnection((value) => value + 1);
-                void live.refresh();
-              }}
-            >
-              Reconnect
-            </button>
-          )}
+          {terminal &&
+            !activity &&
+            ![previewStatus, 'You have control', 'Live · viewing agent output'].includes(
+              status,
+            ) && (
+              <button
+                onClick={() => {
+                  setConnection((value) => value + 1);
+                  void live.refresh();
+                }}
+              >
+                Reconnect
+              </button>
+            )}
         </div>
       </div>
       {writingMemory && task && (
@@ -866,7 +909,7 @@ export function TerminalPanel({
               </div>
             )}
             <p className="terminal-status" role="status">
-              {status}
+              {activity ? 'Live · viewing agent activity' : status}
             </p>
             <button
               type="button"
@@ -879,17 +922,13 @@ export function TerminalPanel({
               <Icon name={full ? 'fold' : 'expand'} size={15} />
             </button>
           </div>
-          {!terminal.interactive && !raw && task?.currentRun?.id && (
-            <AgentLive taskId={taskId} attemptId={task.currentRun.id} />
-          )}
-          <div
-            hidden={!terminal.interactive && !raw && !!task?.currentRun?.id}
-            className="terminal-raw"
-          >
+          {activity && <AgentLive taskId={taskId} attemptId={activity} />}
+          <div hidden={!!activity} className="terminal-raw">
             <Screen
               key={`${taskId}:${connection}`}
               taskId={taskId}
               info={terminal}
+              output={live.data?.output}
               onWindows={() => void live.refresh()}
               onStatus={setStatus}
             />

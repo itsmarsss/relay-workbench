@@ -8,6 +8,22 @@
 .live-terminal-screen .xterm .xterm-helper-textarea {
   font-size: 16px;
 }
+.terminal-preview {
+  height: 100%;
+  overflow: auto;
+  padding: 10px 12px;
+}
+.terminal-preview > p {
+  color: var(--muted);
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.terminal-preview > pre {
+  margin: 0;
+  font:
+    13px/1.25 ui-monospace,
+    monospace;
+}
 .terminal-panel .terminal-frame[data-full='true'] {
   height: var(--terminal-full-height, 100dvh);
 }
