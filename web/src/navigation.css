@@ -226,33 +226,39 @@
 .jump-dialog.editor-modal {
   width: min(560px, 94vw);
 }
+.jump-dialog header {
+  padding-block: 10px 6px;
+  border-bottom: 0;
+}
 .jump-dialog .editor-modal-body {
-  padding-top: 8px;
+  padding-top: 4px;
 }
 .jump-query {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  border: 1px solid var(--line-strong);
-  padding: 0 12px;
-  border-radius: 8px;
+  position: relative;
   color: var(--muted);
 }
-.jump-query:focus-within {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
+.jump-query > svg {
+  position: absolute;
+  inset-inline-start: 13px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
 }
-.jump-query input {
-  background: transparent;
-  border: none;
-  width: 100%;
+/* The input owns the only border and focus ring, including the icon area. */
+.jump-dialog .jump-query input[role='combobox'] {
   min-width: 0;
-  padding: 12px 0;
-  color: var(--text);
+  min-height: 44px;
+  padding-inline: 40px 12px;
+  border-color: var(--line-strong);
+  border-radius: 8px;
 }
 .jump-query input:focus {
-  outline: none;
-  box-shadow: none;
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.jump-query input::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 #jump-results {
   max-height: min(49dvh, 430px);

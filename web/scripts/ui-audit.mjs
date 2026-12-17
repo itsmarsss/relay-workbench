@@ -1192,6 +1192,24 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   await page.locator('main h1').first().waitFor();
   await page.keyboard.press('/');
   const find = page.getByRole('combobox', { name: 'Search tasks, projects and pages' });
+  await find.waitFor();
+  assert.ok(
+    await find.evaluate((input) => {
+      const wrapper = getComputedStyle(input.parentElement);
+      const field = getComputedStyle(input);
+      const icon = input.parentElement.querySelector('svg').getBoundingClientRect();
+      const rect = input.getBoundingClientRect();
+      return (
+        document.activeElement === input &&
+        wrapper.borderWidth === '0px' &&
+        wrapper.outlineStyle === 'none' &&
+        field.outlineStyle !== 'none' &&
+        icon.left > rect.left &&
+        icon.right < rect.left + parseFloat(field.paddingLeft)
+      );
+    }),
+    'Jump search has one focused field with the icon inside it',
+  );
   await find.fill(task.id);
   await page.locator('#jump-results [role=option]').first().waitFor();
   await audit('jump-to-task');

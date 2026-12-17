@@ -75,7 +75,7 @@ export function QuickSwitch({
           aria-autocomplete="list"
           aria-activedescendant={selected >= 0 ? 'jump-' + selected : undefined}
           autoComplete="off"
-          placeholder="Title, ticket, project, agent or page"
+          placeholder="Task, ticket, project or page"
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
