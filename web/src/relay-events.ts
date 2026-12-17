@@ -4,8 +4,11 @@
 type Notice = 'open' | 'error' | 'change';
 type Receive = (notice: Notice) => void;
 
-function stream(receive: Receive) {
-  const source = new EventSource('/api/events');
+function stream(receive: Receive, shared = false) {
+  const source = new EventSource(shared ? '/api/events?shared=1' : '/api/events');
+  // In browsers without tab sharing the server may ask us to rely on the
+  // regular foreground refresh instead of holding another connection.
+  source.addEventListener?.('poll', () => source.close());
   source.onopen = () => receive('open');
   source.onerror = () => receive('error');
   source.onmessage = () => receive('change');
@@ -49,7 +52,7 @@ function subscribe(receive: Receive) {
         if (notice !== 'change') status = notice;
         channel.postMessage(notice);
         receive(notice);
-      });
+      }, true);
       await new Promise<void>((resolve) => {
         release = resolve;
       });

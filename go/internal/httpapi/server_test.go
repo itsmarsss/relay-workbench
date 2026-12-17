@@ -324,6 +324,59 @@ func (w *eventWriter) Header() http.Header         { return w.h }
 func (w *eventWriter) WriteHeader(int)             {}
 func (w *eventWriter) Write(b []byte) (int, error) { w.writes <- string(b); return len(b), nil }
 func (w *eventWriter) Flush()                      {}
+
+func TestOldTabsLeaveRoomForNewWorkspaceRequests(t *testing.T) {
+	app, _ := setup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	start := func(path string) (<-chan string, <-chan struct{}) {
+		req := httptest.NewRequest("GET", "http://"+app.host+path, nil).WithContext(ctx)
+		w := &eventWriter{h: make(http.Header), writes: make(chan string, 3)}
+		done := make(chan struct{})
+		go func() { app.ServeHTTP(w, req); close(done) }()
+		return w.writes, done
+	}
+	var open []<-chan struct{}
+	for i := 0; i < 7; i++ {
+		path := "/api/events"
+		if i == 6 {
+			path += "?shared=1"
+		}
+		writes, done := start(path)
+		select {
+		case initial := <-writes:
+			if i == 0 || i == 6 {
+				if !strings.Contains(initial, ": connected") {
+					t.Fatalf("missing live connection %d", i)
+				}
+				open = append(open, done)
+			} else {
+				if !strings.Contains(initial, "retry: ") || !strings.Contains(initial, "event: poll") {
+					t.Fatal("missing polling fallback")
+				}
+				select {
+				case <-done:
+				case <-time.After(time.Second):
+					t.Fatal("old tab did not release the connection")
+				}
+			}
+		case <-time.After(time.Second):
+			t.Fatal("opening stream stalled")
+		}
+	}
+	cancel()
+	for _, done := range open {
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("open stream did not stop")
+		}
+	}
+	if len(app.unsharedEvents) != 0 || len(app.streams) != 0 {
+		t.Fatal("stream slots were not released")
+	}
+}
+
 func TestEventStreamNotifiesAndTerminates(t *testing.T) {
 	app, db := setup(t)
 	ctx, cancel := context.WithCancel(context.Background())

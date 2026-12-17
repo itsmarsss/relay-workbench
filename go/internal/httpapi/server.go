@@ -36,18 +36,19 @@ var taskID = regexp.MustCompile(`^[a-f0-9-]{36}$`)
 var taskRevision = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 type Server struct {
-	taskList     taskListCache
-	store        *store.Store
-	host, webDir string
-	streams      chan struct{}
-	formFills    chan struct{}
-	transfers    chan struct{}
-	token        [32]byte
-	workflow     Coordinator
-	assistant    Assistant
-	updater      Updater
-	usage        *storage.Usage
-	inboxDiffs   inboxDiffCache
+	taskList       taskListCache
+	store          *store.Store
+	host, webDir   string
+	streams        chan struct{}
+	unsharedEvents chan struct{}
+	formFills      chan struct{}
+	transfers      chan struct{}
+	token          [32]byte
+	workflow       Coordinator
+	assistant      Assistant
+	updater        Updater
+	usage          *storage.Usage
+	inboxDiffs     inboxDiffCache
 }
 
 // Coordinator is supplied by the local server, never by an HTTP request.
@@ -102,7 +103,8 @@ func NewWithCoordinator(db *store.Store, port int, webDir string, workflow Coord
 	}
 	server := &Server{
 		store: db, host: fmt.Sprintf("127.0.0.1:%d", port), webDir: root,
-		streams: make(chan struct{}, 64), formFills: make(chan struct{}, 2), transfers: make(chan struct{}, 1),
+		streams: make(chan struct{}, 64), unsharedEvents: make(chan struct{}, 1),
+		formFills: make(chan struct{}, 2), transfers: make(chan struct{}, 1),
 		workflow: workflow, usage: storage.NewUsage(nil),
 	}
 	if _, err = rand.Read(server.token[:]); err != nil {
@@ -784,10 +786,23 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		respond(w, 503, map[string]string{"error": "Too many streams"})
 		return
 	}
-	changes, unsubscribe := s.store.Subscribe()
-	defer unsubscribe()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("X-Accel-Buffering", "no")
+	// Older tabs reconnect independently after an upgrade. Six persistent
+	// streams can occupy every HTTP/1.1 connection before the new UI can
+	// even load. Extra tabs get a short response and EventSource retries
+	// later. The shared listener elected by the new UI has its own slot.
+	if r.URL.Query().Get("shared") != "1" {
+		select {
+		case s.unsharedEvents <- struct{}{}:
+			defer func() { <-s.unsharedEvents }()
+		default:
+			fmt.Fprint(w, "retry: 15000\nevent: poll\ndata: {}\n\n")
+			return
+		}
+	}
+	changes, unsubscribe := s.store.Subscribe()
+	defer unsubscribe()
 	controller := http.NewResponseController(w)
 	write := func(message string) error {
 		_ = controller.SetWriteDeadline(time.Now().Add(10 * time.Second))
