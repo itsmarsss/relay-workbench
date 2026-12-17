@@ -131,21 +131,14 @@ export function TaskMonitor({
                     statusLabel(task.status)
                   : statusLabel(task.status)}
             </span>
-            <span className="monitor-repository" title={repositories}>
+            <span className="monitor-repository" data-overflow>
               {repositories || 'Unspecified'}
             </span>
           </div>
-          <button
-            className="monitor-task-title"
-            onClick={() => onExpand('overview')}
-            title={task.title}
-          >
+          <button className="monitor-task-title" onClick={() => onExpand('overview')} data-overflow>
             {task.title}
           </button>
-          <p
-            className={`monitor-update ${task.error ? 'has-error' : ''}`}
-            title={wait || task.error || task.latestSummary || nextStep(task)}
-          >
+          <p className={`monitor-update ${task.error ? 'has-error' : ''}`} data-overflow>
             {wait || plainSummary(task.error || task.latestSummary) || nextStep(task)}
           </p>
           <footer className="monitor-footer">

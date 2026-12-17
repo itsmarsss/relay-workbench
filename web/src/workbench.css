@@ -2836,20 +2836,6 @@ a.pr-chip:hover > span {
 .task-deck .workspace-tabs .scope-indicator {
   bottom: -2px;
 }
-.sidebar .app-nav > button {
-  position: relative;
-  isolation: isolate;
-}
-.sidebar .app-nav > button[aria-current] {
-  background: transparent;
-}
-.nav-pill {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background: var(--nav-active);
-}
 .task-more-menu.surface {
   border-radius: 6px;
 }

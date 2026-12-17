@@ -325,7 +325,7 @@ export function NotebookButton({
       <button
         type="button"
         aria-label={label}
-        title={label}
+        data-hint={compact ? 'Notes and links' : undefined}
         onClick={() => setOpen(address)}
         className={compact ? 'icon-button notebook-button' : 'notebook-button'}
       >

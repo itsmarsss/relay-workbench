@@ -568,7 +568,9 @@ export function ChatPanel({
             ) : compact ? (
               current && <h2>{current.name}</h2>
             ) : (
-              <h1>{projectId ? project?.name || 'Project agent' : current?.name || 'Relay'}</h1>
+              <h1 data-overflow>
+                {projectId ? project?.name || 'Project agent' : current?.name || 'Relay'}
+              </h1>
             )}
           </div>
           <div className="inline">
@@ -620,11 +622,11 @@ export function ChatPanel({
             )}
             <button
               className="text-button chat-model-button"
-              title={shownModel}
+              aria-label={'Model settings, ' + shownModel}
               onClick={() => setSettings(true)}
             >
               <ProviderIcon provider={sendProvider} size={20} />
-              <span>{shownModel}</span>
+              <span data-overflow>{shownModel}</span>
               <Icon name="chevron" size={14} />
             </button>
           </div>

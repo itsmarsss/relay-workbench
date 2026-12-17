@@ -1,3 +1,5 @@
+import { WorkspaceNav, workspaceNavigation } from './WorkspaceNav';
+import { TextHints } from './TextHints';
 import { NotebookButton } from './Notebook';
 import { QuickSwitch } from './QuickSwitch';
 import { readVisits, remember, taskDestinations } from './switcher';
@@ -34,19 +36,6 @@ import { useStorage } from './useStorage';
 import { parseRoute, requestAgentTerminal, type TerminalRequest } from './route';
 
 const usePageLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
-const workspaceNavigation = [
-  ['overview', 'Overview', 'grid'],
-  ['direct', 'Direct agent', 'terminal'],
-  ['relay', 'Relay agent', 'relay'],
-  ['projects', 'Projects', 'graph'],
-  ['tasks', 'All tasks', 'tasks'],
-  ['deck', 'Task deck', 'board'],
-  ['inbox', 'Approval inbox', 'inbox'],
-  ['repositories', 'Repositories', 'repository'],
-  ['agents', 'Agents', 'bolt'],
-  ['memory', 'Memory', 'memory'],
-] as const;
-
 function preference(key: string) {
   try {
     return localStorage.getItem(key) || '';
@@ -307,6 +296,17 @@ export default function App() {
     setRoute(parseRoute(hash, terminalRequest));
     setModal(null);
   }
+  function openPage(hash: string) {
+    setMobileNavOpen(false);
+    navigate(hash === '#deck' ? '#deck?tab=' + encodeURIComponent(deck.active) : hash);
+  }
+  const navigation = {
+    active: route.kind,
+    waiting,
+    reviews: inbox.memoryReview,
+    onOpen: openPage,
+    pressure: ['warning', 'critical'].includes(storage.report?.pressure.state || ''),
+  };
   function talk(task: Task, choose = false) {
     navigate('#task/' + task.id + '/terminals', requestAgentTerminal(task, choose));
   }
@@ -375,6 +375,7 @@ export default function App() {
           transition={{ duration: motionDisabled ? 0 : 0.18 }}
         >
           <div className={`app ${collapsed ? 'sidebar-collapsed' : ''}`}>
+            <TextHints />
             <motion.aside
               animate={{ width: collapsed ? 64 : sidebarWidth }}
               transition={{ duration: resizingSidebar || motionDisabled ? 0 : 0.22 }}
@@ -399,117 +400,13 @@ export default function App() {
                   <Icon name="sidebar" />
                 </button>
               </div>
-              <div className="sidebar-section-label">Workspace</div>
-              <button
-                className="mobile-nav-toggle"
-                onClick={() => setMobileNavOpen(true)}
-                aria-haspopup="dialog"
-                aria-expanded={mobileNavOpen}
-              >
-                <Icon name="menu" size={18} />
-                Menu
-              </button>
-              <nav className="app-nav" aria-label="Workspace">
-                {workspaceNavigation.map(([kind, label, icon]) => (
-                  <button
-                    aria-label={
-                      kind === 'inbox' && waiting
-                        ? `${label}, ${waiting} need you`
-                        : kind === 'memory' && inbox.memoryReview
-                          ? `Memory, ${inbox.memoryReview} for review`
-                          : label
-                    }
-                    title={label}
-                    aria-current={
-                      route.kind === kind || (kind === 'tasks' && route.kind === 'task')
-                        ? 'page'
-                        : undefined
-                    }
-                    key={kind}
-                    onClick={() =>
-                      navigate(
-                        kind === 'deck'
-                          ? `#deck?tab=${encodeURIComponent(deck.active)}`
-                          : '#' + kind,
-                      )
-                    }
-                  >
-                    {(route.kind === kind || (kind === 'tasks' && route.kind === 'task')) && (
-                      <i className="nav-pill" aria-hidden="true" />
-                    )}
-                    <Icon name={icon!} />
-                    {/* The count that matters is what is waiting on you, on the inbox. */}
-                    {collapsed && kind === 'inbox' && waiting > 0 && (
-                      <span className="nav-dot" aria-hidden="true" />
-                    )}
-                    {!collapsed && (
-                      <>
-                        {label}{' '}
-                        {kind === 'memory' && inbox.memoryReview > 0 && (
-                          <span className="nav-count" title="Suggestions for review">
-                            {inbox.memoryReview}
-                          </span>
-                        )}
-                        {kind === 'inbox' && waiting > 0 && (
-                          <span className="nav-count is-attention" aria-hidden="true">
-                            {waiting}
-                          </span>
-                        )}
-                      </>
-                    )}
-                  </button>
-                ))}
-              </nav>
-              {!collapsed && lastTasks.length > 0 && (
-                <nav className="recent-tasks" aria-label="Recently opened">
-                  <div className="sidebar-section-label">Recent tasks</div>
-                  {lastTasks.map((item) => (
-                    <button
-                      key={item.hash}
-                      title={item.label + ' · ' + item.detail}
-                      onClick={() => navigate(item.hash)}
-                    >
-                      <Icon name="clock" size={14} />
-                      <span>{item.label}</span>
-                    </button>
-                  ))}
-                </nav>
-              )}
-              <div className="sidebar-bottom">
-                <button
-                  className="sidebar-settings"
-                  aria-label="Settings"
-                  title="Settings"
-                  aria-current={route.kind === 'settings' ? 'page' : undefined}
-                  onClick={() => navigate('#settings')}
-                >
-                  <Icon name="settings" />
-                  {!collapsed && 'Settings'}
-                </button>
-                {storage.report &&
-                  ['warning', 'critical'].includes(storage.report.pressure.state) && (
-                    <button
-                      className="storage-alert"
-                      aria-label="Low disk space"
-                      title="Low disk space"
-                      onClick={() => navigate('#storage')}
-                    >
-                      <Icon name="alert" size={16} />
-                      {!collapsed && 'Low disk space'}
-                    </button>
-                  )}
-                <div
-                  className="connection"
-                  title={connected ? 'Connected locally' : 'Reconnecting'}
-                >
-                  <span className={`connection-dot ${connected ? '' : 'offline'}`} />
-                  {!collapsed && (
-                    <>
-                      <span>{connected ? 'Connected locally' : 'Reconnecting'}</span>
-                    </>
-                  )}
-                </div>
-              </div>
+              <WorkspaceNav
+                {...navigation}
+                collapsed={collapsed}
+                connected={connected}
+                recent={lastTasks}
+                currentTask={visitID}
+              />
               {!collapsed && (
                 <div
                   className="sidebar-resize"
@@ -562,6 +459,16 @@ export default function App() {
             </motion.aside>
             <div className="main-shell">
               <header className="app-topbar">
+                <button
+                  className="mobile-nav-toggle icon-button"
+                  aria-label="Menu"
+                  onClick={() => setMobileNavOpen(true)}
+                  aria-haspopup="dialog"
+                  aria-expanded={mobileNavOpen}
+                >
+                  <Icon name="menu" size={20} />
+                  {waiting > 0 && <span aria-hidden="true" className="nav-dot" />}
+                </button>
                 <nav className="breadcrumb" aria-label="Breadcrumb">
                   {route.kind === 'task' ? (
                     <a href={lastBoard}>
@@ -575,7 +482,7 @@ export default function App() {
                     <span>Workspace</span>
                   )}
                   <Icon name="chevron" size={13} />
-                  <span>
+                  <span data-overflow>
                     {
                       {
                         projects: 'Projects',
@@ -837,16 +744,14 @@ export default function App() {
                 projects={projects}
                 visits={visits}
                 tasks={tasks}
-                pages={[
-                  ...workspaceNavigation,
-                  ['settings', 'Settings', 'settings'],
-                  ['storage', 'Storage', 'repository'],
-                ].map(([kind, label, icon]) => ({
-                  label: label!,
-                  icon: icon!,
-                  hash: '#' + kind,
-                  detail: 'Workspace',
-                }))}
+                pages={[...workspaceNavigation, ['storage', 'Storage', 'repository']].map(
+                  ([kind, label, icon]) => ({
+                    label: label!,
+                    icon: icon!,
+                    hash: '#' + kind,
+                    detail: 'Workspace',
+                  }),
+                )}
                 onClose={() => setJumpOpen(false)}
                 onNavigate={navigate}
               />
@@ -879,32 +784,7 @@ export default function App() {
             )}
             {mobileNavOpen && (
               <Modal title="Workspace" onClose={() => setMobileNavOpen(false)}>
-                <nav className="mobile-workspace-menu" aria-label="Mobile workspace">
-                  {[...workspaceNavigation, ['settings', 'Settings', 'settings']].map(
-                    ([kind, label, icon]) => (
-                      <button
-                        type="button"
-                        key={kind}
-                        aria-current={
-                          route.kind === kind || (kind === 'tasks' && route.kind === 'task')
-                            ? 'page'
-                            : undefined
-                        }
-                        onClick={() => {
-                          setMobileNavOpen(false);
-                          navigate(
-                            kind === 'deck'
-                              ? `#deck?tab=${encodeURIComponent(deck.active)}`
-                              : '#' + kind,
-                          );
-                        }}
-                      >
-                        <Icon name={icon!} />
-                        {label}
-                      </button>
-                    ),
-                  )}
-                </nav>
+                <WorkspaceNav {...navigation} mobile />
               </Modal>
             )}
             {draftOpen && bootstrap && (

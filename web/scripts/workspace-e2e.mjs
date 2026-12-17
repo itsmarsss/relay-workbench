@@ -50,11 +50,14 @@ async function checkNavigation(browser, origin) {
     await page.waitForFunction(
       () => !document.querySelector('.memory-library').textContent.includes('Loading memories'),
     );
-    await page.locator('.app-nav [title="Agents"]').click();
+    await page.locator('.workspace-tools').getByRole('button', { name: 'Agents' }).click();
     await page.locator('.agent-profile input').first().waitFor();
-    await page.locator('.app-nav [title="Memory"]').click();
+    await page
+      .locator('.app-nav')
+      .getByRole('button', { name: /^Memory/ })
+      .click();
     await page.locator('.memory-library').waitFor();
-    await page.locator('.app-nav [title="Agents"]').click();
+    await page.locator('.workspace-tools').getByRole('button', { name: 'Agents' }).click();
     await page.locator('.agent-profile input').first().waitFor();
     assert.equal(paths.filter((path) => path === '/api/memories').length, 1);
     assert.equal(paths.filter((path) => path === '/api/models').length, 1);
@@ -704,7 +707,10 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   await page.screenshot({ path: join(directory, 'dark.png') });
   await page.setViewportSize({ width: 390, height: 844 });
   await until(
-    async () => (await page.locator('.sidebar').boundingBox()).height <= 64,
+    async () =>
+      (await page.locator('.sidebar').isHidden()) &&
+      (await page.locator('.app-topbar').boundingBox()).height <= 56 &&
+      (await page.getByRole('button', { name: 'Menu', exact: true }).isVisible()),
     'compact mobile navigation',
   );
   const composer = await page.getByRole('textbox', { name: 'Message Relay' }).boundingBox();
@@ -768,9 +774,11 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   const inboxNav = page
     .getByRole('navigation', { name: 'Workspace', exact: true })
     .getByRole('button', {
-      name: /^Approval inbox, \d+ need you$/,
+      name: /^Approval inbox \d+ needs? you$/,
     });
-  const badge = Number((await inboxNav.getAttribute('aria-label')).match(/(\d+) need you/)[1]);
+  const badge = Number(
+    await inboxNav.locator('.nav-count').evaluate((el) => el.innerText.match(/\d+/)[0]),
+  );
   assert.equal(badge, await page.locator('.inbox-card').count(), 'The badge counts the inbox');
   assert.match(await page.title(), /^\(\d+\) Relay/);
   // Screenshots in both themes; the page keeps its saved theme afterwards.

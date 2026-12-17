@@ -750,6 +750,11 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   await page.keyboard.press('Escape');
   await page.goto(origin + '/#relay');
   await page.getByText('Audit answer', { exact: true }).waitFor();
+  const chatTitle = page.locator('.chat-header h1');
+  assert.ok(
+    await chatTitle.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    'A long model name leaves the conversation title readable on a small phone',
+  );
   const chatsToggle = page.getByRole('button', { name: 'Chats', exact: true });
   await chatsToggle.click();
   await audit('mobile-chat-list');
@@ -1190,6 +1195,10 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   await find.fill(task.id);
   await page.locator('#jump-results [role=option]').first().waitFor();
   await audit('jump-to-task');
+  assert.ok(
+    (await page.locator('#jump-results [aria-selected=true] strong').boundingBox()).height <= 68,
+    'A long title fits within three lines in the switcher',
+  );
   await find.press('Enter');
   await page.waitForURL('**/#task/' + task.id + '/*');
   await page.goto(origin + '/#task/' + task.id + '/diff');

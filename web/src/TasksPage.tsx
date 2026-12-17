@@ -179,7 +179,7 @@ function ProjectLine({ task, focus }: { task: Task; focus: string }) {
   if (!linked.length) return null;
   const title = linked.map((p) => [p.name, p.assignee].filter(Boolean).join(' · ')).join(' / ');
   return (
-    <span className="task-project-line" title={title}>
+    <span className="task-project-line" data-overflow>
       {title}
     </span>
   );
@@ -200,6 +200,7 @@ export function TasksPage({
   loading?: boolean;
 }) {
   const [filters, setFilters] = useState(currentFilters),
+    [filtersOpen, setFiltersOpen] = useState(false),
     [picks, setPicks] = useState(readSelection),
     [dragging, setDragging] = useState(''),
     [target, setTarget] = useState(''),
@@ -312,6 +313,13 @@ export function TasksPage({
   const visible =
     filters.scope === 'all' ? allRows : narrowed.filter((task) => inTaskScope(task, filters.scope));
   const hiddenCount = filters.scope === 'all' ? narrowed.length - allRows.length : 0;
+  const filterCount = [
+    filters.repositories.length,
+    filters.agent,
+    filters.stage,
+    filters.cross,
+    filters.scope === 'all' && !filters.stage && filters.hideFinished,
+  ].filter(Boolean).length;
   const reset = () =>
     filter({
       query: '',
@@ -549,7 +557,7 @@ export function TasksPage({
       <button className="task-card-open" onClick={() => onOpen(task.id)}>
         {filters.layout === 'board' ? (
           <>
-            <strong className="board-task-title" title={task.title}>
+            <strong className="board-task-title" data-overflow>
               {task.title}
             </strong>
             <ProjectLine task={task} focus={filters.project} />
@@ -583,7 +591,7 @@ export function TasksPage({
         ) : (
           <>
             <span className="task-card-copy">
-              <strong title={task.title}>{task.title}</strong>
+              <strong data-overflow>{task.title}</strong>
               <ProjectLine task={task} focus={filters.project} />
               <small>
                 <Icon name="repository" size={13} />
@@ -614,7 +622,7 @@ export function TasksPage({
               <span className={`task-status status-${task.statusOverride?.value || task.status}`}>
                 {columns.find((row) => row[0] === taskLane(task))?.[1]}
               </span>
-              <strong title={nextStep(task)}>
+              <strong data-overflow>
                 {task.statusOverride && 'Moved · '}
                 {nextStep(task)}
               </strong>
@@ -682,6 +690,7 @@ export function TasksPage({
     <section
       className="tasks-page task-queue"
       aria-busy={loading}
+      data-filters-open={filtersOpen}
       onDragOver={(e) => {
         if (!(e.target as Element).closest('[data-drop-zone]')) {
           if (target) setTarget('');
@@ -751,6 +760,15 @@ export function TasksPage({
             onChange={(e) => filter({ query: e.target.value })}
           />
         </label>
+        <button
+          type="button"
+          className="toggle-task-filters"
+          aria-expanded={filtersOpen}
+          onClick={() => setFiltersOpen(!filtersOpen)}
+        >
+          Filters{filterCount > 0 && ' (' + filterCount + ')'}
+          <Icon name="chevron" size={14} />
+        </button>
         <label className="task-filter-field">
           <span className="sr-only">Repository</span>
           <Select
@@ -918,11 +936,10 @@ export function TasksPage({
             {selected.map((task) => (
               <button
                 key={task.id}
-                title={task.title}
                 aria-label={`Deselect ${task.title}`}
                 onClick={() => togglePick(task.id)}
               >
-                <span>{task.title}</span>
+                <span data-overflow>{task.title}</span>
                 <Icon name="close" size={13} />
               </button>
             ))}

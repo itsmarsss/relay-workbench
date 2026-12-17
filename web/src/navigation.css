@@ -16,99 +16,199 @@
   letter-spacing: -0.045em;
   font-size: 23px;
 }
-.sidebar .app-nav > button,
-.sidebar-settings {
-  font-size: 13px;
-  min-height: 37px;
-  padding-block: 7px;
-}
-.sidebar .app-nav > button[aria-current] .icon {
-  color: var(--nav-ink);
-}
-.nav-pill {
-  box-shadow: inset 3px 0 var(--accent);
-}
-.recent-tasks {
-  min-height: 0;
-  overflow: auto;
-  scrollbar-width: thin;
-}
-.recent-tasks .sidebar-section-label {
-  margin-block: 18px 6px;
-}
-.recent-tasks button {
-  width: 100%;
-  justify-content: flex-start;
-  background: transparent;
-  color: var(--muted);
-  font-weight: 500;
-  gap: 10px;
-  font-size: 12px;
-  border: 0;
-  min-height: 33px;
-  padding: 6px 12px;
-}
-.recent-tasks button span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.recent-tasks button:hover {
-  background: var(--surface);
+.text-hint {
+  position: fixed;
+  z-index: 120;
+  pointer-events: none;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 4px 18px rgb(0 0 0 / 12%);
   color: var(--text);
+  background: var(--surface);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  overflow: hidden;
 }
-.recent-tasks button:focus-visible {
-  outline-offset: -2px;
+.text-hint[hidden] {
+  display: none;
 }
-.sidebar .sidebar-bottom {
-  padding-top: 12px;
+.nav-divider {
+  height: 1px;
+  flex: none;
+  margin: 9px 10px;
+  background: var(--line);
 }
 @media (min-width: 801px) {
-  .sidebar .app-nav {
+  .app .sidebar {
+    padding: 12px 10px 10px;
+  }
+  .sidebar .brand {
+    flex: none;
+    padding: 0 4px;
+    margin-bottom: 14px;
+  }
+  .sidebar-scroll {
     min-height: 0;
     overflow: auto;
+    overscroll-behavior: contain;
     scrollbar-width: thin;
   }
-  /* Keep the compact selection centered when the label column disappears.
-     Its background follows the icon, independent of the expanded navigation animation. */
-  .sidebar-collapsed .sidebar .app-nav {
-    align-items: center;
-    overflow-x: hidden;
-    scrollbar-width: none;
+  .sidebar .app-nav > button {
+    min-height: 34px;
+    padding: 6px 10px;
+    font-size: 13px;
+    gap: 10px;
   }
-  .sidebar-collapsed .sidebar .sidebar-section-label {
+  .sidebar .nav-count {
+    font-size: 11px;
+    line-height: 16px;
+    border-radius: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+  .sidebar button:focus-visible,
+  .recent-tasks summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .sidebar :is(.app-nav, .recent-tasks, .workspace-tools) button:hover {
+    background: var(--surface);
+    color: var(--text);
+  }
+  .sidebar :is(.app-nav, .recent-tasks, .workspace-tools) button[aria-current] {
+    background: var(--nav-active);
+    color: var(--nav-ink);
+    font-weight: 600;
+  }
+  .recent-tasks {
+    margin-top: 12px;
+    border-top: 1px solid var(--line);
+    padding-top: 8px;
+  }
+  .recent-tasks[open] {
+    padding-left: 0;
+  }
+  .recent-tasks[open]::before,
+  .recent-tasks summary::before {
+    content: none;
+  }
+  .recent-tasks summary,
+  .recent-tasks[open] > summary {
+    width: 100%;
+    margin: 0 0 2px;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 7px 10px;
+    border-radius: 6px;
+    list-style: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .recent-tasks summary:hover {
+    color: var(--text);
+  }
+  .recent-tasks summary::-webkit-details-marker {
     display: none;
   }
-  .sidebar-collapsed .sidebar .brand {
-    flex: none;
-    margin-bottom: 20px;
+  .recent-tasks summary svg:last-child {
+    margin-left: auto;
   }
-  .sidebar-collapsed .sidebar :is(.app-nav > button, .sidebar-settings) {
+  .recent-tasks[open] summary svg:last-child {
+    transform: rotate(90deg);
+  }
+  .recent-tasks button {
+    width: 100%;
+    justify-content: flex-start;
+    background: transparent;
+    color: var(--muted);
+    font-weight: 450;
+    font-size: 12px;
+    border: 0;
+    min-height: 32px;
+    padding: 6px 10px;
+    text-align: left;
+    line-height: 17px;
+  }
+  .recent-tasks button span {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+  .sidebar .sidebar-bottom {
+    padding-top: 8px;
     flex: none;
+  }
+  .workspace-tools {
+    border-top: 1px solid var(--line);
+    padding-top: 8px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px;
+  }
+  .sidebar .storage-alert {
+    margin-bottom: 8px;
+  }
+  .workspace-tools button {
+    flex-direction: column;
+    font-size: 11px;
+    font-weight: 500;
+    border: 0;
+    padding: 6px 2px;
+    gap: 4px;
+    color: var(--muted);
+    background: transparent;
+  }
+  .sidebar .sidebar-bottom .connection {
+    justify-content: center;
+    border: 0;
+    margin: 0;
+    padding: 8px 0 0;
+    font-size: 11px;
+  }
+  .sidebar-collapsed .sidebar-scroll {
+    scrollbar-width: none;
+  }
+  .sidebar-collapsed .sidebar .brand {
+    margin-bottom: 12px;
+  }
+  .sidebar-collapsed .workspace-tools {
+    grid-template-columns: 1fr;
+  }
+  .sidebar-collapsed .sidebar :is(.app-nav, .workspace-tools) button {
     width: 36px;
     height: 36px;
     min-height: 36px;
+    margin-inline: auto;
     padding: 0;
     border-radius: 8px;
     justify-content: center;
-  }
-  .sidebar-collapsed .sidebar-settings {
-    display: flex;
-    margin-inline: auto;
-  }
-  .sidebar-collapsed .sidebar .app-nav > button[aria-current] {
-    background: var(--nav-active);
-  }
-  .sidebar-collapsed .sidebar .nav-pill {
-    visibility: hidden;
   }
   .sidebar-collapsed .sidebar .nav-dot {
     left: auto;
     right: 3px;
     top: 3px;
   }
-  .sidebar .app-nav > button:focus-visible {
-    outline-offset: -2px;
+  @media (max-height: 560px) {
+    .sidebar-collapsed .sidebar .brand-home {
+      display: none;
+    }
+    .sidebar-collapsed .sidebar .brand {
+      margin-bottom: 4px;
+    }
+    .sidebar-collapsed .sidebar :is(.app-nav, .workspace-tools) button {
+      height: 30px;
+      min-height: 30px;
+    }
   }
 }
 .topbar-actions .jump-trigger {
@@ -184,6 +284,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+#jump-results [aria-selected='true'] strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 #jump-results strong {
   color: var(--text);
@@ -335,12 +442,58 @@
   }
 }
 @media (max-width: 800px) {
-  .recent-tasks {
+  .app > .sidebar {
     display: none;
   }
+  .app .main-shell {
+    height: 100dvh;
+  }
   .app-topbar {
-    height: 52px;
-    padding-inline: 12px;
+    height: 54px;
+    padding-inline: 8px;
+    gap: 6px;
+  }
+  .app-topbar .breadcrumb {
+    flex: 1;
+    font-size: 12px;
+  }
+  .app-topbar .mobile-nav-toggle {
+    display: inline-flex;
+    width: 36px;
+    height: 36px;
+    position: relative;
+    flex: none;
+    margin: 0;
+    background: transparent;
+  }
+  .mobile-nav-toggle .nav-dot {
+    left: auto;
+    right: 2px;
+    top: 2px;
+  }
+  .mobile-workspace-menu {
+    gap: 2px;
+  }
+  .mobile-workspace-menu .nav-divider {
+    margin: 4px 8px;
+  }
+  .mobile-workspace-menu > button {
+    gap: 12px;
+    min-height: 40px;
+    padding: 9px 12px;
+  }
+  @media (max-height: 620px) {
+    .mobile-workspace-menu > button {
+      min-height: 34px;
+      padding-block: 6px;
+      font-size: 13px;
+    }
+    .editor-modal:has(.mobile-workspace-menu) .editor-modal-body {
+      padding-block: 8px;
+    }
+  }
+  .mobile-workspace-menu .nav-count {
+    margin-left: auto;
   }
   .overview-stats {
     gap: 8px;
@@ -405,6 +558,34 @@
 @media (max-width: 800px) {
   .sidebar .sidebar-bottom {
     display: none;
+  }
+  .task-page-heading {
+    gap: 10px;
+    padding-bottom: 12px;
+    margin-bottom: 12px;
+  }
+  .task-page-heading h1 {
+    font-size: 21px;
+  }
+  .task-page-heading .task-meta {
+    gap: 4px 10px;
+    margin-top: 6px;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  .task-page-heading > .task-page-actions {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+  .task-page-heading > .task-page-actions > button {
+    padding: 6px 8px;
+    gap: 5px;
+    min-height: 36px;
+    font-size: 12px;
+  }
+  .task-page-heading .task-more {
+    margin-left: auto;
   }
   .task-page-heading h1[data-clipped='true'] {
     display: -webkit-box;

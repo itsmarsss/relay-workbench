@@ -51,6 +51,9 @@
 .tasks-page.task-queue .task-filters {
   grid-template-columns: minmax(200px, 2fr) repeat(4, minmax(125px, 1fr));
 }
+.task-queue .toggle-task-filters {
+  display: none;
+}
 .task-queue .task-search {
   min-width: 0;
   background: var(--surface);
@@ -316,7 +319,29 @@
   .tasks-page.task-queue .task-filters > :last-child {
     grid-column: auto;
   }
-  .tasks-page.task-queue .task-view-buttons {
+  .tasks-page.task-queue .task-search {
+    grid-column: 1/-1;
+    grid-row: 1;
+    margin-right: 104px;
+  }
+  .task-queue .toggle-task-filters {
+    display: inline-flex;
+    grid-row: 1;
+    grid-column: 1/-1;
+    justify-self: end;
+    width: 96px;
+    min-height: 34px;
+    padding: 4px;
+    font-size: 12px;
+  }
+  .toggle-task-filters[aria-expanded='true'] svg {
+    transform: rotate(90deg);
+  }
+  .task-queue[data-filters-open='false']
+    :is(.task-filter-field, .task-results-toolbar > .inline label) {
+    display: none;
+  }
+  .tasks-page.task-queue .task-view-buttons:has(.search-select) {
     order: 1;
     flex: 1 0 100%;
     justify-content: flex-end;
@@ -329,6 +354,11 @@
   }
 }
 @container queue (width < 350px) {
+  .tasks-page.task-queue .task-view-buttons {
+    order: 1;
+    flex: 1 0 100%;
+    justify-content: flex-end;
+  }
   .task-queue .task-deck-selection strong {
     width: 100%;
   }

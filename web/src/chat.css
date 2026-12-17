@@ -1,5 +1,6 @@
 /* Relay chat as a harness transcript: text, one line per tool call, and confirmations inline. */
 .chat-conversation {
+  container: conversation / inline-size;
   position: relative;
 }
 .chat-content {
@@ -301,4 +302,27 @@
 }
 .project-chat .chat-header .inline {
   flex-wrap: wrap;
+}
+
+@container conversation (width < 630px) {
+  .relay-conversations .chat-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+  .relay-conversations .chat-header > div:first-child {
+    flex: none;
+  }
+  .chat-header :is(h1, h2) {
+    max-width: 100%;
+  }
+  .chat-header .inline {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .chat-header .chat-model-button {
+    min-width: 0;
+    margin-left: auto;
+    max-width: min(48cqi, 240px);
+  }
 }

@@ -64,7 +64,7 @@ const shell = renderToStaticMarkup(React.createElement(App));
 assert.match(shell, /Task deck/);
 assert.match(shell, /aria-label="Workspace summary"/);
 assert.match(shell, /All tasks/);
-assert.match(shell, /Repositories/);
+assert.match(shell, /aria-label="Workspace tools".*?>Repos<\/button>/);
 const panel = renderToStaticMarkup(
   React.createElement(TaskPanel, {
     task: {
