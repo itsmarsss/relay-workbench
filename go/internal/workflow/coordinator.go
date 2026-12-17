@@ -773,8 +773,10 @@ func (c *Coordinator) Accept(ctx context.Context, id, revision string) (map[stri
 	if json.Unmarshal(accepted, &value) != nil {
 		return nil, errors.New("invalid accepted task")
 	}
+	acceptedRevision := store.TaskRevision(accepted)
+	value["taskRevision"] = acceptedRevision
 	if pending := object(value["publicationRecovery"]); pending != nil && pending["awaitingHuman"] == true && text(pending["repositoryId"]) != "" {
-		repositoryID, acceptedRevision := text(pending["repositoryId"]), store.TaskRevision(accepted)
+		repositoryID := text(pending["repositoryId"])
 		go func() {
 			<-job.done
 			if _, resumeErr := c.Publish(context.Background(), id, acceptedRevision, repositoryID); resumeErr != nil {

@@ -398,12 +398,15 @@ console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_messag
     .locator('.review-comment')
     .getByRole('button', { name: 'Reopen', exact: true })
     .waitFor();
-  await page.getByRole('button', { name: 'Accept result' }).click();
-  await until(
-    async () =>
-      (await (await fetch(`${base}/api/tasks/${first.id}`)).json()).status === 'completed',
-    'final acceptance',
+  const acceptance = page.waitForResponse(
+    (r) => r.url() === `${base}/api/tasks/${first.id}/accept` && r.request().method() === 'POST',
   );
+  await page.getByRole('button', { name: 'Accept result' }).click();
+  const accepted = await (await acceptance).json();
+  const retained = await (await fetch(`${base}/api/tasks/${first.id}`)).json();
+  assert.equal(retained.status, 'completed');
+  assert.equal(accepted.taskRevision, retained.taskRevision, 'Ready for immediate follow-up');
+  assert.notEqual(accepted.taskRevision, reviewed.taskRevision);
   assert.equal(await readFile(join(repo, 'source.txt'), 'utf8'), 'local work stays here\n');
 
   await page
