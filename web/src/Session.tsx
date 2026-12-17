@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -11,17 +12,39 @@ import type { Project } from './projects';
 import type { InboxItem } from './approvals';
 import { isTask, type Bootstrap } from './types';
 export type ChatDraft = { title: string; description: string; repositories: string[] };
-const Session = createContext<{
+type SessionValue = {
   projects?: Project[];
   plans?: ReadonlyMap<string, InboxItem>;
   draftFromChat?: (seed: ChatDraft) => void;
   bootstrap: Bootstrap | null;
   refresh: () => Promise<void>;
-}>({
+};
+const Session = createContext<SessionValue>({
   bootstrap: null,
   refresh: async () => {},
 });
-export const SessionProvider = Session.Provider;
+
+// Only reuse workspace-wide reads. Task previews, chats, decisions and
+// terminal state always use independent requests for the current view.
+type PageRead = { value?: unknown; at: number; pending?: Promise<unknown> };
+const PageReads = createContext<Map<string, PageRead> | null>(null);
+const reusable = new Set(['/api/memories', '/api/models', '/api/setup']);
+export function SessionProvider({ value, children }: { value: SessionValue; children: ReactNode }) {
+  const reads = useMemo(
+    () => new Map<string, PageRead>(),
+    [value.bootstrap?.token, value.bootstrap?.configRevision],
+  );
+  useEffect(() => {
+    const invalidate = () => reads.clear();
+    window.addEventListener('relay-data-change', invalidate);
+    return () => window.removeEventListener('relay-data-change', invalidate);
+  }, [reads]);
+  return (
+    <Session.Provider value={value}>
+      <PageReads.Provider value={reads}>{children}</PageReads.Provider>
+    </Session.Provider>
+  );
+}
 export function useSession() {
   return useContext(Session);
 }
@@ -51,10 +74,31 @@ export async function request<T = Record<string, unknown>>(
     );
   return value as T;
 }
+function readPage(reads: Map<string, PageRead>, path: string, token: string) {
+  const entry = reads.get(path) ?? { at: 0 };
+  reads.set(path, entry);
+  // A quick page switch should neither cancel a useful read nor start a
+  // duplicate one. An invalidated response only writes to its detached entry.
+  entry.pending ??= request(path, token)
+    .then((value) => {
+      entry.value = value;
+      entry.at = Date.now();
+      return value;
+    })
+    .finally(() => {
+      entry.pending = undefined;
+    });
+  return entry.pending;
+}
+
 export function useResource<T>(path: string | null, sessionToken?: string) {
-  const [data, setData] = useState<T | null>(null),
+  const pages = useContext(PageReads);
+  const cache = path && !sessionToken && reusable.has(path) ? pages : null;
+  const cached = path ? cache?.get(path) : undefined;
+  const fresh = cached?.value !== undefined && Date.now() - cached.at < 5000;
+  const [data, setData] = useState<T | null>(() => (fresh ? (cached.value as T) : null)),
     [error, setError] = useState(''),
-    [loading, setLoading] = useState(true);
+    [loading, setLoading] = useState(!fresh);
   const { bootstrap } = useSession(),
     token = sessionToken ?? bootstrap?.token,
     refreshRef = useRef<() => Promise<void>>(async () => {});
@@ -87,7 +131,9 @@ export function useResource<T>(path: string | null, sessionToken?: string) {
       const started = generation;
       controller = new AbortController();
       try {
-        const value = await request<T>(path!, token, undefined, 'GET', controller.signal);
+        const value = cache
+          ? ((await readPage(cache, path!, token!)) as T)
+          : await request<T>(path!, token, undefined, 'GET', controller.signal);
         if (alive && started === generation) {
           setData(value);
           setError('');
@@ -120,10 +166,10 @@ export function useResource<T>(path: string | null, sessionToken?: string) {
         setData(task as T);
       }
     }
-    setData(null);
+    setData(fresh ? (cached.value as T) : null);
     setError('');
-    setLoading(true);
-    void load();
+    setLoading(!fresh);
+    if (!fresh) void load();
     refreshRef.current = load;
     window.addEventListener('relay-data-change', changed);
     window.addEventListener('relay-task-update', updated);
@@ -138,7 +184,7 @@ export function useResource<T>(path: string | null, sessionToken?: string) {
       window.removeEventListener('relay-data-change', changed);
       window.removeEventListener('relay-task-update', updated);
     };
-  }, [path, token]);
+  }, [path, token, cache]);
   return { data, error, loading, refresh: () => refreshRef.current() };
 }
 export function useMutation() {

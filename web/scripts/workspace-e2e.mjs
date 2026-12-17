@@ -28,6 +28,41 @@ async function until(fn, label) {
   }
   throw Error('Timed out: ' + label + ' ' + output);
 }
+// Old tabs reconnect independently after a service restart. Saturate the
+// HTTP/1.1 pool before opening a new workspace in the same browser.
+async function checkNavigation(browser, origin) {
+  const context = await browser.newContext();
+  context.setDefaultTimeout(6000);
+  try {
+    const old = await context.newPage();
+    await old.goto(origin + '/api/health');
+    await old.evaluate(() => {
+      window.feeds = Array.from({ length: 6 }, () => new EventSource('/api/events'));
+      window.opened = 0;
+      for (const feed of window.feeds) feed.onopen = () => window.opened++;
+    });
+    await old.waitForFunction(() => window.opened >= 6);
+    const page = await context.newPage();
+    const paths = [];
+    page.on('request', (r) => paths.push(new URL(r.url()).pathname));
+    await page.goto(origin + '/#memory', { waitUntil: 'domcontentloaded' });
+    await page.locator('.memory-library button.primary:enabled').first().waitFor();
+    await page.waitForFunction(
+      () => !document.querySelector('.memory-library').textContent.includes('Loading memories'),
+    );
+    await page.locator('.app-nav [title="Agents"]').click();
+    await page.locator('.agent-profile input').first().waitFor();
+    await page.locator('.app-nav [title="Memory"]').click();
+    await page.locator('.memory-library').waitFor();
+    await page.locator('.app-nav [title="Agents"]').click();
+    await page.locator('.agent-profile input').first().waitFor();
+    assert.equal(paths.filter((path) => path === '/api/memories').length, 1);
+    assert.equal(paths.filter((path) => path === '/api/models').length, 1);
+    assert(!paths.includes('/api/outcomes'), 'Collapsed routing history should not load');
+  } finally {
+    await context.close();
+  }
+}
 try {
   const build = spawnSync('go', ['build', '-o', binary, './cmd/relay-go'], {
     cwd: join(root, 'go'),
@@ -119,6 +154,7 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
     demo: true,
   });
   browser = await chromium.launch({ executablePath: process.env.RELAY_CHROME, headless: true });
+  await checkNavigation(browser, origin);
   await auditContinuity(browser, origin, task);
   for (const [asset, contentType] of [
     ['theme.js', 'text/javascript'],

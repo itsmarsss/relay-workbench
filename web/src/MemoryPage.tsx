@@ -1,13 +1,15 @@
-import { useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import type { Project } from './projects';
 import { Markdown } from './Markdown';
 import { Modal } from './Modal';
 import { Notice, useMutation, useResource, useSession } from './Session';
-import { Icon, Select, matchesQuery, type ListOption } from './UI';
+import { Icon, Select, type ListOption } from './UI';
 import { MemoryEditor, type Edit } from './MemoryEditor';
-import { kindNames, memoryState, scopeNames, type Memory } from './memory';
+import { filterMemories, kindNames, memorySearchText, scopeNames, type Memory } from './memory';
 import type { Task } from './types';
 
+// Parsing and sanitizing a long Markdown entry can dominate a search keystroke.
+const MemoryMarkdown = memo(Markdown);
 const stateNames = {
   all: 'All',
   active: 'Active',
@@ -36,7 +38,10 @@ export function MemoryPage({ tasks = [] }: { tasks?: Task[] }) {
 function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; add: boolean }) {
   const { bootstrap } = useSession();
   const selected = tasks.find((t) => t.id === taskId);
-  const library = useResource<Memory[]>('/api/memories');
+  const [edit, setEdit] = useState<Edit | null>(add ? {} : null);
+  // Preview responses already contain the full selected records. Only fetch the
+  // whole library in this view when checking an edited record for conflicts.
+  const library = useResource<Memory[]>(!taskId || edit?.row ? '/api/memories' : null);
   const preview = useResource<{
     entries: Memory[];
     omitted: number;
@@ -47,55 +52,51 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
     })[];
   }>(selected ? '/api/tasks/' + encodeURIComponent(selected.id) + '/memories?details=1' : null);
   const mutation = useMutation();
-  const [edit, setEdit] = useState<Edit | null>(add ? {} : null);
   const [remove, setRemove] = useState<Memory | null>(null);
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState('');
   const [status, setStatus] = useState<keyof typeof stateNames>('all');
   const [notice, setNotice] = useState('');
   const [limit, setLimit] = useState(25);
-  const taskOptions: ListOption[] = tasks.map((t) => ({
-    value: t.id,
-    label: t.title,
-    detail: [t.repository?.name, t.id.slice(0, 8)].filter(Boolean).join(' · '),
-  }));
-  const repos = (bootstrap?.config.repositories || []).map((repo) => ({
-    value: repo.id,
-    label: repo.name,
-  }));
-  const titles = new Map(tasks.map((t) => [t.id, t.title]));
-  const projects = new Map(repos.map((r) => [r.value, r.label]));
-  function target(row: Memory) {
-    if (row.scope === 'global') return 'All work';
-    const label = (row.scope === 'project' ? projects : titles).get(row.targetId);
-    return label || 'Unavailable · ' + row.targetId.slice(0, 8);
-  }
-  const now = Date.now();
-  const sourceRows = selected ? preview.data?.entries : library.data;
-  const memoryTasks = new Set(
-    sourceRows?.filter((row) => row.scope === 'task').map((row) => row.targetId),
+  const taskOptions = useMemo<ListOption[]>(
+    () =>
+      tasks.map((t) => ({
+        value: t.id,
+        label: t.title,
+        detail: [t.repository?.name, t.id.slice(0, 8)].filter(Boolean).join(' · '),
+      })),
+    [tasks],
   );
-  const matches = (sourceRows || []).filter(
-    (row) =>
-      (!scope || row.scope === scope || row.scope + '/' + row.targetId === scope) &&
-      matchesQuery(
-        [
-          row.title,
-          row.content,
-          row.evidence,
-          kindNames[row.kind],
-          target(row),
-          row.targetId,
-          row.source?.provider,
-          row.source?.stage,
-          row.source?.taskId && titles.get(row.source.taskId),
-        ].join(' '),
-        query,
-      ),
+  const repos = useMemo(
+    () =>
+      (bootstrap?.config.repositories || []).map((repo) => ({
+        value: repo.id,
+        label: repo.name,
+      })),
+    [bootstrap?.config.repositories],
   );
-  const counts = { all: matches.length, active: 0, proposed: 0, disabled: 0, expired: 0 };
-  for (const row of matches) counts[memoryState(row, now)]++;
-  const visible = matches.filter((row) => status === 'all' || memoryState(row, now) === status);
+  const titles = useMemo(() => new Map(tasks.map((t) => [t.id, t.title])), [tasks]);
+  const projects = useMemo(() => new Map(repos.map((r) => [r.value, r.label])), [repos]);
+  const target = useCallback(
+    (row: Memory) => {
+      if (row.scope === 'global') return 'All work';
+      const label = (row.scope === 'project' ? projects : titles).get(row.targetId);
+      return label || 'Unavailable · ' + row.targetId.slice(0, 8);
+    },
+    [projects, titles],
+  );
+  const sourceRows = taskId ? preview.data?.entries : library.data;
+  const memoryTasks = useMemo(
+    () => new Set(sourceRows?.filter((row) => row.scope === 'task').map((row) => row.targetId)),
+    [sourceRows],
+  );
+  const searchText = useMemo(() => memorySearchText(target, titles), [target, titles]);
+  const { counts, visible, remaining } = filterMemories(
+    sourceRows || [],
+    searchText,
+    { query, scope, status, limit },
+    Date.now(),
+  );
   const missing = !!taskId && !selected;
   const failure = preview.error || library.error;
   function reset() {
@@ -120,8 +121,7 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
   }
   function updated(message: string) {
     setNotice(message);
-    void library.refresh();
-    if (selected) void preview.refresh();
+    void (selected ? preview : library).refresh();
   }
   function change(row: Memory, deleting: boolean) {
     setNotice('');
@@ -135,7 +135,7 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
         setRemove(null);
         updated(deleting ? 'Memory deleted.' : 'Memory disabled.');
       })
-      .catch(() => void library.refresh());
+      .catch(() => void (selected ? preview : library).refresh());
   }
   const editor = edit;
   return (
@@ -212,7 +212,10 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
               aria-label="Search memories"
               placeholder="Search titles, details, evidence or sources…"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setLimit(25);
+                setQuery(e.target.value);
+              }}
             />
             <Select
               label="Filter by scope"
@@ -235,7 +238,10 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
                     detail: 'Task · ' + task.detail,
                   })),
               ]}
-              onChange={setScope}
+              onChange={(value) => {
+                setLimit(25);
+                setScope(value);
+              }}
             />
           </div>
           {!selected && (
@@ -244,7 +250,10 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
                 <button
                   key={state}
                   aria-pressed={status === state}
-                  onClick={() => setStatus(state)}
+                  onClick={() => {
+                    setLimit(25);
+                    setStatus(state);
+                  }}
                 >
                   {stateNames[state]} <span>{counts[state]}</span>
                 </button>
@@ -279,8 +288,7 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
             </div>
           )}
           <div className="memory-list">
-            {visible.slice(0, limit).map((row) => {
-              const state = memoryState(row, now);
+            {visible.map(({ row, state }) => {
               const origin = row.source?.taskId && titles.get(row.source.taskId);
               return (
                 <article className="memory-entry" key={row.id}>
@@ -292,7 +300,7 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
                   </div>
                   <h2>{row.title}</h2>
                   {state === 'active' ? (
-                    <Markdown text={row.content} breaks />
+                    <MemoryMarkdown text={row.content} breaks parentHeading={2} />
                   ) : (
                     <p className="memory-raw">{row.content}</p>
                   )}
@@ -367,9 +375,9 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
               );
             })}
           </div>
-          {visible.length > limit && (
+          {remaining > 0 && (
             <button className="memory-load" onClick={() => setLimit(limit + 25)}>
-              Show more · {visible.length - limit} remaining
+              Show more · {remaining} remaining
             </button>
           )}
         </>

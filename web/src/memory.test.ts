@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   expiryValue,
+  filterMemories,
   localExpiry,
   memoryPayload,
+  memorySearchText,
   memoryState,
   newDraft,
   type Memory,
@@ -75,4 +77,61 @@ test('local expiry round-trips the original offset and refuses invalid or past d
   assert.equal(memoryState({ ...task, expiresAt: new Date(now).toISOString() }, now), 'expired');
   assert.equal(memoryState({ ...task, expiresAt: 'invalid' }, now), 'expired');
   assert.throws(() => memoryPayload(task, '2029-01-01T00:00', task, true, now), /future/);
+});
+
+test('library search indexes only scoped results and recognizes updated text and names', () => {
+  const rows: Memory[] = [
+    task,
+    { ...task, id: 'elsewhere', targetId: 'other' },
+    { ...task, id: 'global', scope: 'global', targetId: '' },
+  ];
+  let reads = 0;
+  const index = (name: string) =>
+    memorySearchText(
+      () => {
+        reads++;
+        return name;
+      },
+      new Map([['billing', 'Payments workflow']]),
+    );
+  const search = index('Currency');
+  const filters = { query: '  ', scope: '', status: 'all' as const, limit: 25 };
+  assert.equal(filterMemories(rows, search, filters, now).counts.all, 3);
+  assert.equal(reads, 0);
+  filters.scope = 'task/billing';
+  filters.query = 'WORKFLOW Currency  calculation\tfinal';
+  assert.equal(filterMemories(rows, search, filters, now).visible[0]?.row, task);
+  filters.query = 'currency total';
+  assert.equal(filterMemories(rows, search, filters, now).counts.all, 1);
+  assert.equal(reads, 1);
+  const changed = { ...task, content: 'Changed', revision: 4 };
+  assert.equal(filterMemories([changed], search, filters, now).counts.all, 0);
+  assert.equal(filterMemories(rows, index('Renamed'), filters, now).counts.all, 0);
+});
+
+test('paging limits rendered entries without truncating counts or reordering the preview', () => {
+  const rows: Memory[] = Array.from({ length: 2000 }, (_, i) => ({
+    ...task,
+    id: String(i),
+    status: i % 4 === 1 ? 'disabled' : 'active',
+    approvedRevision: i % 4 === 2 ? 0 : task.revision,
+    expiresAt: i % 4 === 3 ? new Date(now + 1000).toISOString() : null,
+  }));
+  const search = memorySearchText(() => '', new Map());
+  const filters = { query: '', scope: 'task', status: 'active' as const, limit: 25 };
+  const before = filterMemories(rows, search, filters, now);
+  assert.deepEqual(before.counts, {
+    all: 2000,
+    active: 1000,
+    disabled: 500,
+    proposed: 500,
+    expired: 0,
+  });
+  assert.equal(before.remaining, 975);
+  assert.equal(before.visible.length, 25);
+  assert.equal(before.visible[1]?.row.id, '3');
+  const after = filterMemories(rows, search, filters, now + 1000);
+  assert.equal(after.counts.expired, 500);
+  assert.equal(after.remaining, 475);
+  assert.equal(after.visible[1]?.row.id, '4');
 });

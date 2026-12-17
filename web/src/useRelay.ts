@@ -110,7 +110,7 @@ export function useRelay() {
       throw failure;
     }
   }
-  async function updateConfig(revision: string, config: RelayConfig): Promise<void> {
+  async function updateConfig(revision: string, config: RelayConfig) {
     if (!bootstrap) throw new Error('Relay is still connecting.');
     try {
       const result = await saveConfig(bootstrap.token, revision, config);
@@ -118,6 +118,7 @@ export function useRelay() {
         current ? { ...current, config: result.config, configRevision: result.revision } : current,
       );
       void refreshRef.current();
+      return result;
     } catch (failure) {
       void refreshRef.current();
       throw failure;

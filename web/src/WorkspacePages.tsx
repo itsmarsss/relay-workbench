@@ -4,54 +4,81 @@ import { UpdateSettings } from './UpdateSettings';
 import { ConnectAgent } from './ConnectAgent';
 import { SetupList } from './SetupList';
 import { RoutingEvidence } from './WorkflowInsights';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Select, ProviderIcon, ProviderName, providerName } from './UI';
-import { Notice, useMutation, useResource, useSession, request } from './Session';
-import type { RelayConfig, Bootstrap } from './types';
+import { Notice, useMutation, useResource, useSession } from './Session';
+import type { RelayConfig } from './types';
 import { asObject } from './task-data';
 import { stageNames } from './presentation';
 import { agentState as catalogState, agentStateLabel } from './agents';
 const providers = ['codex', 'claude', 'pi'];
+type SavedConfig = { config: RelayConfig; revision: string };
 export function SettingsPage({
   onSave,
   mode = 'settings',
 }: {
   mode?: 'settings' | 'agents';
-  onSave: (revision: string, config: RelayConfig) => Promise<void>;
+  onSave: (revision: string, config: RelayConfig) => Promise<SavedConfig>;
 }) {
   const { bootstrap } = useSession();
   const catalog = useModelCatalog();
-  const [snapshot, setSnapshot] = useState(() => (bootstrap ? structuredClone(bootstrap) : null)),
-    [config, setConfig] = useState(() => snapshot?.config),
+  // All edits replace a top-level field. Reuse the immutable bootstrap until the
+  // first edit and never clone or serialize every repository just to render.
+  const [draft, setDraft] = useState<{ base: SavedConfig; changes: Record<string, unknown> }>(),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState('');
-  if (!config || !snapshot) return <p role="status">Loading settings…</p>;
+  const config = useMemo(
+    () => (draft ? { ...draft.base.config, ...draft.changes } : bootstrap?.config),
+    [draft, bootstrap?.config],
+  );
+  useEffect(() => {
+    if (message !== 'Settings saved.') return;
+    const timer = window.setTimeout(() => setMessage(''), 4000);
+    return () => window.clearTimeout(timer);
+  }, [message]);
+  if (!config || !bootstrap) return <p role="status">Loading settings…</p>;
+  const base = draft?.base ?? { config: bootstrap.config, revision: bootstrap.configRevision };
   function update(key: string, value: unknown) {
-    setConfig((current) => (current ? { ...current, [key]: value } : current));
+    setMessage('');
+    setDraft((current) => {
+      const changes = { ...current?.changes, [key]: value };
+      if (!busy && JSON.stringify(value) === JSON.stringify(base.config[key])) delete changes[key];
+      return Object.keys(changes).length ? { base, changes } : undefined;
+    });
   }
   const agents = asObject(config.harnesses) || {},
     routing = asObject(config.routing) || {};
   // Whether each agent's CLI actually answers, from the model catalog.
   function agentState(id: string, on: boolean) {
-    return catalogState(catalog.data?.[id], on, !!catalog.data);
+    return catalogState(catalog.data?.[id], on, !!catalog.data || !!catalog.error);
   }
   // The agent a stage routed to a missing one falls back to.
   const fallbackAgent = ['claude', 'codex', 'pi'].find(
     (id) => agentState(id, asObject(agents[id])?.enabled !== false) === 'ready',
   );
   // Save only appears when something here differs from what is saved.
-  const dirty = JSON.stringify(config) !== JSON.stringify(snapshot.config);
+  const dirty = !!draft;
   function save() {
-    if (!config || !snapshot) return;
+    if (!config || !draft || busy) return;
     setBusy(true);
     setMessage('');
-    void onSave(snapshot.configRevision, config)
-      .then(async () => {
-        const next = await request<Bootstrap>('/api/bootstrap');
-        setSnapshot(next);
-        setConfig(next.config);
+    void onSave(base.revision, config)
+      .then((saved) => {
+        // Keep changes made while the request was in flight, on the revision
+        // returned by the write itself. A second bootstrap could race another edit.
+        setDraft((current) => {
+          if (!current || current === draft) return undefined;
+          const changes = { ...current.changes };
+          for (const [key, value] of Object.entries(changes)) {
+            if (
+              value === config[key] ||
+              JSON.stringify(value) === JSON.stringify(saved.config[key])
+            )
+              delete changes[key];
+          }
+          return Object.keys(changes).length ? { base: saved, changes } : undefined;
+        });
         setMessage('Settings saved.');
-        window.setTimeout(() => setMessage(''), 4000);
       })
       .catch((e) => setMessage(e.message))
       .finally(() => setBusy(false));
@@ -350,10 +377,19 @@ export function SettingsPage({
       )}
       {(dirty || message) && (
         <div className="settings-save-bar" role="region" aria-label="Unsaved settings">
-          <span role="status">{dirty ? 'Unsaved changes' : message}</span>
+          <span role="status">
+            {dirty && (!message || message === 'Settings saved.') ? 'Unsaved changes' : message}
+          </span>
           {dirty && (
             <>
-              <button type="button" disabled={busy} onClick={() => setConfig(snapshot.config)}>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setDraft(undefined);
+                  setMessage('');
+                }}
+              >
                 Discard
               </button>
               <button className="primary" disabled={busy} onClick={save}>
@@ -372,25 +408,44 @@ export function useModelCatalog(enabled = true) {
   >(enabled ? '/api/models' : null);
 }
 
-export function ModelSelect({
-  provider,
-  value,
-  onChange,
-  sharedCatalog,
-}: {
+type ModelProps = {
   provider: string;
   value: string;
   onChange: (value: string) => void;
-  sharedCatalog?: ReturnType<typeof useModelCatalog>;
-}) {
-  const localCatalog = useModelCatalog(!sharedCatalog);
-  const { data, refresh, error } = sharedCatalog ?? localCatalog;
+};
+type ModelCatalog = ReturnType<typeof useModelCatalog>;
+
+export function ModelSelect({
+  sharedCatalog,
+  ...props
+}: ModelProps & { sharedCatalog?: ModelCatalog }) {
+  return sharedCatalog ? (
+    <ModelControl {...props} catalog={sharedCatalog} />
+  ) : (
+    <StandaloneModelSelect {...props} />
+  );
+}
+
+function StandaloneModelSelect(props: ModelProps) {
+  const catalog = useModelCatalog();
+  return <ModelControl {...props} catalog={catalog} />;
+}
+
+function ModelControl({
+  provider,
+  value,
+  onChange,
+  catalog,
+}: ModelProps & { catalog: ModelCatalog }) {
   const mutation = useMutation();
-  const catalog = data?.[provider];
-  const options = [
-    { value: '', label: 'Provider default' },
-    ...(catalog?.models || []).map((model) => ({ value: model.id, label: model.name })),
-  ];
+  const entry = catalog.data?.[provider];
+  const options = useMemo(
+    () => [
+      { value: '', label: 'Provider default' },
+      ...(entry?.models || []).map((model) => ({ value: model.id, label: model.name })),
+    ],
+    [entry],
+  );
   return (
     <div className="model-control">
       <Select
@@ -403,14 +458,9 @@ export function ModelSelect({
       <button
         type="button"
         className="text-button"
-        title={catalog?.error || error || 'Refresh available models'}
+        title={mutation.error || entry?.error || catalog.error || 'Refresh available models'}
         disabled={mutation.busy}
-        onClick={() =>
-          void mutation
-            .run('/api/models/discover', { force: true })
-            .then(refresh)
-            .catch(() => {})
-        }
+        onClick={() => void mutation.run('/api/models/discover', { force: true }).catch(() => {})}
       >
         Refresh
       </button>

@@ -275,25 +275,30 @@ export function RoutingEvidence({
   onApply: (stage: string, provider: string) => void;
 }) {
   const [repository, setRepository] = useState('');
+  const [open, setOpen] = useState(false);
   const data = useResource<Outcomes>(
-    '/api/outcomes' + (repository ? '?repositoryId=' + encodeURIComponent(repository) : ''),
+    open
+      ? '/api/outcomes' + (repository ? '?repositoryId=' + encodeURIComponent(repository) : '')
+      : null,
   );
   return (
-    <details className="routing-evidence">
+    <details className="routing-evidence" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>Routing evidence</summary>
       <p className="form-note">
         Observed results from real runs. Recommendations require three settled runs across two tasks
         with the currently configured model.
       </p>
-      <Select
-        label="Evidence repository"
-        value={repository}
-        onChange={setRepository}
-        options={[
-          { value: '', label: 'All repositories' },
-          ...config.repositories.map((repo) => ({ value: repo.id, label: repo.name })),
-        ]}
-      />
+      {open && (
+        <Select
+          label="Evidence repository"
+          value={repository}
+          onChange={setRepository}
+          options={[
+            { value: '', label: 'All repositories' },
+            ...config.repositories.map((repo) => ({ value: repo.id, label: repo.name })),
+          ]}
+        />
+      )}
       {data.error && <Notice>{data.error}</Notice>}
       {!data.data?.rows.length ? (
         <p className="placeholder">

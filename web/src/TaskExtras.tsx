@@ -353,12 +353,14 @@ function TaskEditor({ task, onClose }: { task: FullTask; onClose: () => void }) 
           workflow to planning for a new approval.
         </p>
       )}
-      <details>
-        <summary>Agent and execution overrides</summary>
-        {bootstrap && (
-          <AgentSettings config={bootstrap.config} value={agents} onChange={setAgents} />
-        )}
-      </details>
+      {bootstrap && (
+        <AgentSettings
+          summary="Agent and execution overrides"
+          config={bootstrap.config}
+          value={agents}
+          onChange={setAgents}
+        />
+      )}
     </Modal>
   );
 }

@@ -132,7 +132,7 @@ try {
     assert.equal(await form.getByRole('textbox').count(), 1);
     assert.match(await form.innerText(), /codex/i);
     assert.deepEqual(await page.evaluate(() => window.calls), []);
-    if (view === 'task') assert.equal(await page.evaluate(() => window.modelRequests), 1);
+    assert.equal(await page.evaluate(() => window.modelRequests), 0);
     const fill = button('Fill with AI');
     const stop = button('Stop filling');
     let attempts = 0;
@@ -205,6 +205,12 @@ try {
     await page.getByText('Original input', { exact: true }).click();
     await page.locator('details[open]').getByText(input, { exact: true }).waitFor();
     await textbox(label).fill('Reviewed and edited');
+    if (view === 'task') {
+      await page.getByText('Agents and execution', { exact: true }).click();
+      await page.getByRole('spinbutton', { name: /Stage budget/ }).waitFor();
+      await page.waitForFunction(() => window.modelRequests > 0);
+      assert.equal(await page.evaluate(() => window.modelRequests), 1);
+    }
     assert.equal(await page.evaluate(() => window.calls.length), attempts);
     assert.equal(await page.evaluate(() => window.submitted), undefined);
     assert.deepEqual(failures, []);

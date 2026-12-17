@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Select, ProviderIcon, providerName } from './UI';
 import { stageNames } from './presentation';
 import { EffortSelect, ModelSelect, useModelCatalog } from './WorkspacePages';
@@ -28,18 +29,28 @@ const stages = [
   ['implement', stageNames.implement, 'Source changes and supervised verification'],
   ['review', stageNames.review, 'Independent review of the result'],
 ];
-export function AgentSettings({
-  config,
-  value,
-  onChange,
-}: {
+type Props = {
   config: RelayConfig;
   value: AgentOptions;
   onChange: (next: AgentOptions) => void;
-}) {
+};
+
+export function AgentSettings({ summary, ...props }: Props & { summary: string }) {
+  // Mount on first use. Keep edited number fields in the form for native
+  // validation even when the section closes, but stop catalog polling.
+  const [open, setOpen] = useState<boolean | null>(null);
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>{summary}</summary>
+      {open !== null && <AgentFields {...props} active={open} />}
+    </details>
+  );
+}
+
+function AgentFields({ config, value, onChange, active }: Props & { active: boolean }) {
   const routing = asObject(config.routing) || {};
   // Which agents answer on this machine, as on the Agents page.
-  const catalog = useModelCatalog();
+  const catalog = useModelCatalog(active);
   // Only a missing CLI counts; one Relay could not check may still run the stage.
   const unavailable = (id: string) =>
     asObject(asObject(config.harnesses)?.[id])?.enabled === false ||

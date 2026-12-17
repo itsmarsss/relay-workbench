@@ -586,10 +586,12 @@ export function DraftComposer({
         <input type="checkbox" checked={demo} onChange={(event) => setDemo(event.target.checked)} />
         Demo · simulated agents, no repository commands
       </label>
-      <details>
-        <summary>Agents and execution</summary>
-        <AgentSettings config={config} value={agents} onChange={setAgents} />
-      </details>
+      <AgentSettings
+        summary="Agents and execution"
+        config={config}
+        value={agents}
+        onChange={setAgents}
+      />
       <details>
         <summary>Repository and dependency overrides</summary>
         <p className="form-note">JSON keys: dependencies, repositorySettings.</p>

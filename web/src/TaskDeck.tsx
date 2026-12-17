@@ -307,11 +307,6 @@ export function TaskDeck({
     [editing, setEditing] = useState(false),
     [peek, setPeek] = useState<{ taskId: string; view: TaskView } | null>(null),
     [now, setNow] = useState(Date.now);
-  // Alternating the attribute restarts the fade when the workspace or its contents change,
-  // without remounting tiles that hold drag and focus state.
-  const view = `${active.id}:${active.mode}`;
-  const [swap, setSwap] = useState({ view, count: 0 });
-  if (swap.view !== view) setSwap({ view, count: swap.count + 1 });
   const live = active.mode === 'live',
     groups = live ? liveGroups(tasks, 6, spotlight) : [],
     items = panes(active.root),
@@ -546,11 +541,7 @@ export function TaskDeck({
       <p className="sr-only" role="status">
         {announcement}
       </p>
-      <div
-        ref={canvas}
-        className={`canvas deck-canvas ${grid ? 'is-grid' : 'is-freeform'}`}
-        data-swap={swap.count ? swap.count % 2 : undefined}
-      >
+      <div ref={canvas} className={`canvas deck-canvas ${grid ? 'is-grid' : 'is-freeform'}`}>
         {loading ? (
           <p role="status" className="form-note">
             Loading tasks…

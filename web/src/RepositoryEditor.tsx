@@ -45,7 +45,7 @@ export function RepositoryEditor({
   config: RelayConfig;
   revision: string;
   profile?: RepositoryProfile;
-  onSave: (revision: string, config: RelayConfig) => Promise<void>;
+  onSave: (revision: string, config: RelayConfig) => Promise<unknown>;
   onClose: () => void;
 }) {
   const [id] = useState(() => profile?.id || crypto.randomUUID()),

@@ -23,6 +23,67 @@ export function memoryState(row: Memory, now: number) {
   return row.status;
 }
 
+// Rows are immutable API snapshots. Index their long text only when a search
+// actually needs it. The page replaces this lookup when target names change.
+export function memorySearchText(
+  target: (row: Memory) => string,
+  titles: ReadonlyMap<string, string>,
+) {
+  const index = new WeakMap<Memory, string>();
+  return (row: Memory) => {
+    let text = index.get(row);
+    if (text === undefined) {
+      text = [
+        row.title,
+        row.content,
+        row.evidence,
+        kindNames[row.kind],
+        target(row),
+        row.targetId,
+        row.source?.provider,
+        row.source?.stage,
+        row.source?.taskId && titles.get(row.source.taskId),
+      ]
+        .join(' ')
+        .toLocaleLowerCase();
+      index.set(row, text);
+    }
+    return text;
+  };
+}
+
+// Count the whole result set, but only materialize the current page. Recheck
+// expiry on each pass even if the server hasn't returned a new revision.
+export function filterMemories(
+  rows: readonly Memory[],
+  searchText: (row: Memory) => string,
+  filters: {
+    query: string;
+    scope: string;
+    status: 'all' | ReturnType<typeof memoryState>;
+    limit: number;
+  },
+  now: number,
+) {
+  const { query, scope, status, limit } = filters;
+  const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const counts = { all: 0, active: 0, proposed: 0, disabled: 0, expired: 0 };
+  const visible: { row: Memory; state: ReturnType<typeof memoryState> }[] = [];
+  for (const row of rows) {
+    if (scope && row.scope !== scope && row.scope + '/' + row.targetId !== scope) continue;
+    if (words.length) {
+      const text = searchText(row);
+      if (!words.every((word) => text.includes(word))) continue;
+    }
+    const state = memoryState(row, now);
+    counts.all++;
+    counts[state]++;
+    if (visible.length < limit && (status === 'all' || status === state))
+      visible.push({ row, state });
+  }
+  return { counts, visible, remaining: counts[status] - visible.length };
+}
+
 export function localExpiry(iso: string | null) {
   if (!iso) return '';
   const time = new Date(iso);

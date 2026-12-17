@@ -1080,12 +1080,7 @@ export function TaskPage({
               </button>
             ))}
           </nav>
-          <motion.div
-            key={tab}
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.16 }}
-          >
+          <div key={tab}>
             {tab === 'overview' ? (
               <div className="task-overview">
                 <ForkLinks task={task as FullTask} />
@@ -1109,7 +1104,7 @@ export function TaskPage({
                 />
               </div>
             )}
-          </motion.div>
+          </div>
         </div>
         <TaskSidebar task={task as FullTask} />
       </div>

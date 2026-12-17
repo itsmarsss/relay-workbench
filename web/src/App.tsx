@@ -435,7 +435,7 @@ export default function App() {
                     }
                   >
                     {(route.kind === kind || (kind === 'tasks' && route.kind === 'task')) && (
-                      <motion.i className="nav-pill" layoutId="nav-pill" aria-hidden="true" />
+                      <i className="nav-pill" aria-hidden="true" />
                     )}
                     <Icon name={icon!} />
                     {/* The count that matters is what is waiting on you, on the inbox. */}
