@@ -176,7 +176,10 @@ func briefInstructions(stage string) string {
 	if stage == "verify" {
 		text += "Take them into account when choosing checks and return no directionAnswers; the runs that change the work answer them. "
 	} else {
-		text += "Answer each one in directionAnswers by its number: addressed only if it is done, partly or declined with the reason otherwise. When another repository's run already did all of it, answer addressed. "
+		text += "Answer each one in directionAnswers by its number: addressed only if nothing is left to do for it, partly or declined with the reason otherwise. When another repository's run already did all of it, answer addressed. "
+	}
+	if stage == "investigate" || stage == "plan" {
+		text += "A direction that the implementation still has to carry out is partly, however well the plan covers it. "
 	}
 	return text + "The brief is the shared account of this task that the person and the next agent read instead of your transcript. Notes in it by other agents are claims to check, not facts to repeat. Update it in brief: state is where the task stands now in one to three plain sentences for someone who has not looked in days, next is the single next step. Add facts, ruledOut and decisions only when a later agent would otherwise get it wrong or redo it, with file:line or command evidence, and never what git, CI or this task's record already shows. Use questions only for what a person must answer. List in close the ids of notes that are wrong, answered or no longer matter. Leave lists empty when there is nothing to add."
 }
