@@ -188,6 +188,17 @@ func TestStuckSaysWhy(t *testing.T) {
 	reading := record(t, "c", fields{"status": "running", "stage": "verify", "messages": []any{message}, "attempts": attempts})
 	only(t, Build([]Record{reading}, live(map[string]string{"c": ago(1)})), Working)
 
+	// Triage hands work out and never answers.
+	message["attemptId"] = "triage-60"
+	picked := record(t, "e", fields{"status": "running", "stage": "investigate", "messages": []any{message}, "attempts": []any{run("triage", "complete", "complete", 60, nil), run("investigate", "running", "", 1, nil)}})
+	only(t, Build([]Record{picked}, live(map[string]string{"e": ago(1)})), Working)
+	// A standing direction is shown again to the next run; what the last one answered still counts.
+	message["outcome"], message["standing"], message["attemptId"] = "addressed", true, "verify-1"
+	standing := record(t, "f", fields{"status": "running", "stage": "review", "messages": []any{message}, "attempts": []any{run("implement", "complete", "complete", 60, fields{"messageIds": []any{"m1"}}), run("review", "running", "", 1, nil)}})
+	if item = only(t, Build([]Record{standing}, live(nil)), Changed); !strings.Contains(texts(item.Changes), "Direction 1 done") {
+		t.Fatalf("standing answer lost: %s", texts(item.Changes))
+	}
+
 	quiet := record(t, "d", fields{"status": "running", "stage": "implement", "attempts": []any{run("implement", "running", "", 45, nil)}})
 	input := live(nil)
 	if item = only(t, Build([]Record{quiet}, input), Quiet); item.Reasons[0] != "The agent has shown no activity for 50 minutes." {

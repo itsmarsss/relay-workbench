@@ -276,10 +276,17 @@ func runEvent(run map[string]any) (event, bool) {
 }
 
 func (r *Record) readDirections(task map[string]any, rows []direction.Entry) {
-	finished := map[string]string{}
+	// When the run that saw a direction ended. Triage only picks agents and is told not to answer. A
+	// standing direction is shown to every run, so its answer dates from the last one that ended.
+	finished, answered := map[string]string{}, map[string]string{}
 	for _, value := range array(task["attempts"]) {
-		if run := object(value); text(run["status"]) == "complete" {
-			finished[text(run["id"])] = text(run["finishedAt"])
+		run := object(value)
+		if text(run["status"]) != "complete" || text(run["stage"]) == "triage" {
+			continue
+		}
+		finished[text(run["id"])] = text(run["finishedAt"])
+		for _, id := range array(run["messageIds"]) {
+			answered[text(id)] = text(run["finishedAt"])
 		}
 	}
 	for _, row := range rows {
@@ -288,6 +295,9 @@ func (r *Record) readDirections(task map[string]any, rows []direction.Entry) {
 		note := Sentence(row.Note, 160)
 		if note == "" {
 			note = "“" + Sentence(row.Text, 120) + "”"
+		}
+		if e.at == "" && row.State != direction.Shown {
+			e.at = answered[row.ID]
 		}
 		switch row.State {
 		case direction.Queued:
