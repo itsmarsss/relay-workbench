@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -59,7 +60,7 @@ func TestCatchUpNeedsExactlyWhatTheInboxHolds(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	items, err := app.inboxItems(t.Context())
+	items, err := app.inboxItems(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,18 +214,18 @@ func BenchmarkCatchUp(b *testing.B) {
 	app, _ := benchmarkBoard(b)
 	catchUpView(b, app)
 	b.Run("unchanged", func(b *testing.B) {
-		for b.Loop() {
+		for range b.N {
 			catchUpView(b, app)
 		}
 	})
 	b.Run("after-restart", func(b *testing.B) {
-		for b.Loop() {
+		for range b.N {
 			app.taskList.byID = nil
 			catchUpView(b, app)
 		}
 	})
 	b.Run("mark-all-seen", func(b *testing.B) {
-		for b.Loop() {
+		for range b.N {
 			body := `{"at":"` + catchup.Stamp(time.Now()) + `"}`
 			if response := requestBody(app, "POST", "/api/catch-up/seen", hex.EncodeToString(app.token[:]), "", "", "application/json", body); response.Code != 200 {
 				b.Fatal(response.Body)
@@ -232,7 +233,7 @@ func BenchmarkCatchUp(b *testing.B) {
 		}
 	})
 	b.Run("task-list", func(b *testing.B) {
-		for b.Loop() {
+		for range b.N {
 			request(app, "GET", "/api/tasks", "127.0.0.1:4311", "", "")
 		}
 	})
