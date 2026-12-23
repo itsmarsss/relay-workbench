@@ -1,0 +1,189 @@
+/* The brief: where a task stands and why, then what was said to its agents. */
+.brief-written {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.brief-state {
+  max-width: 80ch;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.brief-source {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.brief > dl {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.brief > dl > div {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 14px;
+}
+.brief dt {
+  color: var(--muted);
+}
+.brief dd {
+  max-width: 80ch;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.brief dd small,
+.brief dd > small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+.brief dd :is(ul, ol) {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.brief .brief-decisions > li {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.brief-by,
+.brief-decisions time {
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+.steer > h2 {
+  margin: 0 0 10px;
+}
+.steer textarea {
+  width: 100%;
+  resize: vertical;
+}
+.steer-when {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 8px 0 0;
+  padding: 0;
+  border: 0;
+  font-size: 13px;
+}
+.steer-when label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+}
+.steer-hint,
+.steer-sent {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.steer-sent:empty {
+  display: none;
+}
+.steer-agent {
+  margin-top: 8px;
+  font-size: 13px;
+}
+.steer-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+.steer-footer > button:last-child {
+  margin-left: auto;
+}
+.steer-footer .check-row {
+  padding: 0;
+}
+.direction-ledger {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.steer > h2 + .direction-ledger {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.direction-ledger h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+.direction-ledger ul + h3 {
+  margin-top: 14px;
+}
+.direction-ledger ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.direction-ledger li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  padding: 7px 0;
+  font-size: 13px;
+}
+.direction-ledger li + li {
+  border-top: 1px solid var(--line);
+}
+.direction-number {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.direction-ledger .clamped-text {
+  margin: 0;
+}
+.direction-ledger li > button {
+  margin-top: -4px;
+}
+.steer .direction-ledger .clamped-text p {
+  margin: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.direction-ledger .direction-receipt {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.direction-receipt strong {
+  font-weight: 600;
+  color: var(--text);
+}
+.direction-receipt[data-tone='done'] strong {
+  color: var(--success);
+}
+.direction-receipt[data-tone='open'] strong {
+  color: var(--status-attention-ink);
+}
+@media (max-width: 640px) {
+  .brief > dl > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}
+/* Aligned with the text it extends, not with its own padding. */
+:is(.brief dd, .direction-ledger) > .text-button {
+  margin-left: -6px;
+}

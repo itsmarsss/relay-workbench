@@ -49,6 +49,27 @@ export async function auditTaskQueue(parent, origin) {
       },
     }));
     await page.route('**/api/inbox', (route) => route.fulfill({ json: { items } }));
+    await page.route('**/api/catch-up', (route) =>
+      route.fulfill({
+        json: {
+          at: new Date().toISOString(),
+          groups: [
+            {
+              id: 'needsYou',
+              items: tasks.map((task) => ({
+                taskId: task.id,
+                title: task.title,
+                repositories: [],
+                status: task.status,
+                state: '',
+                changes: [],
+                asks: [{ kind: 'plan', question: 'Choose an approach.', ifNothing: '', since: '' }],
+              })),
+            },
+          ],
+        },
+      }),
+    );
     await page.goto(origin + '/#overview');
     const focus = page.getByRole('group', { name: 'Focus on a repository' });
     const website = focus.getByRole('button', { name: /Website/ });
@@ -56,7 +77,9 @@ export async function auditTaskQueue(parent, origin) {
     await page.waitForURL('**/#overview?repo=site');
     await page.reload();
     await focus.locator('[aria-pressed=true]').filter({ hasText: 'Website' }).waitFor();
-    await button(/^Need you/).click();
+    // Catch-up narrows with the filter, and leads to the same tasks on the board.
+    await page.getByRole('region', { name: 'Needs you 12' }).waitFor();
+    await page.getByRole('link', { name: 'All waiting tasks' }).click();
     await page.locator('.task-card').nth(11).waitFor();
     assert.equal(await page.locator('.task-card').count(), 12);
     await page.goBack();

@@ -17,6 +17,7 @@ import (
 
 	"relay.local/relay/internal/assistant"
 	"relay.local/relay/internal/attachments"
+	"relay.local/relay/internal/catchup"
 	"relay.local/relay/internal/projects"
 	"relay.local/relay/internal/store"
 	"relay.local/relay/internal/task"
@@ -287,6 +288,16 @@ func TestProjectArchiveRejectsUnknownData(t *testing.T) {
 	} {
 		if _, err := newSanitizer().record(record); err == nil {
 			t.Fatal("accepted malformed project archive")
+		}
+	}
+}
+
+// What a person has seen belongs to the instance they looked at. Imported tasks are read-only history
+// and never reach catch-up, so their markers are dropped like other local state.
+func TestImportDropsWhatWasSeen(t *testing.T) {
+	for _, key := range []string{store.SeenPrefix + strings.Repeat("a", 32), catchup.BaselineKey} {
+		if result, err := newSanitizer().record(store.TransferRecord{Kind: "meta", ID: key, Value: "2026-01-01T00:00:00.000Z"}); err != nil || result != nil {
+			t.Fatalf("%s imported: %v %v", key, result, err)
 		}
 	}
 }

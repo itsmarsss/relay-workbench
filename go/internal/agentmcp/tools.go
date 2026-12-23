@@ -91,6 +91,12 @@ func definitions() []Tool {
 				"includeEmpty": boolean("Include columns with no cards."),
 				"limit":        integer("Cards per column, 25 by default.", 1, 500),
 			})},
+		{Name: "catch_up", ReadOnly: true, Run: runCatchUp,
+			Description: "Read what happened since the person last looked: tasks that need them (with the exact question, how long it has waited and what happens if nobody answers), what changed, what is being worked on and what looks stuck. Each task appears once. Use it to brief a returning person. Reading this marks nothing as seen.",
+			Schema: schema(map[string]any{
+				"group": choice("Only this group.", "needsYou", "changed", "working", "quiet"),
+				"limit": integer("Tasks per group, 10 by default.", 1, 50),
+			})},
 		{Name: "list_projects", ReadOnly: true, Run: runListProjects,
 			Description: "Discover planning projects, owners, goals, link counts and current revisions. Projects can span multiple repositories or have no repository. Use the id and revision together to add a new draft.",
 			Schema: schema(map[string]any{

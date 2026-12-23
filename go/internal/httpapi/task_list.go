@@ -4,23 +4,32 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"os"
 	"sync"
 
+	"relay.local/relay/internal/catchup"
 	"relay.local/relay/internal/storage"
 	"relay.local/relay/internal/store"
 	"relay.local/relay/internal/tasksummary"
 )
 
-// Store only projections of the latest snapshot. The revision covers the
-// entire persisted task, including edits that don't change updatedAt.
+// Store only projections of the latest snapshot, each with the version of the
+// stored task it was read from. Any write to a task gives it a new version,
+// including edits that don't change updatedAt.
 type taskListCache struct {
-	mu         sync.Mutex
-	byRevision map[string]taskProjection
+	mu   sync.Mutex
+	byID map[string]cachedProjection
+}
+
+type cachedProjection struct {
+	version int
+	taskProjection
 }
 
 type taskProjection struct {
 	summary map[string]any
 	usage   storage.UsageTarget
+	catchup catchup.Record
 }
 
 func projectTask(raw store.Task, revision string) (taskProjection, error) {
@@ -46,34 +55,43 @@ func projectTask(raw store.Task, revision string) (taskProjection, error) {
 			summary[key] = item
 		}
 	}
-	return taskProjection{summary, storage.UsageTarget{ID: id, Paths: workspaceDirectories(value), Stamp: text(value["updatedAt"])}}, nil
+	return taskProjection{summary, storage.UsageTarget{ID: id, Paths: workspaceDirectories(value), Stamp: text(value["updatedAt"])}, catchup.New(value, summary, revision)}, nil
 }
 
 func (s *Server) taskProjections() ([]taskProjection, error) {
 	cache := &s.taskList
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
-	// Release the database lock before decoding histories. Other tabs and
-	// workspace size requests share the same projections.
-	rows, err := s.store.All()
+	// Histories run to hundreds of kilobytes each, so only tasks written since
+	// the last read are loaded. Other tabs, workspace sizes and catch-up share
+	// the same projections. A write between listing and reading a task only
+	// means it is read once more next time.
+	rows, err := s.store.TaskVersions()
 	if err != nil {
 		return nil, err
 	}
-	next := make(map[string]taskProjection, len(rows))
+	next := make(map[string]cachedProjection, len(rows))
 	result := make([]taskProjection, 0, len(rows))
 	for _, row := range rows {
-		revision := store.TaskRevision(row)
-		entry, ok := cache.byRevision[revision]
-		if !ok {
-			entry, err = projectTask(row, revision)
+		entry, ok := cache.byID[row.ID]
+		if !ok || entry.version != row.Version {
+			raw, err := s.store.Get(row.ID)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
 			if err != nil {
 				return nil, err
 			}
+			projection, err := projectTask(raw, store.TaskRevision(raw))
+			if err != nil {
+				return nil, err
+			}
+			entry = cachedProjection{row.Version, projection}
 		}
-		next[revision] = entry
-		result = append(result, entry)
+		next[row.ID] = entry
+		result = append(result, entry.taskProjection)
 	}
-	cache.byRevision = next
+	cache.byID = next
 	return result, nil
 }
 

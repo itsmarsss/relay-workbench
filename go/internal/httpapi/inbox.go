@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"relay.local/relay/internal/assistant"
-	"relay.local/relay/internal/harness"
+	"relay.local/relay/internal/catchup"
 	"relay.local/relay/internal/store"
 	"relay.local/relay/internal/workflow"
 	"relay.local/relay/internal/workspace"
@@ -244,53 +244,6 @@ func object(value any) map[string]any {
 }
 func list(value any) []any { a, _ := value.([]any); return a }
 
-func entries(task map[string]any) []map[string]any {
-	rows := list(task["repositories"])
-	if len(rows) <= 1 {
-		return []map[string]any{task}
-	}
-	out := []map[string]any{}
-	for _, row := range rows {
-		out = append(out, object(row))
-	}
-	return out
-}
-
-// hiddenFromInbox is a task the person moved off the decision lanes on the board.
-func hiddenFromInbox(task map[string]any) bool {
-	override := object(task["statusOverride"])
-	if override == nil {
-		return false
-	}
-	lane, value := text(override["lane"]), text(override["value"])
-	if lane != "" {
-		return lane != "attention" && lane != "approach" && lane != "final"
-	}
-	return value != "blocked" && value != "awaiting_plan" && value != "awaiting_final"
-}
-
-// lastFinished is when the task's latest run ended: when it started waiting at its gate.
-func lastFinished(task map[string]any) string {
-	attempts := list(task["attempts"])
-	for i := len(attempts) - 1; i >= 0; i-- {
-		if at := text(object(attempts[i])["finishedAt"]); at != "" {
-			return at
-		}
-	}
-	return ""
-}
-
-// latestFinal is when the task was last accepted.
-func latestFinal(task map[string]any) string {
-	at := ""
-	for _, approval := range list(task["approvals"]) {
-		if a := object(approval); text(a["type"]) == "final" && text(a["at"]) > at {
-			at = text(a["at"])
-		}
-	}
-	return at
-}
-
 func (s *Server) inboxItems(ctx context.Context) ([]map[string]any, error) {
 	generation, ready := s.inboxDiffs.snapshot()
 	wanted := make(map[inboxDiffKey][]string)
@@ -305,15 +258,15 @@ func (s *Server) inboxItems(ctx context.Context) ([]map[string]any, error) {
 		if json.Unmarshal(raw, &task) != nil {
 			continue
 		}
-		id, state := text(task["id"]), text(task["status"])
+		id := text(task["id"])
 		var revision string
 		base := func(kind string) map[string]any {
 			if revision == "" {
 				revision = store.TaskRevision(raw)
 			}
-			item := map[string]any{"kind": kind, "id": kind + ":" + id, "taskId": id, "title": task["title"], "status": state, "stage": task["stage"], "updatedAt": task["updatedAt"], "at": task["updatedAt"], "summary": task["error"], "taskRevision": revision}
+			item := map[string]any{"kind": kind, "id": kind + ":" + id, "taskId": id, "title": task["title"], "status": task["status"], "stage": task["stage"], "updatedAt": task["updatedAt"], "at": task["updatedAt"], "summary": task["error"], "taskRevision": revision}
 			names := []string{}
-			for _, entry := range entries(task) {
+			for _, entry := range catchup.Entries(task) {
 				if name := text(object(entry["repository"])["name"]); name != "" {
 					names = append(names, name)
 				}
@@ -340,97 +293,54 @@ func (s *Server) inboxItems(ctx context.Context) ([]map[string]any, error) {
 			}
 			return nil
 		}
-		if hiddenFromInbox(task) {
-			continue
-		}
-		var item map[string]any
-		switch state {
-		case "awaiting_plan":
-			item = base("plan")
-			if plan := assistant.PlanDecision(task); plan != nil {
-				item["plan"] = plan
-				item["at"] = stamp(plan["at"], task["updatedAt"])
-				item["summary"] = plan["summary"]
+		// What waits on the person is decided in one place, shared with catch-up.
+		for _, waiting := range catchup.Waiting(task) {
+			item, entry := base(waiting.Kind), waiting.Entry
+			item["at"] = stamp(waiting.At, task["updatedAt"])
+			if entry != nil {
+				item["id"] = waiting.Kind + ":" + id + ":" + waiting.RepositoryID
+				item["repositoryId"], item["stage"] = waiting.RepositoryID, nil
 			}
-		case "awaiting_final":
-			item = base("final")
-			verification, review := assistant.GateEvidence(task)
-			item["verification"], item["review"] = verification, review
-			item["fingerprint"] = task["reviewedFingerprint"]
-			summary(item, "", text(task["reviewedFingerprint"]))
-			item["summary"] = stamp(task["latestSummary"], review["summary"])
-			item["at"] = stamp(lastFinished(task), task["updatedAt"])
-		case "blocked":
-			decision := object(task["blockerDecision"])
-			if decision != nil && decision["resolved"] != true {
-				item = base("blocker")
+			switch waiting.Kind {
+			case "plan":
+				if plan := assistant.PlanDecision(task); plan != nil {
+					item["plan"], item["summary"] = plan, plan["summary"]
+				}
+			case "final":
+				verification, review := assistant.GateEvidence(task)
+				item["verification"], item["review"] = verification, review
+				item["fingerprint"] = task["reviewedFingerprint"]
+				summary(item, "", text(task["reviewedFingerprint"]))
+				item["summary"] = stamp(task["latestSummary"], review["summary"])
+			case "blocker":
+				decision := object(task["blockerDecision"])
 				item["decision"] = map[string]any{"id": decision["id"], "summary": decision["summary"], "options": decision["options"], "recommendedOptionId": decision["recommendedOptionId"]}
-				item["at"] = stamp(decision["createdAt"], decision["at"], lastFinished(task), task["updatedAt"])
 				item["summary"] = stamp(decision["summary"], task["error"])
-			} else {
-				item = base("stopped")
-			}
-		case "paused", "interrupted", "manual":
-			item = base("stopped")
-		case "completed":
-			if !harness.HasFinalApproval(task) || task["preset"] == "investigate" {
-				break
-			}
-			for _, entry := range entries(task) {
-				repositoryID := text(object(entry["repository"])["id"])
-				if update := object(entry["branchUpdate"]); text(update["status"]) == "review" {
-					row := base("branch-update")
-					row["id"] = "branch-update:" + id + ":" + repositoryID
-					row["repositoryId"], row["summary"], row["at"], row["stage"] = repositoryID, update["summary"], stamp(update["finishedAt"], task["updatedAt"]), nil
-					items = append(items, row)
+			case "branch-update":
+				item["summary"] = object(entry["branchUpdate"])["summary"]
+			case "push-update":
+				item["repository"], item["branch"] = object(entry["repository"])["name"], workflow.PushUpdateBranch(entry)
+				url := text(object(entry["publication"])["url"])
+				if url == "" {
+					url = text(object(entry["pullRequestLink"])["url"])
 				}
-				if workflow.PushUpdatePending(task, entry) {
-					// Accepted again after its pull request opened: the update waits to be pushed.
-					row := base("push-update")
-					row["id"] = "push-update:" + id + ":" + repositoryID
-					row["repositoryId"], row["repository"], row["stage"] = repositoryID, object(entry["repository"])["name"], nil
-					row["branch"] = workflow.PushUpdateBranch(entry)
-					url := text(object(entry["publication"])["url"])
-					if url == "" {
-						url = text(object(entry["pullRequestLink"])["url"])
-					}
-					row["pullRequest"] = url
-					row["summary"] = stamp(object(entry["pushUpdate"])["summary"], task["latestSummary"])
-					if failed := text(object(entry["pushUpdate"])["status"]); failed != "failed" && failed != "interrupted" {
-						row["summary"] = stamp(task["latestSummary"])
-					}
-					row["at"] = stamp(latestFinal(task), task["updatedAt"])
-					items = append(items, row)
-					gates[id+"|push-update"] = row
+				item["pullRequest"] = url
+				item["summary"] = stamp(task["latestSummary"])
+				if failed := text(object(entry["pushUpdate"])["status"]); failed == "failed" || failed == "interrupted" {
+					item["summary"] = stamp(object(entry["pushUpdate"])["summary"], task["latestSummary"])
 				}
-				publication := object(entry["publication"])
-				delivery := text(object(entry["delivery"])["status"])
-				if text(publication["url"]) != "" || text(object(entry["pullRequestLink"])["url"]) != "" || delivery == "running" || delivery == "queued" || text(entry["acceptedFingerprint"]) == "" {
-					continue
-				}
-				row := base("publish")
-				diff := summary(row, repositoryID, text(entry["acceptedFingerprint"]))
+			case "publish":
+				diff := summary(item, waiting.RepositoryID, text(entry["acceptedFingerprint"]))
 				// A repository the task never changed has nothing to publish. When the diff cannot
 				// be read, the card stays so nothing waiting is hidden.
-				if len(entries(task)) > 1 && unchanged(diff) {
+				if len(catchup.Entries(task)) > 1 && unchanged(diff) {
 					continue
 				}
-				row["id"] = "publish:" + id + ":" + repositoryID
-				row["repositoryId"], row["repository"], row["branch"] = repositoryID, object(entry["repository"])["name"], entry["branch"]
-				row["summary"] = stamp(object(entry["delivery"])["error"], task["latestSummary"])
-				row["stage"] = nil
-				for _, approval := range list(task["approvals"]) {
-					if a := object(approval); text(a["type"]) == "final" {
-						row["at"] = stamp(a["at"], task["updatedAt"])
-					}
-				}
-				items = append(items, row)
-				gates[id+"|publish"] = row
+				item["repository"], item["branch"] = object(entry["repository"])["name"], entry["branch"]
+				item["summary"] = stamp(object(entry["delivery"])["error"], task["latestSummary"])
 			}
-		}
-		if item != nil {
 			items = append(items, item)
-			gates[id+"|"+text(item["kind"])] = item
+			gates[id+"|"+waiting.Kind] = item
 		}
 	}
 	if chats, ok := s.assistant.(pendingChats); ok && s.assistant != nil {

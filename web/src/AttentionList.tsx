@@ -1,14 +1,4 @@
-import { Icon } from './UI';
-import { taskLane } from './board';
-import {
-  ago,
-  decisionLabel,
-  plainSummary,
-  repositoryNames,
-  stageNames,
-  ticketRef,
-  waitingKind,
-} from './presentation';
+import { repositoryNames, ticketRef } from './presentation';
 import type { Task } from './types';
 import { useState } from 'react';
 import { request, useSession } from './Session';
@@ -68,40 +58,5 @@ export function QuickApprove({
     >
       {busy ? 'Approving…' : error ? 'Try again' : label}
     </button>
-  );
-}
-
-// One row per decision: why it stopped, where, what it says, and what you are asked to do.
-export function AttentionList({ tasks, onOpen }: { tasks: Task[]; onOpen: (task: Task) => void }) {
-  return (
-    <div className="attention-list">
-      {tasks.map((task) => (
-        <div className="attention-item" key={task.id}>
-          <button className="attention-row" data-lane={taskLane(task)} onClick={() => onOpen(task)}>
-            <span className="attention-main">
-              <span className="attention-meta">
-                <span className="attention-kind">
-                  {waitingKind(task)}
-                  {stageNames[task.stage || ''] && ` · ${stageNames[task.stage || '']}`}
-                </span>
-                <TaskFacts task={task} />
-                <time>{ago(task.updatedAt)}</time>
-              </span>
-              <strong>{task.title}</strong>
-              {(task.error || task.latestSummary) && (
-                <span className="attention-reason">
-                  {plainSummary(task.error || task.latestSummary)}
-                </span>
-              )}
-            </span>
-            <span className="attention-action">
-              {decisionLabel(task)}
-              <Icon name="arrow" size={15} />
-            </span>
-          </button>
-          {task.status === 'awaiting_plan' && <QuickApprove task={task} />}
-        </div>
-      ))}
-    </div>
   );
 }

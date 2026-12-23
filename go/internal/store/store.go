@@ -126,7 +126,7 @@ func Open(dir string) (*Store, error) {
 CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, body TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS events_task ON events(task_id, seq);
-CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);`); err != nil {
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);` + trackTaskChanges); err != nil {
 		_ = s.Close()
 		return nil, err
 	}
@@ -227,6 +227,48 @@ func (s *Store) Visit(visit func(Task) error) error {
 		if err := visit(json.RawMessage(body)); err != nil {
 			return err
 		}
+	}
+}
+
+// trackTaskChanges counts writes to each task for as long as this process holds the state lock.
+// Triggers see every write path and roll back with it, so a reader can trust an unchanged count.
+const trackTaskChanges = `
+CREATE TEMP TABLE task_changes (id TEXT PRIMARY KEY, version INTEGER NOT NULL);
+CREATE TEMP TRIGGER task_added AFTER INSERT ON main.tasks BEGIN
+ INSERT INTO task_changes VALUES (NEW.id,1) ON CONFLICT(id) DO UPDATE SET version=version+1; END;
+CREATE TEMP TRIGGER task_updated AFTER UPDATE ON main.tasks BEGIN
+ INSERT INTO task_changes VALUES (NEW.id,1) ON CONFLICT(id) DO UPDATE SET version=version+1; END;
+CREATE TEMP TRIGGER task_removed AFTER DELETE ON main.tasks BEGIN
+ INSERT INTO task_changes VALUES (OLD.id,1) ON CONFLICT(id) DO UPDATE SET version=version+1; END;`
+
+type TaskVersion struct {
+	ID      string
+	Version int
+}
+
+// TaskVersions lists tasks as All does, without reading their bodies. A task whose version is
+// unchanged since an earlier call from this process has not been written since.
+func (s *Store) TaskVersions() ([]TaskVersion, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.ready(); err != nil {
+		return nil, err
+	}
+	stmt, err := s.prepare("SELECT t.id, coalesce(c.version,0) FROM tasks t LEFT JOIN task_changes c ON c.id=t.id ORDER BY t.rowid DESC")
+	if err != nil {
+		return nil, err
+	}
+	defer C.sqlite3_finalize(stmt)
+	result := []TaskVersion{}
+	for {
+		code := C.sqlite3_step(stmt)
+		if code == C.SQLITE_DONE {
+			return result, nil
+		}
+		if code != C.SQLITE_ROW {
+			return nil, s.err()
+		}
+		result = append(result, TaskVersion{textColumn(stmt, 0), int(C.sqlite3_column_int(stmt, 1))})
 	}
 }
 func (s *Store) All() ([]Task, error) {
