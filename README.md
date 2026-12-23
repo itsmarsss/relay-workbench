@@ -77,6 +77,34 @@ record, and send the work on to independent review.
 
 ## Features
 
+### Keeping track and steering
+
+**Catching up.** The overview puts each task in one place: what needs you, what changed since you
+last looked, what is being worked on and what looks stuck. A decision shows its question, how
+long it has waited and what happens if you leave it. Marking a task as seen never answers a
+decision.
+
+**Where it stands.** Each task keeps one short brief: its state, the next step, decisions and
+why, approaches that were ruled out, facts with evidence and open questions. Agents update it
+with each result and while they work. Your own decisions come from the task record. The next
+agent starts from the brief, the latest results and one line for each older run, not from every
+past transcript.
+
+**Steer the agent.** Choose when your direction arrives:
+
+- **Now** reaches a running Claude or Codex agent after its current step. If that agent finishes
+  first, or the stage uses Pi, the next run gets it. Verification is never steered mid-run.
+- **Next run** waits for the next agent.
+- **Redirect** stops the run and starts the stage again with your direction. Files stay in place.
+
+Turn on **Keep for all later runs** for a rule that lasts until you end it. Every direction has a
+receipt: waiting, seen, done, partly done or declined, with the agent's note. "Seen" means Relay
+handed it over. "Done" is the agent's own claim, so check the result.
+
+To deliver directions, Relay adds temporary hooks to its own agent runs. It does not edit your
+Claude or Codex settings. Codex runs these hooks only with `--dangerously-bypass-hook-trust`,
+which can also run hooks in a repository that Codex already trusts.
+
 ### Talk directly to a coding agent
 
 Choose **Talk to agent** on a repository task or **Create and chat** in a new task.
@@ -115,8 +143,8 @@ record a decision in your own words. Closing a terminal leaves your files in pla
   the board and ask task and project agents for updates. Both orchestrators use Claude and
   run on demand. Each chat holds up to 200 messages. Export your history in Settings before
   deleting a full conversation and reopening it.
-- **Handoff** shows who acts next, blockers, the latest report and which run received
-  your direction. Check the report to see what changed.
+- **Where it stands** shows the task's state, next step and decisions. **Steer the agent** shows
+  what happened to each of your directions.
 
 Use **Notes** on a task or project, or the book icon in the top bar for Relay. Edit
 Markdown, preview it and pin useful links alongside it. Relay suggests links from saved
