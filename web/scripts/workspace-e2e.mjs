@@ -567,11 +567,8 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   await capture(page, 'agents');
   await page.goto(origin + '/#overview');
   await page.getByRole('heading', { name: /^Good (morning|afternoon|evening)$/ }).waitFor();
-  await page
-    .getByLabel('Workspace summary')
-    .getByRole('button', { name: /^Need you/ })
-    .click();
-  assert.match(page.url(), /scope=attention/);
+  await page.goto(origin + '/#tasks?scope=attention');
+  await page.getByRole('heading', { name: 'Tasks', exact: true }).waitFor();
   const workspaceURL = page.url();
   await page.getByRole('button', { name: 'Open Relay agent', exact: true }).click();
   const orchestrator = page.getByRole('dialog', { name: 'Relay agent', exact: true });

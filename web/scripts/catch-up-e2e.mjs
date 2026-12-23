@@ -593,8 +593,9 @@ try {
   assert.match(await receipts.nth(3).innerText(), /ended without saying what it did/);
   await steer.getByRole('button', { name: 'Show 1 more' }).click();
   assert.match(await receipts.nth(4).innerText(), /^Declined by the agent Archived orders/);
+  const ended = page.waitForRequest((request) => request.url().endsWith('/end-direction'));
   await steer.getByRole('button', { name: 'End direction 1', exact: true }).click();
-  await page.waitForFunction(() => !document.querySelector('.direction-ledger button:disabled'));
+  await (await ended).response();
   assert.deepEqual(posts.pop(), {
     taskId: working.id,
     operation: 'end-direction',
