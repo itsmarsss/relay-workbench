@@ -110,8 +110,7 @@ export function BriefPanel({ task, brief }: { task: FullTask; brief: Brief }) {
             <li key={row.id || index}>
               <span className="brief-by">{deciders[row.by]}</span>
               <div>
-                {row.text}
-                {/* The approach above already gives its reason. */}
+                {row === approval ? 'Chose the approach above' : row.text}
                 {row !== approval && row.why && <small>{row.why}</small>}
                 {row !== approval && row.rejected && <small>Instead of: {row.rejected}</small>}
               </div>

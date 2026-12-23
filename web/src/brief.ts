@@ -117,7 +117,7 @@ export function receipt(entry: Direction, task: unknown): Receipt {
         label: 'Shown to the agent, no answer yet',
         tone: 'open',
         detail:
-          attempt && attempt.status !== 'running'
+          attempt && attempt.status !== 'running' && attempt.stage !== 'triage'
             ? 'That run ended without saying what it did. The next run gets it again.'
             : '',
       };

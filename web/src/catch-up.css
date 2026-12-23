@@ -64,7 +64,9 @@
 }
 .catch-up-group > ul {
   border: 1px solid var(--line);
+  border-radius: var(--radius);
   background: var(--surface);
+  box-shadow: var(--lift);
 }
 .catch-up-row {
   display: grid;
@@ -110,11 +112,8 @@
   margin: 1px 0 0;
   color: var(--text);
 }
-.catch-up-stage:not(:last-child)::after {
-  content: '. ';
-}
 .catch-up-stage {
-  font-weight: 500;
+  color: var(--muted);
 }
 .catch-up-changes {
   max-width: 110ch;

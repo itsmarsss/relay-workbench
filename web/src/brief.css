@@ -137,6 +137,7 @@
 .direction-ledger li {
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: start;
   gap: 8px;
   padding: 7px 0;
   font-size: 13px;
@@ -148,8 +149,15 @@
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.direction-ledger .clamped-text p {
+.direction-ledger .clamped-text {
   margin: 0;
+}
+.direction-ledger li > button {
+  margin-top: -4px;
+}
+.steer .direction-ledger .clamped-text p {
+  margin: 0;
+  line-height: 1.5;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -174,4 +182,8 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;
   }
+}
+/* Aligned with the text it extends, not with its own padding. */
+:is(.brief dd, .direction-ledger) > .text-button {
+  margin-left: -6px;
 }

@@ -429,7 +429,25 @@ try {
     posts = [];
   let briefs = true,
     marked = false;
-  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('pageerror', (e) => {
+    errors.push(e.message);
+    output += e.stack + '\n';
+  });
+  await page.route('**/api/bootstrap', async (route) => {
+    const response = await route.fetch(),
+      session = await response.json();
+    session.config.repositories = [web, api].map((repository) => ({
+      ...repository,
+      path: directory,
+      cwd: '.',
+      strategy: 'worktree',
+      verificationMode: 'agent',
+      checks: [],
+      setup: [],
+      instructions: '',
+    }));
+    return route.fulfill({ response, json: session });
+  });
   await page.route('**/api/tasks', (route) => route.fulfill({ json: tasks }));
   await page.route('**/api/catch-up', (route) => {
     const view = catchUp();
@@ -462,7 +480,10 @@ try {
       posts.push({ taskId, operation, body: route.request().postDataJSON() });
       return route.fulfill({ json: tasks.find((item) => item.id === taskId) });
     }
-    return route.fulfill({ json: operation === 'events' ? [] : {} });
+    return route.fulfill({
+      json:
+        operation === 'history' ? { checkpoints: [], forks: [] } : operation === 'events' ? [] : {},
+    });
   });
 
   const button = (name) => page.getByRole('button', { name, exact: typeof name === 'string' });
@@ -471,8 +492,13 @@ try {
     await page.evaluate(() => document.fonts.ready);
     const wide = await page.evaluate(() => {
       const limit = document.documentElement.clientWidth + 1;
+      // Tab and filter strips scroll sideways on a phone by design. The page itself must not.
+      const strip = (el) =>
+        el.tagName !== 'MAIN' &&
+        (['auto', 'scroll'].includes(getComputedStyle(el).overflowX) ||
+          (el.parentElement && strip(el.parentElement)));
       return [...document.querySelectorAll('main *')]
-        .filter((el) => el.offsetParent && el.getBoundingClientRect().right > limit)
+        .filter((el) => el.offsetParent && !strip(el) && el.getBoundingClientRect().right > limit)
         .slice(0, 5)
         .map((el) => el.tagName + '.' + el.className);
     });
@@ -662,6 +688,16 @@ try {
   console.log('Catch-up passed: overview, undo, brief, ledger and steering in both themes.');
 } catch (error) {
   console.error(output);
+  for (const open of browser?.contexts().flatMap((context) => context.pages()) || [])
+    console.error(
+      open.url(),
+      (
+        await open
+          .locator('main')
+          .innerText()
+          .catch(() => '')
+      ).slice(0, 1500),
+    );
   throw error;
 } finally {
   await browser?.close();

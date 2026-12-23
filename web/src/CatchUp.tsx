@@ -170,7 +170,9 @@ function Row({
     action = rowAction(item, group),
     href = `#task/${item.taskId}/overview`;
   const stage =
-    group !== 'needsYou' && item.run ? stageNames[item.run.stage] || item.run.stage : '';
+    (group === 'changed' || group === 'working') && item.run
+      ? stageNames[item.run.stage] || item.run.stage
+      : '';
   return (
     <li className="catch-up-row" data-task={item.taskId}>
       <button
@@ -189,7 +191,11 @@ function Row({
         </a>
         {(stage || sentence) && (
           <p>
-            {stage && <span className="catch-up-stage">{stage}</span>}
+            {stage && (
+              <span className="catch-up-stage">
+                {sentence ? stage + ' · ' : stage + ' is running.'}
+              </span>
+            )}
             {sentence}
           </p>
         )}

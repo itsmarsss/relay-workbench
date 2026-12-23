@@ -47,6 +47,8 @@ function Entry({
   busy: boolean;
 }) {
   const { label, detail, tone } = receipt(entry, task);
+  // The record says when a direction was sent and shown, not when it was answered.
+  const answered = ['addressed', 'partly', 'declined'].includes(entry.state);
   const at = entry.endedAt || (entry.state === 'shown' && entry.shownAt) || entry.at;
   return (
     <li data-number={entry.number}>
@@ -58,7 +60,8 @@ function Entry({
         <ClampedText text={entry.text} />
         <p className="direction-receipt" data-tone={tone}>
           <strong>{label}</strong>
-          {detail && <> {detail}</>} <time dateTime={at}>{ago(at).toLowerCase()}</time>
+          {detail && <> {detail}</>}{' '}
+          <time dateTime={at}>{(answered ? '· sent ' : '· ') + ago(at).toLowerCase()}</time>
         </p>
       </div>
       {onEnd && (
