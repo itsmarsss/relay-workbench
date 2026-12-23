@@ -56,7 +56,30 @@ func (c *Coordinator) Control(ctx context.Context, id, operation string, body ma
 	if operation != "monitor" {
 		c.yieldMonitor(id)
 	}
+	if operation == "message" && text(body["taskRevision"]) == "" {
+		return c.message(ctx, id, body)
+	}
 	return c.control(ctx, id, operation, body, nil)
+}
+
+// message adds a direction to whatever the task is now. A direction decides nothing, and a running
+// agent's record changes too often for a person to have inspected its latest version.
+func (c *Coordinator) message(ctx context.Context, id string, body map[string]any) (any, error) {
+	for retry := 0; retry < 5; retry++ {
+		raw, err := c.store.Get(id)
+		if err != nil {
+			return nil, err
+		}
+		current := map[string]any{}
+		for key, value := range body {
+			current[key] = value
+		}
+		current["taskRevision"] = store.TaskRevision(raw)
+		if result, err := c.control(ctx, id, "message", current, nil); !errors.Is(err, store.ErrTaskChanged) {
+			return result, err
+		}
+	}
+	return nil, store.ErrTaskChanged
 }
 
 func (c *Coordinator) control(ctx context.Context, id, operation string, body map[string]any, receipt *feedbackReceipt) (any, error) {
