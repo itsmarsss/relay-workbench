@@ -95,15 +95,16 @@ past transcript.
 - **Now** reaches a running Claude or Codex agent after its current step. If that agent finishes
   first, or the stage uses Pi, the next run gets it. Verification is never steered mid-run.
 - **Next run** waits for the next agent.
-- **Redirect** stops the run and starts the stage again with your direction. Files stay in place.
+- **Stop and redirect** stops the run and starts the stage again with your direction. Files stay in place.
 
 Turn on **Keep for all later runs** for a rule that lasts until you end it. Every direction has a
 receipt: waiting, seen, done, partly done or declined, with the agent's note. "Seen" means Relay
 handed it over. "Done" is the agent's own claim, so check the result.
 
 To deliver directions, Relay adds temporary hooks to its own agent runs. It does not edit your
-Claude or Codex settings. Codex runs these hooks only with `--dangerously-bypass-hook-trust`,
-which can also run hooks in a repository that Codex already trusts.
+Claude or Codex settings, and your own hooks still run. Codex accepts these hooks only with
+`--dangerously-bypass-hook-trust`. In Relay's Codex runs that flag also runs hooks you have not
+approved yet, from your Codex settings or from a repository Codex already trusts.
 
 ### Talk directly to a coding agent
 
