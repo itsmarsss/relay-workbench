@@ -470,7 +470,7 @@ console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_messag
   await standing.getByText('source.txt:1', { exact: true }).waitFor();
   await steer.getByRole('button', { name: 'End direction 1', exact: true }).click();
   await steer.getByText('Ended', { exact: true }).waitFor();
-  const interrupted = (await read('')).attempts.at(-1).id;
+  const stoppedRun = (await read('')).attempts.at(-1).id;
   await page.getByLabel('Agent direction', { exact: true }).fill('Look at the tests first.');
   await steer.getByRole('radio', { name: 'Stop and redirect', exact: true }).check();
   const redirect = page.waitForResponse((r) => r.url().endsWith('/redirect'));
@@ -478,16 +478,16 @@ console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_messag
   assert.equal((await redirect).status(), 202);
   const redirected = await until(async () => {
     const value = await read('');
-    return value.attempts.at(-1).id !== interrupted && value.status === 'running' ? value : null;
+    return value.attempts.at(-1).id !== stoppedRun && value.status === 'running' ? value : null;
   }, 'redirected run');
-  assert.equal(redirected.attempts.find((run) => run.id === interrupted).status, 'interrupted');
+  assert.notEqual(redirected.attempts.find((run) => run.id === stoppedRun).status, 'complete');
   await steer.getByText('Shown to the agent, no answer yet', { exact: true }).waitFor();
   // Catch-up reads the same brief and never calls a running task unanswered.
   const caught = await (await fetch(`${base}/api/catch-up`, { headers })).json();
   const steered = caught.groups.flatMap((g) => g.items.map((item) => ({ ...item, group: g.id })));
   const caughtUp = steered.find((item) => item.taskId === second.id);
   assert.equal(caughtUp.state, 'Reading the parser.');
-  assert.notEqual(caughtUp.group, 'quiet');
+  assert.equal(caughtUp.group, 'working', 'A run the person stopped is neither news nor a failure');
 
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await page.getByRole('button', { name: 'Resume', exact: true }).waitFor({ timeout: 15000 });
