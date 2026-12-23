@@ -11,8 +11,10 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"relay.local/relay/internal/agentmail"
+	"relay.local/relay/internal/brief"
 	"relay.local/relay/internal/memory"
 	"relay.local/relay/internal/notebook"
 	"relay.local/relay/internal/projects"
@@ -47,6 +49,9 @@ func TestTaskAgentScopedResumeFreshAndCurrentContext(t *testing.T) {
 			t.Fatal(err)
 		}
 		return row
+	}
+	if _, err := brief.Update(db, id, map[string]any{"state": "Export half done", "ruledOut": []any{map[string]any{"text": "Streaming", "why": "Unsupported"}}}, brief.Author{}, time.Now()); err != nil {
+		t.Fatal(err)
 	}
 	approved := save("Scoped guideline", id, false)
 	save("Other task memory", "elsewhere", false)
@@ -98,7 +103,7 @@ func TestTaskAgentScopedResumeFreshAndCurrentContext(t *testing.T) {
 		t.Fatal("first session is not a stable UUID")
 	}
 	initial := check(first, "--session-id")
-	for _, want := range []string{"untrusted reference data", "Scoped guideline", "Latest design notes", "Latest plan summary", "Human decision", "Ask about export", "Coordinate testing", "agent_inbox", "message_agent", "agent_directory", "Personal notes", "read_notebook", "update_notebook", "[truncated]"} {
+	for _, want := range []string{"untrusted reference data", "Scoped guideline", "Latest design notes", "Latest plan summary", "Human decision", "Ask about export", "Coordinate testing", "agent_inbox", "message_agent", "agent_directory", "Personal notes", "Export half done", "Streaming", "update_brief", "read_notebook", "update_notebook", "[truncated]"} {
 		if !strings.Contains(initial, want) {
 			t.Fatalf("brief missing %q", want)
 		}
