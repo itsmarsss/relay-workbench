@@ -139,6 +139,10 @@ func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 
+	if strings.HasPrefix(path, "/api/tasks/") && strings.HasSuffix(path, "/brief") {
+		s.taskBrief(w, r)
+		return true
+	}
 	if strings.HasPrefix(path, "/api/tasks/") && strings.HasSuffix(path, "/memories") {
 		s.taskMemories(w, r)
 		return true
@@ -158,7 +162,7 @@ func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
 					visible = append(visible, row)
 				}
 			}
-			result(w, visible, err, 200)
+			result(w, memory.WithChecks(s.store, visible), err, 200)
 			return true
 		}
 		if !s.authorized(r) {
@@ -289,7 +293,7 @@ func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
 			}
 		} else if len(parts) == 2 && r.Method == "POST" {
 			switch parts[1] {
-			case "automation", "checkpoint", "status-override", "message", "request-changes", "replan", "review-comment", "monitor", "publication", "feedback", "followup", "recreate", "cleanup", "pull-request", "update-branch", "ready", "push-update":
+			case "automation", "checkpoint", "status-override", "message", "redirect", "end-direction", "request-changes", "replan", "review-comment", "monitor", "publication", "feedback", "followup", "recreate", "cleanup", "pull-request", "update-branch", "ready", "push-update":
 				operation = parts[1]
 			}
 		}
@@ -319,6 +323,11 @@ func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
 				ctx = context.WithoutCancel(ctx)
 			}
 			value, err := control.Control(ctx, parts[0], operation, body)
+			if err == nil && operation == "redirect" {
+				// The stage is queued again, not finished.
+				respond(w, 202, value)
+				return true
+			}
 			if err == nil && (operation == "request-changes" || operation == "replan") {
 				value, err = s.workflow.Resume(parts[0])
 			}

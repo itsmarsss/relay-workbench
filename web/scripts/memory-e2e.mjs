@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import axe from 'axe-core';
 
 // Use the disposable audit server's real memory store and tasks. A separate context
@@ -13,6 +15,10 @@ export async function auditMemory(page, origin) {
   const shared = prefix + 'Shared';
   const privateNote = prefix + 'Task';
   const captured = prefix + 'Capture';
+  const cited = prefix + 'Cited';
+  assert(project.path.includes('relay-ui-audit-'), 'Only write to a disposable repository.');
+  const guide = 'memory-guide.md';
+  const guidePath = join(project.path, guide);
   async function api(method, body, id = '') {
     const response = await fetch(origin + '/api/memories' + (id ? '/' + id : ''), {
       method,
@@ -86,6 +92,41 @@ export async function auditMemory(page, origin) {
     await button('Enable memory').click();
     await button('Disable', entry(shared)).waitFor();
 
+    // A cited file changes, a person confirms, then the file goes missing.
+    await writeFile(guidePath, 'one');
+    await api('POST', {
+      title: cited,
+      content: 'Follow the guide.',
+      evidence: 'Seen in ' + guide + ':1',
+      scope: 'project',
+      targetId: project.id,
+    });
+    const refresh = () => tab.evaluate(() => dispatchEvent(new Event('relay-data-change')));
+    await refresh();
+    await entry(cited)
+      .getByText(/^Checked · no change since .* in memory-guide\.md$/)
+      .waitFor();
+    await writeFile(guidePath, 'two');
+    await refresh();
+    await entry(cited)
+      .getByText(/^memory-guide\.md changed since /)
+      .waitFor();
+    await check('Changed memory');
+    if (process.env.RELAY_TEST_ARTIFACTS)
+      await tab.screenshot({ path: join(process.env.RELAY_TEST_ARTIFACTS, 'memory-changed.png') });
+    await button('Confirm', entry(cited)).click();
+    await tab.getByText('Memory confirmed.', { exact: true }).waitFor();
+    await entry(cited)
+      .getByText(/^Checked · no change since /)
+      .waitFor();
+    await rm(guidePath);
+    await refresh();
+    await entry(cited).getByText('memory-guide.md is missing', { exact: true }).waitFor();
+    await button('Confirm', entry(cited)).click();
+    await tab.getByText(/Relay still cannot check memory-guide\.md/).waitFor();
+    await button('Disable', entry(cited)).click();
+    await button('Enable', entry(cited)).waitFor();
+
     await button('Edit', entry(privateNote)).click();
     await titleField.fill('Unsaved draft');
     await api('PATCH', { revision: note.revision, content: 'New evidence.' }, note.id);
@@ -142,6 +183,7 @@ export async function auditMemory(page, origin) {
     assert.deepEqual(errors, []);
   } finally {
     await tab.close();
+    await rm(guidePath, { force: true });
     for (const row of await api('GET')) {
       if (row.title.startsWith(prefix)) await api('DELETE', { revision: row.revision }, row.id);
     }

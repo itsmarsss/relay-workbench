@@ -13,8 +13,13 @@ import (
 
 // Demo runs only in-memory simulations. No repository, provider or remote
 // command can run, including configured setup and verification commands.
-func (c *Coordinator) enqueueDemoLocked(id string, resume, automatic bool) (map[string]any, error) {
+func (c *Coordinator) enqueueDemoLocked(id string, resume, automatic bool, change func(map[string]any) error) (map[string]any, error) {
 	value, err := c.update(id, func(value map[string]any) error {
+		if change != nil {
+			if err := change(value); err != nil {
+				return err
+			}
+		}
 		if value["demo"] != true {
 			return errors.New("task is not simulated")
 		}

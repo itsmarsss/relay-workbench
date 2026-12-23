@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"relay.local/relay/internal/direction"
 	"relay.local/relay/internal/store"
 )
 
@@ -61,6 +62,42 @@ func TestDirectionSentMidRunReachesTheRestartedStage(t *testing.T) {
 	waitCoordinator(t, c, id)
 	if delivery := object(array(coordinatorTask(t, db, id)["messages"])[0])["delivery"]; delivery != "delivered" {
 		t.Fatalf("direction delivery = %v", delivery)
+	}
+}
+
+func TestDirectionScopeAndEnd(t *testing.T) {
+	c, db, id, _ := coordinatorFixture(t, "cat >/dev/null")
+	control := func(operation string, body map[string]any) error {
+		raw, err := db.Get(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body["taskRevision"] = store.TaskRevision(raw)
+		_, err = c.Control(context.Background(), id, operation, body)
+		return err
+	}
+	if control("message", map[string]any{"message": "Now", "when": "soon"}) == nil {
+		t.Fatal("unknown timing accepted")
+	}
+	if err := control("message", map[string]any{"message": "Keep the API", "when": "now", "standing": true}); err != nil {
+		t.Fatal(err)
+	}
+	rows := direction.Binding(coordinatorTask(t, db, id))
+	if len(rows) != 1 || rows[0].When != direction.Now || !rows[0].Standing || rows[0].State != direction.Queued {
+		t.Fatalf("direction: %+v", rows)
+	}
+	if control("end-direction", map[string]any{"directionId": "missing"}) == nil {
+		t.Fatal("ended an unknown direction")
+	}
+	if err := control("end-direction", map[string]any{"directionId": rows[0].ID}); err != nil {
+		t.Fatal(err)
+	}
+	value := coordinatorTask(t, db, id)
+	if len(direction.Binding(value)) != 0 || hasPending(value) {
+		t.Fatal("an ended direction still binds or blocks approval")
+	}
+	if control("end-direction", map[string]any{"directionId": rows[0].ID}) == nil {
+		t.Fatal("ended twice")
 	}
 }
 

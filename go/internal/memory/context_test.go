@@ -41,7 +41,7 @@ func TestPromptBudgetKeepsWholeRecordsInPriorityOrder(t *testing.T) {
 		} else if i == 1 {
 			scope, target = "project", "r"
 		}
-		if _, err := Save(db, "", map[string]any{"title": "Check", "content": strings.Repeat("<", 8000), "scope": scope, "targetId": target}, false); err != nil {
+		if _, err := Save(db, "", map[string]any{"title": "Check", "content": strings.Repeat("<", 1000), "scope": scope, "targetId": target}, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -50,7 +50,7 @@ func TestPromptBudgetKeepsWholeRecordsInPriorityOrder(t *testing.T) {
 		t.Fatalf("invalid selection %d omitted %d error %v", len(rows), omitted, err)
 	}
 	data, _ := json.Marshal(rows)
-	if len(data) > contextLimit || len(rows[1].Content) != 8000 {
+	if len(data) > contextLimit || len(rows[1].Content) != 1000 {
 		t.Fatal("prompt too large or memory truncated")
 	}
 	if _, err := Save(db, "unknown", map[string]any{"title": "Missing", "content": "No revision"}, false); err == nil {

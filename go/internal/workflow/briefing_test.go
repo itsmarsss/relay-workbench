@@ -1,0 +1,187 @@
+package workflow
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"relay.local/relay/internal/brief"
+	"relay.local/relay/internal/direction"
+	"relay.local/relay/internal/store"
+)
+
+// briefedFinal is a stage result with the brief and answers agents return.
+func briefedFinal(brief map[string]any, answers ...any) string {
+	handoff := map[string]any{"summary": "Found evidence", "details": "Relevant source", "files": []any{}, "evidence": []any{}, "risks": []any{}, "options": []any{map[string]any{"id": "a", "title": "Approach", "description": "Change", "tradeoffs": "None"}}, "findings": []any{}, "verdict": "complete", "brief": brief, "directionAnswers": answers}
+	body, _ := json.Marshal(handoff)
+	line, _ := json.Marshal(map[string]any{"type": "item.completed", "item": map[string]any{"type": "agent_message", "text": string(body)}})
+	return string(line)
+}
+
+func saveStageTask(t *testing.T, db *store.Store, change func(map[string]any)) {
+	t.Helper()
+	task := readStageTask(t, db)
+	change(task)
+	body, _ := json.Marshal(task)
+	if err := db.Save(body, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// promptContext reads the task context out of a captured prompt.
+func promptContext(t *testing.T, path string) map[string]any {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, body, found := strings.Cut(string(raw), "TASK CONTEXT:\n")
+	var out map[string]any
+	if !found || json.NewDecoder(strings.NewReader(body)).Decode(&out) != nil {
+		t.Fatalf("no task context in prompt")
+	}
+	return out
+}
+
+func TestStageResultCarriesBriefAndDirectionsToTheNextRun(t *testing.T) {
+	first := briefedFinal(map[string]any{"state": "Cause found.", "next": "Pick a fix.", "ruledOut": []any{map[string]any{"text": "The cache", "why": "Misses are normal"}}},
+		map[string]any{"number": 1.0, "outcome": "addressed", "note": "Checked the parser"},
+		map[string]any{"number": 2.0, "outcome": "addressed", "note": "Kept it"})
+	runner, options, db := stageFixture(t, "investigate", 1, "cat > \"$RELAY_PROMPT\"\nprintf '%s\\n' '"+first+"'")
+	prompt := filepath.Join(t.TempDir(), "prompt")
+	options.Environment["RELAY_PROMPT"] = prompt
+	saveStageTask(t, db, func(task map[string]any) {
+		for i, standing := range []bool{false, true} {
+			if err := direction.Append(task, []string{"one", "two"}[i], []string{"Check the parser", "Keep the public API"}[i], "", standing, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	if err := runner.Run(context.Background(), stageTaskID, options); err != nil {
+		t.Fatal(err)
+	}
+	if got := promptContext(t, prompt); len(array(got["directions"])) != 2 || len(array(got["answeredDirections"])) != 0 || got["messages"] != nil || got["attempts"] != nil {
+		t.Fatalf("first prompt: %v", got["directions"])
+	}
+	task := readStageTask(t, db)
+	handoff := object(object(array(task["attempts"])[0])["handoff"])
+	if handoff["brief"] != nil || handoff["directionAnswers"] != nil || handoff["summary"] != "Found evidence" || task["briefNotes"] != nil {
+		t.Fatalf("task-level parts left in the run: %v", handoff)
+	}
+	row, _, err := brief.Read(db, stageTaskID)
+	if err != nil || row.State != "Cause found." || len(row.RuledOut) != 1 || row.Stage != "investigate" {
+		t.Fatalf("brief: %+v %v", row, err)
+	}
+	if task["stage"] != "plan" {
+		t.Fatalf("stage: %v", task["stage"])
+	}
+
+	// The next agent reads the brief, still has the standing direction and can see the settled one.
+	if err = runner.Run(context.Background(), stageTaskID, options); err != nil {
+		t.Fatal(err)
+	}
+	got := promptContext(t, prompt)
+	page, bound, settled := object(got["brief"]), array(got["directions"]), array(got["answeredDirections"])
+	if page["state"] != "Cause found." || len(array(page["ruledOut"])) != 1 {
+		t.Fatalf("brief missing from the next prompt: %v", page)
+	}
+	if len(bound) != 1 || object(bound[0])["text"] != "Keep the public API" || object(bound[0])["standing"] != true {
+		t.Fatalf("standing direction lost: %v", bound)
+	}
+	if len(settled) != 1 || object(settled[0])["text"] != "Check the parser" || object(settled[0])["note"] != "Checked the parser" {
+		t.Fatalf("settled direction hidden: %v", settled)
+	}
+}
+
+func TestUnansweredDirectionStaysBindingUntilARunAnswers(t *testing.T) {
+	runner, options, db := stageFixture(t, "investigate", 1, "cat > \"$RELAY_PROMPT\"\nprintf '%s\\n' '"+stageFinal()+"'")
+	prompt := filepath.Join(t.TempDir(), "prompt")
+	options.Environment["RELAY_PROMPT"] = prompt
+	saveStageTask(t, db, func(task map[string]any) {
+		_ = direction.Append(task, "one", "Check the parser", "", false, time.Now())
+	})
+	for i := 0; i < 2; i++ {
+		if err := runner.Run(context.Background(), stageTaskID, options); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bound := array(promptContext(t, prompt)["directions"])
+	if len(bound) != 1 || text(object(bound[0])["earlierAnswer"]) == "" {
+		t.Fatalf("ignored direction was dropped: %v", bound)
+	}
+	// Seen by a finished run, so it no longer blocks the plan gate.
+	if _, err := (Service{Store: db}).Approve(stageTaskID, "a", "", Authorization{Human: true}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDirectionStaysOpenUntilEveryRepositoryRan(t *testing.T) {
+	final := briefedFinal(map[string]any{}, map[string]any{"number": 1.0, "outcome": "addressed", "note": "Done here"})
+	runner, options, db := stageFixture(t, "investigate", 2, "cat >/dev/null\nprintf '%s\\n' '"+final+"'")
+	saveStageTask(t, db, func(task map[string]any) {
+		_ = direction.Append(task, "one", "Check both sides", "", false, time.Now())
+	})
+	for _, want := range []string{direction.Partly, direction.Addressed} {
+		if err := runner.Run(context.Background(), stageTaskID, options); err != nil {
+			t.Fatal(err)
+		}
+		if row := direction.List(readStageTask(t, db))[0]; row.State != want {
+			t.Fatalf("state %s, want %s", row.State, want)
+		}
+	}
+}
+
+func TestFailedRunKeepsDirectionAndBrief(t *testing.T) {
+	runner, options, db := stageFixture(t, "plan", 1, "cat >/dev/null\nexit 3")
+	saveStageTask(t, db, func(task map[string]any) {
+		_ = direction.Append(task, "one", "Check the parser", "", false, time.Now())
+	})
+	if _, err := brief.Update(db, stageTaskID, map[string]any{"state": "Halfway"}, brief.Author{}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	_ = runner.Run(context.Background(), stageTaskID, options)
+	task := readStageTask(t, db)
+	if len(direction.Binding(task)) != 1 || !hasPending(task) {
+		t.Fatalf("a failed run settled the direction: %v", task["messages"])
+	}
+	if row, _, err := brief.Read(db, stageTaskID); err != nil || row.State != "Halfway" {
+		t.Fatalf("brief lost: %+v %v", row, err)
+	}
+}
+
+func TestDamagedBriefDoesNotStopWork(t *testing.T) {
+	runner, options, db := stageFixture(t, "plan", 1, "cat >/dev/null\nprintf '%s\\n' '"+briefedFinal(map[string]any{"state": "New"})+"'")
+	if err := db.SetMeta(brief.Key(stageTaskID), "{broken"); err != nil {
+		t.Fatal(err)
+	}
+	if err := runner.Run(context.Background(), stageTaskID, options); err != nil {
+		t.Fatal(err)
+	}
+	if task := readStageTask(t, db); task["status"] != "awaiting_plan" {
+		t.Fatalf("status: %v", task["status"])
+	}
+}
+
+func TestRunHistoryStaysBounded(t *testing.T) {
+	attempts := []any{}
+	for i := 0; i < 90; i++ {
+		stage := []string{"implement", "verify", "review"}[i%3]
+		attempts = append(attempts, map[string]any{"id": string(rune('a'+i%26)) + stage, "stage": stage, "status": "complete", "handoff": map[string]any{"summary": strings.Repeat("s", 2000), "details": strings.Repeat("d", 20000), "verdict": "complete"}})
+	}
+	attempts = append(attempts, map[string]any{"id": "last", "stage": "implement", "status": "failed", "error": "stopped"})
+	recent, earlier := runHistory(attempts)
+	if len(recent) != 4 || object(recent[3])["id"] != "last" || len(earlier) != 40 {
+		t.Fatalf("recent %d earlier %d", len(recent), len(earlier))
+	}
+	body, _ := json.Marshal(earlier)
+	if len(body) > 25000 || strings.Contains(string(body), "dddd") {
+		t.Fatalf("one-line history is %d bytes", len(body))
+	}
+	if recent, earlier = runHistory(nil); recent == nil || earlier == nil {
+		t.Fatal("empty history must encode as lists")
+	}
+}

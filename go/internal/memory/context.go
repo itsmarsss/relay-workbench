@@ -7,12 +7,27 @@ import (
 	"relay.local/relay/internal/store"
 )
 
-// Keep headroom for issue details, handoffs and verification evidence even
-// with a full library. Never truncate an individual instruction or its source.
-const contextLimit = 128 * 1024
+// About 6,000 tokens. That holds some 30 typical entries, or any single entry of
+// plain text at its size limit, without crowding out the issue and handoffs.
+// Never truncate an individual instruction or its source.
+const contextLimit = 24 * 1024
 
 func ForPrompt(db *store.Store, taskID string, repositories []string) ([]Record, int, error) {
+	rows, omitted, err := forPrompt(db, taskID, repositories, nil)
+	return agentRows(rows), omitted, err
+}
+
+// Preview selects the same entries as ForPrompt, with the original text and the
+// result of each check kept apart for a person to read and edit.
+func Preview(db *store.Store, taskID string, repositories []string) ([]Record, int, error) {
 	return forPrompt(db, taskID, repositories, nil)
+}
+
+func agentRows(rows []Record) []Record {
+	for index, row := range rows {
+		rows[index] = forAgent(row)
+	}
+	return rows
 }
 
 // GuardedForPrompt lets the start transaction reject a prompt if a selected
@@ -32,7 +47,7 @@ func GuardedForPrompt(db *store.Store, taskID string, repositories []string) ([]
 		}
 		guards[key] = store.MetaSnapshot{Value: original, Exists: true}
 	}
-	return rows, omitted, guards, nil
+	return agentRows(rows), omitted, guards, nil
 }
 
 // Check expiry immediately before starting. Expiry alone changes no revision.
@@ -55,17 +70,20 @@ func forPrompt(db *store.Store, taskID string, repositories []string, originals 
 		return nil, 0, err
 	}
 	remaining := contextLimit - 2
-	for index, row := range rows {
-		data, err := json.Marshal(row)
+	selected := []Record{}
+	for _, row := range rows {
+		data, err := json.Marshal(forAgent(row))
 		if err != nil {
 			return nil, 0, err
 		}
-		remaining -= len(data) + 1
-		if remaining < 0 {
-			return rows[:index], len(rows) - index, nil
+		// One oversized entry must not keep every smaller one out.
+		if len(data)+1 > remaining {
+			continue
 		}
+		remaining -= len(data) + 1
+		selected = append(selected, row)
 	}
-	return rows, 0, nil
+	return selected, len(rows) - len(selected), nil
 }
 
 // RepositoryIDs works with both stored tasks and compact chat references.

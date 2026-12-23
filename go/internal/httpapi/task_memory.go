@@ -31,7 +31,13 @@ func (s *Server) taskMemories(w http.ResponseWriter, r *http.Request) {
 		respond(w, 500, map[string]string{"error": "Invalid task"})
 		return
 	}
-	rows, omitted, err := memory.ForPrompt(s.store, id, memory.RepositoryIDs(task))
+	// Agents get the text exactly as a stage would. The Memory page asks for the
+	// original text, which can be edited, with each check beside it.
+	read := memory.ForPrompt
+	if r.URL.Query().Get("review") == "1" {
+		read = memory.Preview
+	}
+	rows, omitted, err := read(s.store, id, memory.RepositoryIDs(task))
 	if r.URL.Query().Get("details") == "1" {
 		if err != nil {
 			result(w, nil, err, 200)

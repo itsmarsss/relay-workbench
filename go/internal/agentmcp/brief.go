@@ -93,6 +93,17 @@ func runTaskBrief(ctx context.Context, s *Server, args map[string]any) (any, str
 		return nil, "", err
 	}
 	out := resumeBrief(task)
+	// Where the task stands, what was decided and why, and each direction with its receipt.
+	page, err := s.Client.Call(ctx, "GET", "/api/tasks/"+id+"/brief", nil, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	if object(page)["taskRevision"] != task["taskRevision"] {
+		return nil, "", errors.New("task changed while assembling the brief. Read task_brief again")
+	}
+	delete(object(page), "taskRevision")
+	out["brief"] = page
+	delete(out, "recentDirection")
 	out["projects"] = linked
 	out["memoryRevision"] = revision
 	out["omittedMemories"] = snapshot["omitted"]

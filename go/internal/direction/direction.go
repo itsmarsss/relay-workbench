@@ -151,17 +151,27 @@ func find(task map[string]any, id string) map[string]any {
 }
 
 // MarkShown records that a run was handed these directions. live means it was already running.
+// It leaves delivery alone: approvals stay blocked until the run that saw a direction finishes.
 func MarkShown(task map[string]any, ids []string, attemptID string, live bool, now time.Time) {
 	for _, id := range ids {
 		message := find(task, id)
 		if message == nil || text(message["endedAt"]) != "" {
 			continue
 		}
-		message["shownAt"], message["attemptId"], message["delivery"] = stamp(now), attemptID, "delivered"
+		message["shownAt"], message["attemptId"] = stamp(now), attemptID
 		if live {
 			message["live"] = true
 		} else {
 			delete(message, "live")
+		}
+	}
+}
+
+// Delivered settles the directions a finished run was shown, so they no longer hold up an approval.
+func Delivered(task map[string]any, attemptID string) {
+	for _, value := range array(task["messages"]) {
+		if message := object(value); text(message["attemptId"]) == attemptID && text(message["shownAt"]) != "" {
+			message["delivery"] = "delivered"
 		}
 	}
 }

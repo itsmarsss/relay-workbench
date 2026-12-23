@@ -358,6 +358,12 @@ func (c *Coordinator) enqueue(id string, resume bool) (map[string]any, error) {
 }
 
 func (c *Coordinator) enqueueMode(id string, resume, automatic bool) (map[string]any, error) {
+	return c.enqueueWith(id, resume, automatic, nil)
+}
+
+// enqueueWith queues the task and, in the same write, applies change (when given): the task is
+// changed only if it is really queued.
+func (c *Coordinator) enqueueWith(id string, resume, automatic bool, change func(map[string]any) error) (map[string]any, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
@@ -384,7 +390,7 @@ func (c *Coordinator) enqueueMode(id string, resume, automatic bool) (map[string
 		return nil, errors.New("imported history is read-only; create a fresh draft")
 	}
 	if demoValue["demo"] == true {
-		return c.enqueueDemoLocked(id, resume, automatic)
+		return c.enqueueDemoLocked(id, resume, automatic, change)
 	}
 	config, err := (task.ConfigurationService{Store: c.store}).Read()
 	if err != nil {
@@ -404,6 +410,11 @@ func (c *Coordinator) enqueueMode(id string, resume, automatic bool) (map[string
 	var recoveryLimit int
 	var publicationResume *publicationPrepared
 	result, err := c.update(id, func(value map[string]any) error {
+		if change != nil {
+			if err := change(value); err != nil {
+				return err
+			}
+		}
 		status := text(value["status"])
 		autoGate := automatic && (status == "awaiting_plan" || status == "awaiting_final")
 		if autoGate {
@@ -1520,10 +1531,16 @@ func (c *Coordinator) Pause(id string) error {
 		c.mu.Unlock()
 		return errors.New("task has no active workflow")
 	}
+	c.stopLocked(job)
+	return nil
+}
+
+// stopLocked cancels a job and waits until it has let go of the task. Callers hold c.mu, which
+// this releases.
+func (c *Coordinator) stopLocked(job *coordinatorJob) {
 	job.cancel()
 	c.mu.Unlock()
 	<-job.done
-	return nil
 }
 
 func (c *Coordinator) Close() {

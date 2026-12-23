@@ -169,7 +169,7 @@ func TestFailedTaskCASDoesNotInsertProposals(t *testing.T) {
 	saved(t, db, task)
 	attempt := map[string]any{"id": "a", "status": "complete", "handoff": map[string]any{"verdict": "complete"}}
 	event := map[string]any{"type": "handoff", "stage": "investigate", "harness": "codex"}
-	if err := commitHandoff(db, raw, task, attempt, event, []any{memorySuggestion("task", "", "discard")}); !errors.Is(err, store.ErrTaskChanged) {
+	if err := commitHandoff(db, raw, task, attempt, event, handoffExtras{suggestions: []any{memorySuggestion("task", "", "discard")}, brief: map[string]any{"state": "discard"}}); !errors.Is(err, store.ErrTaskChanged) {
 		t.Fatalf("wrong error %v", err)
 	}
 	if rows, err := memory.List(db); err != nil || len(rows) != 0 {

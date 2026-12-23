@@ -12,6 +12,14 @@ export type Memory = {
   expiresAt: string | null;
   updatedAt: string;
   source?: { type?: string; taskId?: string; provider?: string; stage?: string };
+  citations?: { path: string; line?: number }[];
+  // Worked out by the server on every read. Never sent back.
+  check?: {
+    state: 'checked' | 'changed' | 'old';
+    files: { path: string; problem: 'changed' | 'missing' | 'unreadable' }[];
+    since: string;
+    days: number;
+  };
 };
 
 export const scopeNames = { global: 'Global', project: 'Repository', task: 'Task' };
@@ -21,6 +29,41 @@ export function memoryState(row: Memory, now: number) {
   if (row.expiresAt !== null && !(Date.parse(row.expiresAt) > now)) return 'expired';
   if (row.status === 'active' && row.approvedRevision !== row.revision) return 'proposed';
   return row.status;
+}
+
+// Say in one line whether this can still be trusted, naming the file when one is why.
+export function checkText({ check, citations, kind, status }: Memory) {
+  if (!check) return '';
+  const time = new Date(check.since);
+  const since = Number.isFinite(time.getTime())
+    ? 'since ' + time.toLocaleDateString(undefined, { dateStyle: 'medium' })
+    : 'since it was saved';
+  if (check.files.length)
+    return check.files
+      .map(({ path, problem }) =>
+        problem === 'changed'
+          ? path + ' changed ' + since
+          : path + (problem === 'missing' ? ' is missing' : ' could not be checked'),
+      )
+      .join(' · ');
+  if (check.state === 'old') return 'Not checked in ' + check.days + ' days';
+  if (citations?.length)
+    return 'Checked · no change ' + since + ' in ' + citations.map((c) => c.path).join(', ');
+  if (status === 'proposed') return 'The evidence names no file Relay can check';
+  if (kind === 'preference') return '';
+  return check.days
+    ? 'Checked ' + check.days + (check.days === 1 ? ' day ago' : ' days ago')
+    : 'Checked today';
+}
+
+// Confirming cannot vouch for a file that is gone or unreadable.
+export function confirmedText(row: Memory) {
+  const blocked = row.check?.files.filter((file) => file.problem !== 'changed') || [];
+  return blocked.length
+    ? 'Memory confirmed, but Relay still cannot check ' +
+        blocked.map((file) => file.path).join(', ') +
+        '. Edit the evidence to name another file.'
+    : 'Memory confirmed.';
 }
 
 // Rows are immutable API snapshots. Index their long text only when a search

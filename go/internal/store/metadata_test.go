@@ -100,7 +100,7 @@ func TestEventOnlyAndDeleteTaskKeepOtherTasks(t *testing.T) {
 	if err = json.Unmarshal(event, &entry); err != nil || entry["seq"] != float64(1) || entry["taskId"] != "one" {
 		t.Fatalf("event %s %v", event, err)
 	}
-	keys := []string{"notebook:task:one", "agentmail:task:one", "terminal:one", "task-agent:one:repo"}
+	keys := []string{"notebook:task:one", "agentmail:task:one", "terminal:one", "brief:one", "task-agent:one:repo"}
 	for _, key := range append(keys, "task-agent:one-more:repo") {
 		if err := s.SetMeta(key, "metadata"); err != nil {
 			t.Fatal(err)

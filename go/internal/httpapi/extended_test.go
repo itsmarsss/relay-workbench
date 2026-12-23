@@ -47,7 +47,7 @@ func TestExtendedBoundaries(t *testing.T) {
 		app.ServeHTTP(w, r)
 		return w
 	}
-	for _, path := range []string{"/api/tasks/" + id, "/api/tasks/" + id + "/request-changes", "/api/models/discover", "/api/repositories/discover", "/api/memories"} {
+	for _, path := range []string{"/api/tasks/" + id, "/api/tasks/" + id + "/request-changes", "/api/tasks/" + id + "/redirect", "/api/models/discover", "/api/repositories/discover", "/api/memories"} {
 		method := "POST"
 		if path == "/api/tasks/"+id {
 			method = "PATCH"
@@ -59,6 +59,9 @@ func TestExtendedBoundaries(t *testing.T) {
 	}
 	if c.calls != 0 {
 		t.Fatal("unauthenticated operation executed")
+	}
+	if w := do("POST", "/api/tasks/"+id+"/redirect", `{"message":"Change course"}`, token); w.Code != 202 || !strings.Contains(w.Body.String(), `"redirect"`) {
+		t.Fatalf("redirect: %d %s", w.Code, w.Body.String())
 	}
 	w := do("POST", "/api/memories", `{"title":"Test","content":"Content"}`, token)
 	if w.Code != 200 {
