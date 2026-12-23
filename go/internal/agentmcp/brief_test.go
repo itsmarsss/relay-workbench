@@ -36,6 +36,8 @@ func TestTaskBriefResumesOnlyScopedApprovedContext(t *testing.T) {
 			return 200, summaries
 		case "/api/tasks/" + idC:
 			return 200, task
+		case "/api/tasks/" + idC + "/brief":
+			return 200, map[string]any{"taskRevision": task["taskRevision"], "state": "Checks passed.", "directions": []any{map[string]any{"number": 1, "state": "queued"}}}
 		case "/api/tasks/" + idC + "/memories":
 			return 200, map[string]any{"entries": rows, "taskRevision": task["taskRevision"], "omitted": 2}
 		}
@@ -50,12 +52,16 @@ func TestTaskBriefResumesOnlyScopedApprovedContext(t *testing.T) {
 	if strings.Contains(string(raw), "excluded-fixture-private") || strings.Contains(string(raw), "accept_task") || len(raw) > 16000 {
 		t.Fatal("unexpected fields, premature actions or unbounded response")
 	}
+	page := object(out["brief"])
+	if page["state"] != "Checks passed." || len(array(page["directions"])) != 1 || page["taskRevision"] != nil || out["recentDirection"] != nil {
+		t.Fatalf("missing brief or repeated direction: %v", page)
+	}
 	latest := array(out["latestHandoffs"])
 	if len(latest) != 2 || object(latest[0])["summary"] != "Reviewed." || object(out["chosenApproach"])["id"] != "focused" {
 		t.Fatal("missing recent handoffs or approved approach")
 	}
-	page := array(out["memory"])
-	if out["omittedMemories"] != 2.0 || len(page) != 1 || object(page[0])["content"] != content || out["nextMemoryOffset"] != 1.0 || out["memoryCount"] != 3.0 {
+	memories := array(out["memory"])
+	if out["omittedMemories"] != 2.0 || len(memories) != 1 || object(memories[0])["content"] != content || out["nextMemoryOffset"] != 1.0 || out["memoryCount"] != 3.0 {
 		t.Fatal("memory split or missing")
 	}
 	value, message, failed = callTool(t, s, "task_brief", map[string]any{"taskId": idC, "memoryOffset": 1.0, "memoryRevision": out["memoryRevision"]})

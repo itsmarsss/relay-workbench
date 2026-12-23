@@ -58,6 +58,8 @@ func TestTwoClientsHandoffAfterDirectionAndMemoryChange(t *testing.T) {
 			return 200, []any{task}
 		case "/api/tasks/" + idA:
 			return 200, task
+		case "/api/tasks/" + idA + "/brief":
+			return 200, map[string]any{"taskRevision": task["taskRevision"]}
 		case "/api/tasks/" + idA + "/memories":
 			return 200, map[string]any{"taskRevision": task["taskRevision"], "entries": rows, "omitted": 0}
 		case "/api/tasks/" + idA + "/message":

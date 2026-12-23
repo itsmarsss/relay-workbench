@@ -207,8 +207,23 @@ func definitions() []Tool {
 			Description: "Resume or retry a paused, interrupted or blocked task from its current stage. A task waiting on a plan or final approval needs approve_plan or accept_task instead.",
 			Schema:      schema(with(map[string]any{}, false), "taskId")},
 		{Name: "send_direction", Run: runMessage("message", "Sent direction to"),
-			Description: "Send direction to the task's agents. A running stage receives it on its next turn; otherwise the next stage does. Does not change the workflow state, but at a plan or final gate the direction must be handled (replan_task or request_changes) before approving or accepting.",
-			Schema:      schema(with(map[string]any{"message": str("The direction, in Markdown.")}, true), "taskId", "message")},
+			Description: "Send the person's direction to the task's agents. With when now, a running agent gets it after its current step; otherwise the next run does. task_brief shows whether an agent has seen it and what it says it did. Does not change the workflow state, but at a plan or final gate the direction must be handled (replan_task or request_changes) before approving or accepting.",
+			Schema: schema(with(map[string]any{
+				"message":  str("The direction, in Markdown."),
+				"when":     choice("now reaches a running agent; next (default) waits for the next run.", "now", "next"),
+				"standing": boolean("Keep it binding for every later run until the person ends it."),
+			}, true), "taskId", "message")},
+		{Name: "end_direction", Run: func(ctx context.Context, s *Server, args map[string]any) (any, string, error) {
+			result, err := s.act(ctx, args, "POST", "/end-direction", func(map[string]any) (map[string]any, error) {
+				return map[string]any{"directionId": args["directionId"]}, nil
+			})
+			if err != nil {
+				return nil, "", err
+			}
+			return brief(result), said("Ended a direction on", result), nil
+		},
+			Description: "Stop a direction from binding later runs, when the person asks for that. task_brief lists directions with their ids.",
+			Schema:      schema(with(map[string]any{"directionId": str("Direction id from task_brief.")}, true), "taskId", "directionId")},
 		{Name: "request_changes", Run: runMessage("request-changes", "Requested changes on"),
 			Description: "Send the task back to implementation with this direction and resume it. Requires an approved approach and no running stage; typical at final approval.",
 			Schema:      schema(withContinuation(with(map[string]any{"message": str("What to change.")}, true)), "taskId", "message")},
@@ -899,7 +914,7 @@ func runMessage(operation, verb string) func(context.Context, *Server, map[strin
 	return func(ctx context.Context, s *Server, args map[string]any) (any, string, error) {
 		result, err := s.act(ctx, args, "POST", "/"+operation, func(map[string]any) (map[string]any, error) {
 			body := map[string]any{"message": args["message"]}
-			copyKeys(body, args, "provider", "model", "effort")
+			copyKeys(body, args, "provider", "model", "effort", "when", "standing")
 			return body, nil
 		})
 		if err != nil {

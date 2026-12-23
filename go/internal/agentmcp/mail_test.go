@@ -49,7 +49,7 @@ func TestTaskAgentCoordination(t *testing.T) {
 			t.Fatalf("unexpected success: %s", name)
 		}
 	}
-	if len(a.tools) != 7 {
+	if len(a.tools) != 9 {
 		t.Fatalf("unexpected task tool surface: %d", len(a.tools))
 	}
 	deny("start_task", map[string]any{"taskId": first})
@@ -70,6 +70,29 @@ func TestTaskAgentCoordination(t *testing.T) {
 		if len(received) != 1 || object(received[0])["from"] != "task:"+first {
 			t.Fatalf("inbox: %v", received)
 		}
+	}
+	written := call(a, "update_brief", map[string]any{"state": "Launch blocked on a flag.", "ruledOut": []any{map[string]any{"text": "Cache", "why": "Misses were normal"}}})
+	if written["state"] != "Launch blocked on a flag." {
+		t.Fatalf("brief: %v", written)
+	}
+	seen := object(call(owner, "task_brief", map[string]any{"taskId": first})["brief"])
+	if seen["state"] != "Launch blocked on a flag." || len(array(seen["ruledOut"])) != 1 {
+		t.Fatalf("brief not shared: %v", seen)
+	}
+	if untouched := object(call(owner, "task_brief", map[string]any{"taskId": second})["brief"]); untouched["state"] == "Launch blocked on a flag." {
+		t.Fatal("brief written to another task")
+	}
+	deny("update_brief", map[string]any{"taskId": second, "state": "x"})
+	deny("read_run", map[string]any{"runId": "missing"})
+	call(owner, "send_direction", map[string]any{"taskId": second, "message": "Keep the old API.", "standing": true})
+	directions := array(object(call(owner, "task_brief", map[string]any{"taskId": second})["brief"])["directions"])
+	if len(directions) != 1 || object(directions[0])["standing"] != true || object(directions[0])["state"] != "queued" {
+		t.Fatalf("direction: %v", directions)
+	}
+	call(owner, "end_direction", map[string]any{"taskId": second, "directionId": object(directions[0])["id"]})
+	directions = array(object(call(owner, "task_brief", map[string]any{"taskId": second})["brief"])["directions"])
+	if len(directions) != 1 || object(directions[0])["state"] != "ended" {
+		t.Fatalf("direction not ended: %v", directions)
 	}
 	empty := call(a, "read_notebook", map[string]any{})
 	update := map[string]any{"markdown": "# Launch", "links": []any{"https://example.invalid/review"}, "revision": empty["revision"]}
