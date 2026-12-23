@@ -136,6 +136,10 @@ func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 
+	if strings.HasPrefix(path, "/api/tasks/") && strings.HasSuffix(path, "/brief") {
+		s.taskBrief(w, r)
+		return true
+	}
 	if strings.HasPrefix(path, "/api/tasks/") && strings.HasSuffix(path, "/memories") {
 		s.taskMemories(w, r)
 		return true
@@ -286,7 +290,7 @@ func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
 			}
 		} else if len(parts) == 2 && r.Method == "POST" {
 			switch parts[1] {
-			case "automation", "checkpoint", "status-override", "message", "request-changes", "replan", "review-comment", "monitor", "publication", "feedback", "followup", "recreate", "cleanup", "pull-request", "update-branch", "ready", "push-update":
+			case "automation", "checkpoint", "status-override", "message", "end-direction", "request-changes", "replan", "review-comment", "monitor", "publication", "feedback", "followup", "recreate", "cleanup", "pull-request", "update-branch", "ready", "push-update":
 				operation = parts[1]
 			}
 		}

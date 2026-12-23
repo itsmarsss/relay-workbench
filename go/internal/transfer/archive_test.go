@@ -302,3 +302,14 @@ func TestNotebookImportRequiresReview(t *testing.T) {
 		t.Fatal("invalid notebook imported")
 	}
 }
+
+func TestBriefImportKeepsOnlyReadableBriefs(t *testing.T) {
+	record := store.TransferRecord{Kind: "meta", ID: "brief:11111111-1111-4111-8111-111111111111", Value: `{"revision":2,"state":"Halfway"}`}
+	if result, err := newSanitizer().record(record); err != nil || result == nil || !strings.Contains(result.Value, "Halfway") {
+		t.Fatalf("brief lost on import: %v %v", result, err)
+	}
+	record.Value = "{broken"
+	if _, err := newSanitizer().record(record); err == nil {
+		t.Fatal("damaged brief imported")
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"relay.local/relay/internal/assistant"
+	"relay.local/relay/internal/brief"
 	"relay.local/relay/internal/notebook"
 	"relay.local/relay/internal/projects"
 	"relay.local/relay/internal/store"
@@ -142,6 +143,11 @@ func (s *sanitizer) record(r store.TransferRecord) (*store.TransferRecord, error
 			value["status"], value["approvedRevision"] = "disabled", 0
 			raw, _ := json.Marshal(value)
 			r.Value = string(raw)
+			return &r, nil
+		case strings.HasPrefix(r.ID, brief.Prefix):
+			if _, err := brief.Decode(r.Value); err != nil {
+				return nil, errors.New("invalid archived brief")
+			}
 			return &r, nil
 		case strings.HasPrefix(r.ID, "checkpoints:"):
 			// Retained as historical graph data. Workflow guards prohibit restore.
