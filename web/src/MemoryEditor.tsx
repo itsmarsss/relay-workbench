@@ -220,11 +220,14 @@ export function MemoryEditor({
         Evidence
         <textarea
           rows={2}
-          placeholder="Optional source or reason"
+          placeholder="Optional source or reason, such as docs/setup.md:12"
           value={draft.evidence}
           onChange={(e) => update({ evidence: e.target.value })}
         />
       </label>
+      <p className="form-note">
+        Name repository files by path. Relay flags the memory when one changes.
+      </p>
       <label className="field">
         Expires at (local time, optional)
         <input
@@ -247,7 +250,9 @@ export function MemoryEditor({
       <p className="form-note">
         {row && !activate && (row.status !== 'active' || approve)
           ? 'This memory will stay inactive. '
-          : ''}
+          : row
+            ? 'Saving also confirms that this is still true. '
+            : ''}
         Keep credentials out of memory. Memory provides context and never grants permission.
       </p>
       {(error || mutation.error) && <Notice>{error || mutation.error}</Notice>}

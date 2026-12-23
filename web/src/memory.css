@@ -125,6 +125,20 @@
 .memory-entry details {
   margin-top: 10px;
 }
+.memory-check {
+  margin: 4px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.memory-check[data-doubtful='true'] {
+  justify-self: start;
+  width: fit-content;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--status-attention);
+  color: var(--status-attention-ink);
+}
 .memory-meta,
 .memory-provenance {
   font-size: 12px;

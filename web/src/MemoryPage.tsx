@@ -5,7 +5,16 @@ import { Modal } from './Modal';
 import { Notice, useMutation, useResource, useSession } from './Session';
 import { Icon, Select, type ListOption } from './UI';
 import { MemoryEditor, type Edit } from './MemoryEditor';
-import { filterMemories, kindNames, memorySearchText, scopeNames, type Memory } from './memory';
+import {
+  checkText,
+  confirmedText,
+  filterMemories,
+  kindNames,
+  memorySearchText,
+  scopeNames,
+  type Memory,
+} from './memory';
+import { stageNames } from './presentation';
 import type { Task } from './types';
 
 // Parsing and sanitizing a long Markdown entry can dominate a search keystroke.
@@ -50,7 +59,11 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
       truncated?: boolean;
       omittedProjects?: number;
     })[];
-  }>(selected ? '/api/tasks/' + encodeURIComponent(selected.id) + '/memories?details=1' : null);
+  }>(
+    selected
+      ? '/api/tasks/' + encodeURIComponent(selected.id) + '/memories?details=1&review=1'
+      : null,
+  );
   const mutation = useMutation();
   const [remove, setRemove] = useState<Memory | null>(null);
   const [query, setQuery] = useState('');
@@ -123,17 +136,27 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
     setNotice(message);
     void (selected ? preview : library).refresh();
   }
-  function change(row: Memory, deleting: boolean) {
+  function change(row: Memory, action: 'confirm' | 'disable' | 'delete') {
     setNotice('');
+    const deleting = action === 'delete';
     void mutation
       .run(
         '/api/memories/' + encodeURIComponent(row.id),
-        { revision: row.revision, ...(!deleting && { status: 'disabled' }) },
+        {
+          revision: row.revision,
+          ...(!deleting && { status: action === 'confirm' ? 'active' : 'disabled' }),
+        },
         deleting ? 'DELETE' : 'PATCH',
       )
       .then(() => {
         setRemove(null);
-        updated(deleting ? 'Memory deleted.' : 'Memory disabled.');
+        updated(
+          deleting
+            ? 'Memory deleted.'
+            : action === 'confirm'
+              ? confirmedText(row)
+              : 'Memory disabled.',
+        );
       })
       .catch(() => void (selected ? preview : library).refresh());
   }
@@ -202,8 +225,9 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
             ))}
           {selected && !!preview.data?.omitted && (
             <p role="status">
-              {preview.data.omitted} lower-priority memories exceed the 128 KiB prompt budget.
-              Disable outdated entries or shorten their evidence to make room.
+              {preview.data.omitted} {preview.data.omitted === 1 ? 'memory does' : 'memories do'}{' '}
+              not fit in the 24 KiB that each stage receives. Disable outdated entries or shorten
+              their evidence to make room.
             </p>
           )}
           <div className="memory-tools">
@@ -290,6 +314,8 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
           <div className="memory-list">
             {visible.map(({ row, state }) => {
               const origin = row.source?.taskId && titles.get(row.source.taskId);
+              const check = checkText(row);
+              const doubtful = !!row.check && row.check.state !== 'checked';
               return (
                 <article className="memory-entry" key={row.id}>
                   <div className="memory-meta">
@@ -299,13 +325,18 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
                     <span>{kindNames[row.kind]}</span>
                   </div>
                   <h2>{row.title}</h2>
+                  {check && (
+                    <p className="memory-check" data-doubtful={doubtful}>
+                      {check}
+                    </p>
+                  )}
                   {state === 'active' ? (
                     <MemoryMarkdown text={row.content} breaks parentHeading={2} />
                   ) : (
                     <p className="memory-raw">{row.content}</p>
                   )}
                   {row.evidence && (
-                    <details>
+                    <details open={state === 'proposed'}>
                       <summary>Evidence</summary>
                       <p className="memory-raw">{row.evidence}</p>
                     </details>
@@ -317,9 +348,14 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
                         : row.source?.type === 'user'
                           ? 'Added by you'
                           : 'Saved memory'}
-                      {row.source?.stage && ' · ' + row.source.stage}
+                      {row.source?.stage &&
+                        ' · ' + (stageNames[row.source.stage] || row.source.stage)}
                     </span>
-                    {origin && <a href={'#task/' + row.source?.taskId + '/overview'}>{origin}</a>}
+                    {origin ? (
+                      <a href={'#task/' + row.source?.taskId + '/overview'}>{origin}</a>
+                    ) : (
+                      row.source?.taskId && <span>From a task that was removed</span>
+                    )}
                     <span>
                       Revision {row.revision} · {new Date(row.updatedAt).toLocaleString()}
                     </span>
@@ -344,6 +380,16 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
                             : 'Enable'}
                       </button>
                     )}
+                    {state === 'active' && check && (
+                      <button
+                        className={doubtful ? 'primary' : undefined}
+                        disabled={mutation.busy}
+                        title="Still true. Check it against the files as they are now."
+                        onClick={() => change(row, 'confirm')}
+                      >
+                        Confirm
+                      </button>
+                    )}
                     <button disabled={mutation.busy} onClick={() => start({ row })}>
                       Edit
                     </button>
@@ -356,7 +402,7 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
                       </button>
                     )}
                     {state === 'active' && (
-                      <button disabled={mutation.busy} onClick={() => change(row, false)}>
+                      <button disabled={mutation.busy} onClick={() => change(row, 'disable')}>
                         Disable
                       </button>
                     )}
@@ -408,7 +454,7 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
               setRemove(null);
             }
           }}
-          onSubmit={() => change(remove, true)}
+          onSubmit={() => change(remove, 'delete')}
           footer={
             <>
               <button

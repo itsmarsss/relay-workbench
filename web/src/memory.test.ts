@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  checkText,
+  confirmedText,
   expiryValue,
   filterMemories,
   localExpiry,
@@ -134,4 +136,38 @@ test('paging limits rendered entries without truncating counts or reordering the
   assert.equal(after.counts.expired, 500);
   assert.equal(after.remaining, 475);
   assert.equal(after.visible[1]?.row.id, '4');
+});
+
+test('each check says plainly what to look at', () => {
+  const since = '2030-01-20T12:00:00Z';
+  const day = new Date(since).toLocaleDateString(undefined, { dateStyle: 'medium' });
+  const check = { state: 'checked' as const, files: [], since, days: 12 };
+  const citations = [{ path: 'docs/guide.md', line: 4 }];
+  assert.equal(checkText(task), '');
+  assert.equal(checkText({ ...task, check }), 'Checked 12 days ago');
+  assert.equal(checkText({ ...task, check: { ...check, days: 1 } }), 'Checked 1 day ago');
+  assert.equal(checkText({ ...task, check: { ...check, days: 0 } }), 'Checked today');
+  assert.equal(checkText({ ...task, kind: 'preference', check }), '');
+  assert.equal(
+    checkText({ ...task, citations, check }),
+    'Checked · no change since ' + day + ' in docs/guide.md',
+  );
+  assert.match(checkText({ ...task, status: 'proposed', check }), /names no file/);
+  assert.equal(
+    checkText({ ...task, check: { ...check, state: 'old', days: 97 } }),
+    'Not checked in 97 days',
+  );
+  const files = [
+    { path: 'docs/guide.md', problem: 'changed' as const },
+    { path: 'gone.md', problem: 'missing' as const },
+    { path: '.env', problem: 'unreadable' as const },
+  ];
+  const doubtful = { ...task, check: { ...check, state: 'changed' as const, files } };
+  assert.equal(
+    checkText(doubtful),
+    `docs/guide.md changed since ${day} · gone.md is missing · .env could not be checked`,
+  );
+  assert.match(confirmedText(doubtful), /cannot check gone\.md, \.env\. Edit the evidence/);
+  assert.equal(confirmedText({ ...task, check }), 'Memory confirmed.');
+  assert.equal('check' in memoryPayload(doubtful, '', doubtful), false);
 });
