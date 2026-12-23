@@ -155,7 +155,7 @@ func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
 					visible = append(visible, row)
 				}
 			}
-			result(w, visible, err, 200)
+			result(w, memory.WithChecks(s.store, visible), err, 200)
 			return true
 		}
 		if !s.authorized(r) {

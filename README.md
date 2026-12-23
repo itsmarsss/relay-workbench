@@ -244,9 +244,18 @@ Choose the narrowest useful scope in **Memory**.
 Agent suggestions wait under **For review**. Check the evidence, edit the wording and set an
 expiry for temporary observations before approving. Only an approved, unexpired revision is used.
 Choose a task in **Memory** to preview its next stage. Explicit direction and approvals take
-priority, followed by task, repository and global memory, newest first within each scope. The
-library holds up to 500 entries. Each automatic memory snapshot includes whole entries up to
-128 KiB and reports how many did not fit. Changes apply to future stages.
+priority, followed by task, repository and global memory. Within each scope, checked entries come
+first, then the newest. The library holds up to 500 entries. Each automatic memory snapshot
+includes whole entries up to 24 KiB and reports how many did not fit. Changes apply to future
+stages.
+
+Name repository files by path in the evidence, such as `docs/setup.md:12`. Relay records a digest
+of up to eight files when you save or approve a memory. If one later changes, goes missing or
+cannot be checked, agents still receive the memory, marked unverified with the reason. The same
+happens to an observation nobody has confirmed for 90 days. Preferences do not age. **Confirm**
+records the files and the date again. Relay does not read files over 1 MiB, symlinks or files
+that usually hold secrets, so a memory citing one stays unverified. Agents cannot repeat a
+suggestion that differs only in case, spacing, quotes or closing punctuation.
 
 Memory cannot grant permissions. Keep sensitive material out of it. When replacing a repository,
 give the new repository its own ID to keep the previous repository’s memory separate.
