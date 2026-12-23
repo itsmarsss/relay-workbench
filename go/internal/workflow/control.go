@@ -84,6 +84,9 @@ func (c *Coordinator) control(ctx context.Context, id, operation string, body ma
 		}
 		return c.Monitor(ctx, id, text(body["taskRevision"]), text(body["repositoryId"]))
 	}
+	if operation == "redirect" {
+		return c.Redirect(id, body)
+	}
 	if operation == "followup" {
 		return c.Followup(ctx, id, body)
 	}
