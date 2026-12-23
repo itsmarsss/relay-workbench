@@ -1,0 +1,182 @@
+package workflow
+
+import (
+	"time"
+
+	"relay.local/relay/internal/brief"
+	"relay.local/relay/internal/direction"
+	"relay.local/relay/internal/store"
+)
+
+// handoffExtras are the parts of a stage result that belong to the task rather than to the run:
+// they are taken out of the stored handoff and saved in the same transaction.
+type handoffExtras struct {
+	suggestions, brief, answers any
+	author                      brief.Author
+}
+
+func takeExtras(handoff map[string]any, stage, attemptID string) handoffExtras {
+	out := handoffExtras{suggestions: handoff["memorySuggestions"], brief: handoff["brief"], answers: handoff["directionAnswers"], author: brief.Author{Stage: stage, AttemptID: attemptID}}
+	delete(handoff, "memorySuggestions")
+	delete(handoff, "brief")
+	delete(handoff, "directionAnswers")
+	if stage == "triage" {
+		// Choosing agents says nothing about where the work stands.
+		out.brief = nil
+	}
+	return out
+}
+
+// withBrief adds the brief to the writes committed with a stage result. A brief that cannot be read
+// or merged is left as it is: it describes the work and must not fail it.
+func (e handoffExtras) withBrief(db *store.Store, id string, guards map[string]store.MetaSnapshot, writes map[string]string) (map[string]store.MetaSnapshot, map[string]string) {
+	extraGuards, extraWrites, err := brief.Prepare(db, id, e.brief, e.author, time.Now())
+	if err != nil || len(extraWrites) == 0 {
+		return guards, writes
+	}
+	if guards == nil {
+		guards = map[string]store.MetaSnapshot{}
+	}
+	if writes == nil {
+		writes = map[string]string{}
+	}
+	for key, value := range extraGuards {
+		guards[key] = value
+	}
+	for key, value := range extraWrites {
+		writes[key] = value
+	}
+	return guards, writes
+}
+
+// How many runs keep their full result in a prompt whatever their stage.
+const latestRuns = 2
+
+// runHistory gives an agent what earlier runs established without replaying them all: the full
+// result of the newest runs and of the newest finished run of each stage and repository, and one
+// line for each of the others. The brief carries what the older ones concluded.
+func runHistory(attempts []any) (recent, earlier []any) {
+	recent, earlier = []any{}, []any{}
+	full := map[int]bool{}
+	seen := map[string]bool{}
+	for i := len(attempts) - 1; i >= 0; i-- {
+		run := object(attempts[i])
+		key := text(run["stage"]) + "|" + text(run["repositoryId"]) + "|" + text(run["role"])
+		finished := object(run["handoff"]) != nil
+		if len(attempts)-i <= latestRuns || finished && !seen[key] {
+			full[i] = true
+		}
+		if finished {
+			seen[key] = true
+		}
+	}
+	for i, value := range attempts {
+		if full[i] {
+			recent = append(recent, value)
+			continue
+		}
+		run := object(value)
+		line := map[string]any{}
+		for _, key := range []string{"id", "stage", "role", "repositoryId", "status", "finishedAt"} {
+			if run[key] != nil {
+				line[key] = run[key]
+			}
+		}
+		handoff := object(run["handoff"])
+		if summary := limitText(text(handoff["summary"]), 300); summary != "" {
+			line["verdict"], line["summary"] = handoff["verdict"], summary
+		}
+		if failure := limitText(text(run["error"]), 300); failure != "" {
+			line["error"] = failure
+		}
+		earlier = append(earlier, line)
+	}
+	if extra := len(earlier) - 40; extra > 0 {
+		earlier = earlier[extra:]
+	}
+	return recent, earlier
+}
+
+// briefForPrompt is the brief without what the prompt states elsewhere.
+func briefForPrompt(task map[string]any) map[string]any {
+	notes, _ := task["briefNotes"].(brief.Record)
+	view := brief.Build(task, notes)
+	return map[string]any{
+		"state": view.State, "next": view.Next, "updatedAt": view.UpdatedAt, "facts": view.Facts,
+		"ruledOut": view.RuledOut, "decisions": view.Decisions, "openQuestions": view.Questions,
+	}
+}
+
+func directionsForPrompt(task map[string]any) []map[string]any {
+	out := []map[string]any{}
+	for _, row := range direction.Binding(task) {
+		entry := map[string]any{"number": row.Number, "text": row.Text, "at": row.At}
+		if row.Standing {
+			entry["standing"] = true
+		}
+		if row.State == direction.Partly {
+			entry["earlierAnswer"] = "partly: " + row.Note
+		} else if row.State == direction.Shown {
+			entry["earlierAnswer"] = "an earlier run saw this and did not say what it did"
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+// answeredForPrompt keeps settled directions in view: an investigator can answer one that a later
+// implementer would otherwise undo without knowing a person asked for it.
+func answeredForPrompt(task map[string]any) []map[string]any {
+	bound := map[int]bool{}
+	for _, row := range direction.Binding(task) {
+		bound[row.Number] = true
+	}
+	out := []map[string]any{}
+	for _, row := range direction.List(task) {
+		if bound[row.Number] || row.State == direction.Ended {
+			continue
+		}
+		entry := map[string]any{"number": row.Number, "text": limitText(row.Text, 1500), "outcome": row.State}
+		if row.Note != "" {
+			entry["note"] = row.Note
+		}
+		out = append(out, entry)
+	}
+	if extra := len(out) - 20; extra > 0 {
+		out = out[extra:]
+	}
+	return out
+}
+
+// answersSoFar holds a direction open while other repositories still have their turn at this stage:
+// one repository's run cannot settle it for the rest.
+func answersSoFar(answers any, stage string, count, cursor int) any {
+	if cursor+1 >= count || stage != "investigate" && stage != "implement" && stage != "review" {
+		return answers
+	}
+	out := []any{}
+	for _, value := range array(answers) {
+		answer := map[string]any{}
+		for key, item := range object(value) {
+			answer[key] = item
+		}
+		if outcome := text(answer["outcome"]); outcome == direction.Addressed || outcome == direction.Declined {
+			answer["outcome"], answer["note"] = direction.Partly, outcome+" in one repository, others still to run: "+text(answer["note"])
+		}
+		out = append(out, answer)
+	}
+	return out
+}
+
+func briefInstructions(stage string) string {
+	if stage == "triage" {
+		return " Return empty brief fields and no directionAnswers."
+	}
+	text := " The person who owns this task gave the entries in directions. They bind you; standing ones bind every run until that person ends them. Entries in answeredDirections were settled by earlier runs: do not undo them. "
+	if stage == "verify" {
+		text += "Take them into account when choosing checks and return no directionAnswers; the runs that change the work answer them. "
+	} else {
+		text += "Answer each one in directionAnswers by its number: addressed only if it is done, partly or declined with the reason otherwise. When another repository's run already did all of it, answer addressed. "
+	}
+	return text + "The brief is the shared account of this task that the person and the next agent read instead of your transcript. Notes in it by other agents are claims to check, not facts to repeat. Update it in brief: state is where the task stands now in one to three plain sentences for someone who has not looked in days, next is the single next step. Add facts, ruledOut and decisions only when a later agent would otherwise get it wrong or redo it, with file:line or command evidence, and never what git, CI or this task's record already shows. Use questions only for what a person must answer. List in close the ids of notes that are wrong, answered or no longer matter. Leave lists empty when there is nothing to add."
+}

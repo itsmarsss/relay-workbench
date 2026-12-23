@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"relay.local/relay/internal/attachments"
+	"relay.local/relay/internal/brief"
 	"relay.local/relay/internal/harness"
 	"relay.local/relay/internal/memory"
 	"relay.local/relay/internal/projects"
@@ -219,6 +220,15 @@ func (c *Coordinator) runFollowup(ctx context.Context, id, attemptID, provider s
 				return err
 			}
 			retained := object(withoutRetainedMemory(value))
+			// Older runs shrink to a line each: a long task's full record is too large to be read well.
+			retained["recentRuns"], retained["earlierRuns"] = runHistory(array(retained["attempts"]))
+			delete(retained, "attempts")
+			if notes, _, readErr := brief.Read(c.store, id); readErr == nil {
+				retained["briefNotes"] = notes
+			}
+			retained["brief"], retained["directions"], retained["answeredDirections"] = briefForPrompt(retained), directionsForPrompt(retained), answeredForPrompt(retained)
+			delete(retained, "briefNotes")
+			delete(retained, "messages")
 			retained["projects"] = linked
 			retained["memoryRules"], retained["memorySnapshot"], retained["omittedMemories"] = memory.Rules, memories, omitted
 			payload, err := json.Marshal(map[string]any{"task": retained, "request": run["request"], "imageAttachments": images})
@@ -316,7 +326,7 @@ func (c *Coordinator) commitFollowup(id, attemptID, provider string, handoff map
 		}
 		run["status"], run["handoff"], run["finishedAt"] = "complete", handoff, timestamp(time.Now())
 		event := map[string]any{"type": "handoff", "stage": "followup", "attemptId": attemptID, "harness": provider, "summary": handoff["summary"], "details": handoff["details"]}
-		err = commitHandoff(c.store, raw, task, run, event, suggestions)
+		err = commitHandoff(c.store, raw, task, run, event, handoffExtras{suggestions: suggestions})
 		if !errors.Is(err, store.ErrTaskChanged) {
 			return err
 		}

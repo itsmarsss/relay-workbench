@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"relay.local/relay/internal/direction"
 	"relay.local/relay/internal/harness"
 	"relay.local/relay/internal/publication"
 	"relay.local/relay/internal/store"
@@ -347,15 +348,12 @@ func (c *Coordinator) control(ctx context.Context, id, operation string, body ma
 		}
 		summary = "Pull request link updated. Workflow gates are unchanged."
 	case "message", "request-changes", "replan":
-		if err = fields(body, "message", "provider", "model", "effort"); err != nil {
+		if err = fields(body, "message", "when", "standing", "provider", "model", "effort"); err != nil {
 			return nil, err
 		}
 		message, ok := body["message"].(string)
 		if !ok || strings.TrimSpace(message) == "" || len(message) > 20000 {
 			return nil, errors.New("enter direction of at most 20000 characters")
-		}
-		if len(array(value["messages"])) >= 500 {
-			return nil, errors.New("task message limit reached")
 		}
 		if operation != "message" {
 			if active {
@@ -378,8 +376,27 @@ func (c *Coordinator) control(ctx context.Context, id, operation string, body ma
 		if err != nil {
 			return nil, err
 		}
-		value["messages"] = append(array(value["messages"]), map[string]any{"id": messageID, "at": timestamp(time.Now()), "role": "user", "text": message, "delivery": "pending"})
-		summary = "Direction saved for the next agent turn."
+		when, _ := body["when"].(string)
+		standing, _ := body["standing"].(bool)
+		if operation != "message" {
+			// The work starts again with this direction, so there is no running agent to reach.
+			when = direction.Next
+		}
+		if err = direction.Append(value, messageID, message, when, standing, time.Now()); err != nil {
+			return nil, err
+		}
+		summary = "Direction saved for the next agent run."
+		if when == direction.Now && active {
+			summary = "Direction saved for the running agent."
+		}
+	case "end-direction":
+		if err = fields(body, "directionId"); err != nil {
+			return nil, err
+		}
+		if err = direction.End(value, text(body["directionId"]), time.Now()); err != nil {
+			return nil, err
+		}
+		summary = "Direction ended. Later agents no longer follow it."
 	case "review-comment":
 		if err = fields(body, "commentId", "text", "file", "line", "repositoryId", "resolved", "side", "fingerprint"); err != nil {
 			return nil, err

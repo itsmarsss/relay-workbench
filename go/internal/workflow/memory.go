@@ -51,12 +51,13 @@ func memoryReceipt(memories []memory.Record) []map[string]any {
 
 // Finish the task transition, its event and any review-only proposals in one
 // transaction. Optional suggestions cannot invalidate otherwise complete work.
-func commitHandoff(db *store.Store, expected json.RawMessage, task, attempt, event map[string]any, suggestions any) error {
+func commitHandoff(db *store.Store, expected json.RawMessage, task, attempt, event map[string]any, extras handoffExtras) error {
 	data, err := json.Marshal(task)
 	if err != nil {
 		return err
 	}
 	id := text(task["id"])
+	suggestions := extras.suggestions
 	verdict := text(object(attempt["handoff"])["verdict"])
 	if attempt["status"] != "complete" || !(verdict == "complete" || (attempt["stage"] == "implement" && verdict == "verification_requested")) {
 		suggestions = nil
@@ -74,13 +75,15 @@ func commitHandoff(db *store.Store, expected json.RawMessage, task, attempt, eve
 		if err != nil {
 			return err
 		}
+		batch.Guards, batch.Writes = extras.withBrief(db, id, batch.Guards, batch.Writes)
 		_, err = db.CompareAndSwapMetadata(id, expected, data, encoded, batch.Guards, batch.Writes)
 		if errors.Is(err, store.ErrMetadataChanged) {
 			continue
 		}
 		if errors.Is(err, store.ErrMemoryFull) {
 			event["summary"] = summary + " Memory suggestions were not saved because the library is full."
-			_, err = db.CompareAndSwap(id, expected, data, mustJSON(event))
+			guards, writes := extras.withBrief(db, id, nil, nil)
+			_, err = db.CompareAndSwapMetadata(id, expected, data, mustJSON(event), guards, writes)
 		}
 		return err
 	}
