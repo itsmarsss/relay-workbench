@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -86,6 +87,13 @@ func TestDirectionScopeAndEnd(t *testing.T) {
 	if len(rows) != 1 || rows[0].When != direction.Now || !rows[0].Standing || rows[0].State != direction.Queued {
 		t.Fatalf("direction: %+v", rows)
 	}
+	// Steering needs no inspected revision, but one that is given must still match.
+	if _, err := c.Control(context.Background(), id, "message", map[string]any{"message": "Later"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Control(context.Background(), id, "message", map[string]any{"message": "Stale", "taskRevision": strings.Repeat("0", 64)}); err == nil {
+		t.Fatal("stale revision accepted")
+	}
 	if control("end-direction", map[string]any{"directionId": "missing"}) == nil {
 		t.Fatal("ended an unknown direction")
 	}
@@ -93,10 +101,10 @@ func TestDirectionScopeAndEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	value := coordinatorTask(t, db, id)
-	if len(direction.Binding(value)) != 0 || hasPending(value) {
-		t.Fatal("an ended direction still binds or blocks approval")
+	if rows = direction.Binding(value); len(rows) != 1 || rows[0].Text != "Later" {
+		t.Fatal("an ended direction still binds")
 	}
-	if control("end-direction", map[string]any{"directionId": rows[0].ID}) == nil {
+	if control("end-direction", map[string]any{"directionId": text(object(array(value["messages"])[0])["id"])}) == nil {
 		t.Fatal("ended twice")
 	}
 }
