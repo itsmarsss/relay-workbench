@@ -20,7 +20,6 @@ import { AutoControl, ForkLinks } from './WorkflowHistory';
 import { useEffect, useRef, useState } from 'react';
 import {
   TaskMenu,
-  ContinueWork,
   PublicationPanel,
   CleanupDialog,
   allMerged,
@@ -34,6 +33,9 @@ import { NotifyOffer } from './Notifications';
 import { motion } from 'motion/react';
 import { Markdown } from './Markdown';
 import { ClampedText, DecisionOptions } from './DecisionOptions';
+import { BriefPanel, useBrief } from './BriefPanel';
+import { useTaskSeen } from './CatchUp';
+import { Steer } from './Steer';
 import { TaskPanel } from './TaskPanel';
 import { canTalkToAgent } from './TerminalPanel';
 import { requestAgentTerminal, type TerminalRequest } from './route';
@@ -267,6 +269,7 @@ export function TaskPage({
   onDeck: () => void;
 }) {
   const migrationMutation = useMutation();
+  const brief = useBrief(id);
   const [task, setTask] = useState<Details | null>(null),
     [error, setError] = useState(''),
     [actionError, setActionError] = useState(''),
@@ -281,6 +284,7 @@ export function TaskPage({
     [publishing, setPublishing] = useState(false),
     [pushing, setPushing] = useState(false),
     [cleaning, setCleaning] = useState(false);
+  useTaskSeen(id, task?.id === id ? task.updatedAt : undefined);
   const planRevision = task ? latestPlan(task)?.attemptId : undefined;
   useEffect(() => {
     // A failed initial read or a newly opened terminal ends the request.
@@ -690,7 +694,9 @@ export function TaskPage({
                 {['queued', 'running'].includes(task.status) && <NotifyOffer />}
                 {/* The Result and Latest handoff cards below carry a finished run's summary. */}
                 {/* After a restart the details below say when and why, instead of the summary. */}
+                {/* A working task's previous result is history; its brief says where it is now. */}
                 {!restarted &&
+                  !(brief && handoffs && ['queued', 'running'].includes(task.status)) &&
                   (!handoffs ||
                     !!task.error ||
                     ['queued', 'running', 'blocked', 'interrupted'].includes(task.status)) && (
@@ -1084,12 +1090,15 @@ export function TaskPage({
             {tab === 'overview' ? (
               <div className="task-overview">
                 <ForkLinks task={task as FullTask} />
+                {brief && <BriefPanel task={task as FullTask} brief={brief} />}
+                <Steer task={task as FullTask} brief={brief} />
                 <PublicationPanel task={task as FullTask} />
-                <TaskResult task={task as FullTask} onTab={onTab} />
+                <TaskResult
+                  task={task as FullTask}
+                  onTab={onTab}
+                  summarized={brief?.derived === true}
+                />
                 <Description task={task} />
-                {asObject(task.migration)?.readOnly !== true && !task.demo && (
-                  <ContinueWork task={task as FullTask} />
-                )}
               </div>
             ) : (
               <div className="task-detail-panel">

@@ -68,7 +68,16 @@ export function WorkflowStatus({ task }: { task: FullTask }) {
     </div>
   );
 }
-export function TaskResult({ task, onTab }: { task: FullTask; onTab?: (tab: TaskView) => void }) {
+// summarized: the brief above already shows this run's summary, so only its evidence is left to add.
+export function TaskResult({
+  task,
+  onTab,
+  summarized,
+}: {
+  task: FullTask;
+  onTab?: (tab: TaskView) => void;
+  summarized?: boolean;
+}) {
   const attempts = (Array.isArray(task.attempts) ? task.attempts : []).map(asObject);
   const latest = attempts.findLast((run) => run?.handoff);
   const handoff = asObject(latest?.handoff);
@@ -101,7 +110,7 @@ export function TaskResult({ task, onTab }: { task: FullTask; onTab?: (tab: Task
       {handoff && (
         <section className="surface result-brief">
           <div className="section-heading">
-            <h2>{delivered ? 'Result' : 'Latest handoff'}</h2>
+            <h2>{summarized ? 'Evidence' : delivered ? 'Result' : 'Latest result'}</h2>
             <span className="muted">
               {latest?.role === 'debug'
                 ? 'Debugger'
@@ -109,7 +118,7 @@ export function TaskResult({ task, onTab }: { task: FullTask; onTab?: (tab: Task
               {asText(latest?.finishedAt) && ` · ${ago(asText(latest?.finishedAt)).toLowerCase()}`}
             </span>
           </div>
-          <Markdown text={asText(handoff.summary)} />
+          {!summarized && <Markdown text={asText(handoff.summary)} />}
           {(!!verify || !!review || delivered) && (
             <div className="result-evidence">
               {gates.map(([label, met, status, stale]) =>

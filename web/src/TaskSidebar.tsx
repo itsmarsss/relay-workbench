@@ -1,8 +1,6 @@
 import { scopeNames, type Memory } from './memory';
-import { TaskHandoff } from './TaskHandoff';
 import { useState } from 'react';
 import { useSession } from './Session';
-import { Markdown } from './Markdown';
 import { Modal } from './Modal';
 import { ExecutionGraph, type FullTask } from './TaskExtras';
 import { CopyButton, Icon, providerName } from './UI';
@@ -116,11 +114,9 @@ export function TaskSidebar({ task }: { task: FullTask }) {
   const failed = attempts.filter((run) => runState(run).key === 'failed'),
     debugging = attempts.filter((run) => run?.role === 'debug');
   const settled = ['completed', 'finished', 'awaiting_final'].includes(task.status);
-  const approach = asObject(task.chosenApproach),
-    execution = asObject(task.execution);
+  const execution = asObject(task.execution);
   return (
     <aside className="task-sidebar" aria-label="Task context">
-      <TaskHandoff task={task} />
       {!!linked.length && (
         <section className="surface task-project-links">
           <div className="section-heading">
@@ -287,21 +283,6 @@ export function TaskSidebar({ task }: { task: FullTask }) {
       </section>
       {/* A simulated task never gets a workspace, so there is nothing to show. */}
       {!task.demo && <WorkspaceCard task={task} />}
-      {asText(approach?.title) && (
-        <section className="surface approved-approach" aria-label="Approved approach">
-          <div className="section-heading">
-            <h2>Approved approach</h2>
-          </div>
-          <strong>{asText(approach?.title)}</strong>
-          {asText(approach?.description) && (
-            <details>
-              <summary>Description and tradeoffs</summary>
-              <Markdown text={asText(approach?.description)} />
-              {asText(approach?.tradeoffs) && <Markdown text={asText(approach?.tradeoffs)} />}
-            </details>
-          )}
-        </section>
-      )}
       <section className="surface task-memory-summary">
         <div className="section-heading">
           <h2>Memory</h2>
