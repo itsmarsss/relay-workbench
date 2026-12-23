@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"relay.local/relay/internal/catchup"
 	"relay.local/relay/internal/insights"
 	"relay.local/relay/internal/issue"
 	"relay.local/relay/internal/projects"
@@ -109,6 +110,11 @@ func NewWithCoordinator(db *store.Store, port int, webDir string, workflow Coord
 	}
 	if _, err = rand.Read(server.token[:]); err != nil {
 		return nil, err
+	}
+	// What a person has never opened counts as new only if it happened after they could have seen it.
+	// The first start sets that point, so an existing board does not arrive as one long list.
+	if _, ok, err := db.GetMeta(catchup.BaselineKey); err == nil && !ok {
+		_ = db.SetMeta(catchup.BaselineKey, catchup.Stamp(time.Now().Add(-catchup.FirstLook)))
 	}
 	// Workspace sizes take minutes to measure, so the last results are kept between runs.
 	if saved, ok, _ := db.GetMeta(workspaceSizesKey); ok {

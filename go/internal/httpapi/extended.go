@@ -63,6 +63,9 @@ func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
 	if s.agentRoute(w, r) {
 		return true
 	}
+	if s.catchUpRoute(w, r) {
+		return true
+	}
 	path := r.URL.Path
 	if path == "/api/projects" || strings.HasPrefix(path, "/api/projects/") {
 		s.projectRoute(w, r)

@@ -7,6 +7,7 @@ import (
 	"os"
 	"sync"
 
+	"relay.local/relay/internal/catchup"
 	"relay.local/relay/internal/storage"
 	"relay.local/relay/internal/store"
 	"relay.local/relay/internal/tasksummary"
@@ -28,6 +29,7 @@ type cachedProjection struct {
 type taskProjection struct {
 	summary map[string]any
 	usage   storage.UsageTarget
+	catchup catchup.Record
 }
 
 func projectTask(raw store.Task, revision string) (taskProjection, error) {
@@ -53,7 +55,7 @@ func projectTask(raw store.Task, revision string) (taskProjection, error) {
 			summary[key] = item
 		}
 	}
-	return taskProjection{summary, storage.UsageTarget{ID: id, Paths: workspaceDirectories(value), Stamp: text(value["updatedAt"])}}, nil
+	return taskProjection{summary, storage.UsageTarget{ID: id, Paths: workspaceDirectories(value), Stamp: text(value["updatedAt"])}, catchup.New(value, summary, revision)}, nil
 }
 
 func (s *Server) taskProjections() ([]taskProjection, error) {
