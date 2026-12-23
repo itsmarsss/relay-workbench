@@ -384,3 +384,57 @@ func TestOwnershipRejectsReplacedMarker(t *testing.T) {
 		t.Fatal("replaced marker accepted")
 	}
 }
+
+func TestTaskVersionsFollowEveryWrite(t *testing.T) {
+	db, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	const first, second = "550e8400-e29b-41d4-a716-446655440001", "550e8400-e29b-41d4-a716-446655440002"
+	version := func(id string) int {
+		t.Helper()
+		rows, err := db.TaskVersions()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range rows {
+			if row.ID == id {
+				return row.Version
+			}
+		}
+		return -1
+	}
+	save := func(id, title string) json.RawMessage {
+		t.Helper()
+		raw := json.RawMessage(`{"id":"` + id + `","title":"` + title + `"}`)
+		if err := db.Save(raw, nil); err != nil {
+			t.Fatal(err)
+		}
+		stored, err := db.Get(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stored
+	}
+	save(first, "A")
+	stored := save(second, "B")
+	if rows, _ := db.TaskVersions(); len(rows) != 2 || rows[0].ID != second {
+		t.Fatalf("not in board order: %v", rows)
+	}
+	before, other := version(second), version(first)
+	if _, err = db.CompareAndSwap(second, json.RawMessage(`{}`), stored, nil); err == nil || version(second) != before {
+		t.Fatal("a refused write changed the version")
+	}
+	if _, err = db.CompareAndSwap(second, stored, stored, nil); err != nil || version(second) == before || version(first) != other {
+		t.Fatal("a write must change only its own task's version")
+	}
+	before = version(second)
+	if err = db.DeleteTask(second); err != nil || version(second) != -1 {
+		t.Fatal("a deleted task is still listed")
+	}
+	save(second, "Again")
+	if version(second) <= before {
+		t.Fatal("a recreated task kept an old version")
+	}
+}

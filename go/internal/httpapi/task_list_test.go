@@ -55,13 +55,13 @@ func TestTaskListRefreshesLiveAndPersistedState(t *testing.T) {
 	save("Updated")
 	updated := read()
 	raw, err := db.Get(id)
-	if err != nil || updated["title"] != "Updated" || updated["taskRevision"] == first["taskRevision"] || updated["taskRevision"] != store.TaskRevision(raw) || len(app.taskList.byRevision) != 1 {
+	if err != nil || updated["title"] != "Updated" || updated["taskRevision"] == first["taskRevision"] || updated["taskRevision"] != store.TaskRevision(raw) || len(app.taskList.byID) != 1 {
 		t.Fatal("wrong task revision after edit")
 	}
 	if err := db.DeleteTask(id); err != nil {
 		t.Fatal(err)
 	}
-	if rows, err := app.taskSummaries(); err != nil || len(rows) != 0 || len(app.taskList.byRevision) != 0 {
+	if rows, err := app.taskSummaries(); err != nil || len(rows) != 0 || len(app.taskList.byID) != 0 {
 		t.Fatal("deleted task still present")
 	}
 }
