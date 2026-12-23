@@ -39,7 +39,7 @@ type hookGroup struct {
 	Hooks   []hookCommand `json:"hooks"`
 }
 
-// withSteering adds the hook to one invocation. The hooks add to the ones a person configured.
+// withSteering adds the hook to one invocation.
 func withSteering(invocation Invocation, provider, command string) (Invocation, error) {
 	hooks := []hookCommand{{"command", command, steering.HookTimeoutSeconds}}
 	args := append([]string(nil), invocation.Args...)
