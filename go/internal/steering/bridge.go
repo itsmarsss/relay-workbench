@@ -288,8 +288,37 @@ func (b *Bridge) record(ctx context.Context, raw json.RawMessage, task map[strin
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	_, err = b.store.CompareAndSwap(b.taskID, raw, next, entry)
-	return err
+	if _, err = b.store.CompareAndSwap(b.taskID, raw, next, entry); err != nil {
+		return err
+	}
+	if err = ctx.Err(); err != nil {
+		// It gave up during the save, so the agent never got this.
+		return errors.Join(err, b.takeBack(ids))
+	}
+	return nil
+}
+
+func (b *Bridge) takeBack(ids []string) error {
+	for attempt := 0; attempt < casAttempts; attempt++ {
+		raw, err := b.store.Get(b.taskID)
+		if err != nil {
+			return err
+		}
+		var task map[string]any
+		if json.Unmarshal(raw, &task) != nil || task == nil {
+			return errors.New("invalid task state")
+		}
+		direction.Unshow(task, ids, b.attemptID)
+		next, err := json.Marshal(task)
+		if err != nil {
+			return err
+		}
+		entry, _ := json.Marshal(map[string]any{"type": "direction", "source": "relay", "stage": task["stage"], "attemptId": b.attemptID, "directionIds": ids, "summary": "The agent did not receive that direction in time. It waits for the next chance."})
+		if _, err = b.store.CompareAndSwap(b.taskID, raw, next, entry); !errors.Is(err, store.ErrTaskChanged) {
+			return err
+		}
+	}
+	return errors.New("task changed repeatedly")
 }
 
 // running is whether the task is still on this attempt, not paused or moved on.

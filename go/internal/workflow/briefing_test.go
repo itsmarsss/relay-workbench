@@ -185,3 +185,110 @@ func TestRunHistoryStaysBounded(t *testing.T) {
 		t.Fatal("empty history must encode as lists")
 	}
 }
+
+// sendDuringRun runs the stage and sends a direction once the agent has started.
+func sendDuringRun(t *testing.T, runner *StageRunner, options StageOptions, db *store.Store, id string) {
+	t.Helper()
+	dir := t.TempDir()
+	options.Environment["RELAY_MARKER"], options.Environment["RELAY_RELEASE"] = filepath.Join(dir, "started"), filepath.Join(dir, "release")
+	done := make(chan error, 1)
+	go func() { done <- runner.Run(context.Background(), stageTaskID, options) }()
+	waitFile(t, options.Environment["RELAY_MARKER"])
+	saveStageTask(t, db, func(task map[string]any) {
+		if err := direction.Append(task, id, "Sent while it ran", "", false, time.Now()); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := os.WriteFile(options.Environment["RELAY_RELEASE"], nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+const waitingAgent = "touch \"$RELAY_MARKER\"\nwhile [ ! -f \"$RELAY_RELEASE\" ]; do sleep 0.05; done\ncat >/dev/null\nprintf '%s\\n' '"
+
+func TestLastRepositoryCannotSettleDirectionTheFirstNeverSaw(t *testing.T) {
+	final := briefedFinal(map[string]any{}, map[string]any{"number": 1.0, "outcome": "addressed", "note": "Done here"})
+	runner, options, db := stageFixture(t, "investigate", 2, waitingAgent+final+"'")
+	sendDuringRun(t, runner, options, db, "one")
+	if err := runner.Run(context.Background(), stageTaskID, options); err != nil {
+		t.Fatal(err)
+	}
+	task := readStageTask(t, db)
+	if row := direction.List(task)[0]; row.State != direction.Partly || len(direction.Binding(task)) != 1 {
+		t.Fatalf("settled by one repository: %+v", row)
+	}
+}
+
+func TestInvestigationRunsAgainForDirectionThatArrivedDuringIt(t *testing.T) {
+	runner, options, db := stageFixture(t, "investigate", 1, waitingAgent+stageFinal()+"'")
+	saveStageTask(t, db, func(task map[string]any) { task["preset"] = "investigate" })
+	sendDuringRun(t, runner, options, db, "one")
+	if task := readStageTask(t, db); task["status"] != "queued" || task["stage"] != "investigate" {
+		t.Fatalf("finished without delivering: %v %v", task["status"], task["stage"])
+	}
+	if err := runner.Run(context.Background(), stageTaskID, options); err != nil {
+		t.Fatal(err)
+	}
+	if task := readStageTask(t, db); task["status"] != "completed" || hasPending(task) {
+		t.Fatalf("status %v", task["status"])
+	}
+}
+
+func TestTriageNeitherSeesNorSettlesDirection(t *testing.T) {
+	final := briefedFinal(map[string]any{"state": "Picked"}, map[string]any{"number": 1.0, "outcome": "addressed", "note": "Done"})
+	final = strings.Replace(final, `\"verdict\"`, `\"routing\":{\"investigate\":\"codex\",\"plan\":\"codex\",\"implement\":\"codex\",\"review\":\"codex\"},\"verdict\"`, 1)
+	runner, options, db := stageFixture(t, "triage", 1, "cat >/dev/null\nprintf '%s\\n' '"+final+"'")
+	saveStageTask(t, db, func(task map[string]any) {
+		_ = direction.Append(task, "one", "Check the parser", "", false, time.Now())
+	})
+	if err := runner.Run(context.Background(), stageTaskID, options); err != nil {
+		t.Fatal(err)
+	}
+	if row := direction.List(readStageTask(t, db))[0]; row.State != direction.Queued {
+		t.Fatalf("triage settled it: %+v", row)
+	}
+}
+
+func TestDirectionSentWhileARunIsPreparedJoinsIt(t *testing.T) {
+	runner, _, db := stageFixture(t, "plan", 1, "")
+	before, err := db.Get(stageTaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saveStageTask(t, db, func(task map[string]any) {
+		_ = direction.Append(task, "one", "Check the parser", "", false, time.Now())
+	})
+	if _, task, err := runner.onlyDirectionChanged(stageTaskID, before); err != nil || len(direction.Binding(task)) != 1 {
+		t.Fatalf("direction stopped the start: %v", err)
+	}
+	saveStageTask(t, db, func(task map[string]any) { task["stage"] = "implement" })
+	if _, _, err = runner.onlyDirectionChanged(stageTaskID, before); err == nil {
+		t.Fatal("another change was ignored")
+	}
+}
+
+func TestContinuationNoteIsContextNotDirection(t *testing.T) {
+	task := map[string]any{"messages": []any{
+		map[string]any{"id": "c", "role": "user", "text": "Continue from the checkpoint", "delivery": direction.Background},
+		map[string]any{"id": "s", "role": "user", "text": "Keep the API", "delivery": "delivered", "shownAt": "2026-01-01T00:00:00.000Z", "standing": true},
+	}}
+	if rows := direction.List(task); len(rows) != 1 || rows[0].Number != 2 {
+		t.Fatalf("directions: %+v", rows)
+	}
+	if notes := continuationNotes(task); len(notes) != 1 {
+		t.Fatalf("notes: %v", notes)
+	}
+	// The terminal and publication agents get what the person set for every agent.
+	if standing := array(anyList(agentTaskContext(task, nil)["standingDirections"])); len(standing) != 1 {
+		t.Fatalf("standing: %v", standing)
+	}
+}
+
+func anyList(value any) any {
+	var out any
+	_ = json.Unmarshal(mustJSON(value), &out)
+	return out
+}

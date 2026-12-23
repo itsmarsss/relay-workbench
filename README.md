@@ -103,7 +103,7 @@ handed it over. "Done" is the agent's own claim, so check the result.
 
 To deliver directions, Relay adds temporary hooks to its own agent runs. It does not edit your
 Claude or Codex settings, and your own hooks still run. Codex accepts these hooks only with
-`--dangerously-bypass-hook-trust`. In Relay's Codex runs that flag also runs hooks you have not
+`--dangerously-bypass-hook-trust`, so Relay needs a Codex version that has it. In Relay's Codex runs that flag also runs hooks you have not
 approved yet, from your Codex settings or from a repository Codex already trusts.
 
 ### Talk directly to a coding agent

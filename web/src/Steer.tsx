@@ -110,7 +110,9 @@ function Ledger({ entries, task, live }: { entries: Direction[]; task: FullTask;
         task={task}
         busy={ending}
         onEnd={
-          live && (entry.standing || entry.state === 'queued') && entry.state !== 'ended'
+          live &&
+          (entry.standing || ['queued', 'shown', 'partly'].includes(entry.state)) &&
+          entry.state !== 'ended'
             ? end(entry)
             : undefined
         }

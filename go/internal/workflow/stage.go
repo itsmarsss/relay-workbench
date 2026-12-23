@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"sync"
 	"time"
 
@@ -123,6 +124,9 @@ func stagePrompt(task map[string]any, stage string, active stageWorkspace, enabl
 	context = object(withoutRetainedMemory(context))
 	context["projects"] = task["projects"]
 	context["brief"], context["directions"], context["answeredDirections"] = briefForPrompt(task), directionsForPrompt(task), answeredForPrompt(task)
+	if notes := continuationNotes(task); len(notes) > 0 {
+		context["continuationNotes"] = notes
+	}
 	context["memoryRules"], context["memorySnapshot"], context["omittedMemories"] = memory.Rules, task["memorySnapshot"], task["omittedMemories"]
 	data, err := json.Marshal(context)
 	if err != nil || len(data) > 7*1024*1024 {
@@ -296,15 +300,53 @@ func (s *StageRunner) Run(ctx context.Context, taskID string, options StageOptio
 			return err
 		}
 	}
+	var prompt string
+	for retry := 0; ; retry++ {
+		var write func() error
+		prompt, write, err = s.prepareStart(raw, task, taskID, id, stage, provider, verificationPrompt, active, len(entries), config, options, debugging)
+		if err == nil {
+			err = write()
+		}
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, store.ErrTaskChanged) || retry == 5 {
+			return err
+		}
+		// Direction is welcome right up to the start. Anything else that changed needs a fresh look.
+		if raw, task, err = s.onlyDirectionChanged(taskID, raw); err != nil {
+			return err
+		}
+	}
+	expected := ""
+	if session != nil {
+		expected = session.fingerprint
+	}
+	result, runErr := harness.Execute(ctx, harness.RunRequest{AgentURL: options.AgentURL, Terminals: options.Terminals, Steer: true, Store: s.Store, TaskID: taskID, AttemptID: id, Stage: stage, Provider: provider, Config: config, Prompt: prompt, Cwd: active.cwd, ActiveRepositoryID: active.id, Workspaces: workspaces, Lease: lease, Admission: options.Admission, Inspector: options.Inspector, WorkerExecutable: options.WorkerExecutable, WorkerArgs: options.WorkerArgs, Environment: options.Environment, Timeout: options.Timeout, OnEvent: onEvent, Debug: debugging, ExpectedBefore: expected})
+	var evidence []any
+	if session != nil {
+		evidence, runErr = session.finish(result, runErr)
+	}
+	// Before the first repair round, a failed configured check is run on the base commit too: if it
+	// fails there as well, repairing the change cannot fix it, and a person is asked instead.
+	var base *baseCheck
+	if session != nil && number(task["round"]) == 0 && ctx.Err() == nil && verificationFailed(result, runErr) {
+		base = checkOnBase(ctx, task, entries, evidence, options, onEvent)
+	}
+	return s.finish(taskID, id, stage, provider, len(entries), cursor, result, runErr, options.EnabledProviders, evidence, options.MaxRepairRounds, options.MaxRecoveryAttempts, base)
+}
+
+// prepareStart builds the prompt for a run and the write that records it as started. It changes task.
+func (s *StageRunner) prepareStart(raw json.RawMessage, task map[string]any, taskID, id, stage, provider, verificationPrompt string, active stageWorkspace, repositories int, config harness.Config, options StageOptions, debugging bool) (string, func() error, error) {
 	// Verification setup can inspect several checkouts. Read permissions and
 	// memory only once that work has finished, immediately before admission.
 	memories, omitted, guards, err := memory.GuardedForPrompt(s.Store, taskID, memory.RepositoryIDs(task))
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	linked, err := projects.GuardedForTask(s.Store, taskID, guards)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	notes, _, err := brief.Read(s.Store, taskID)
 	if err != nil {
@@ -315,12 +357,12 @@ func (s *StageRunner) Run(ctx context.Context, taskID string, options StageOptio
 	task["memorySnapshot"], task["omittedMemories"] = memories, omitted
 	prompt, err := stagePrompt(task, stage, active, options.EnabledProviders, debugging)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	if options.AgentURL != "" {
 		incoming, err := coordinationPrompt(s.Store, taskID, provider)
 		if err != nil {
-			return err
+			return "", nil, err
 		}
 		prompt = incoming + prompt
 	}
@@ -354,7 +396,7 @@ func (s *StageRunner) Run(ctx context.Context, taskID string, options StageOptio
 		}
 	}
 	messageIDs := []string{}
-	if stage != "verify" {
+	if stage != "verify" && stage != "triage" {
 		for _, row := range direction.Binding(task) {
 			messageIDs = append(messageIDs, row.ID)
 		}
@@ -363,18 +405,18 @@ func (s *StageRunner) Run(ctx context.Context, taskID string, options StageOptio
 		attempt["messageIds"] = messageIDs
 		direction.MarkShown(task, messageIDs, id, false, time.Now())
 	}
-	if len(entries) > 1 && (stage == "investigate" || stage == "implement" || stage == "review") {
+	if repositories > 1 && (stage == "investigate" || stage == "implement" || stage == "review") {
 		attempt["repositoryId"] = active.id
 	}
 	if _, ok := task["attempts"].([]any); !ok {
-		return errors.New("invalid task attempts")
+		return "", nil, errors.New("invalid task attempts")
 	}
 	task["attempts"] = append(array(task["attempts"]), attempt)
 	task["status"] = "running"
 	task["error"] = nil
 	data, err := json.Marshal(task)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	startEvent := map[string]any{"type": "started", "stage": stage, "harness": provider, "attemptId": id, "summary": "Starting " + stage + "."}
 	if debugging {
@@ -382,27 +424,33 @@ func (s *StageRunner) Run(ctx context.Context, taskID string, options StageOptio
 	}
 	event, _ := json.Marshal(startEvent)
 	if err = memory.CheckExpiry(memories); err != nil {
+		return "", nil, err
+	}
+	return prompt, func() error {
+		_, err := s.Store.CompareAndSwapWithMeta(taskID, raw, data, event, guards)
 		return err
+	}, nil
+}
+
+// onlyDirectionChanged re-reads a task that changed while its run was being prepared. It refuses
+// when anything but what the person told the agents is different.
+func (s *StageRunner) onlyDirectionChanged(taskID string, before json.RawMessage) (json.RawMessage, map[string]any, error) {
+	raw, err := s.Store.Get(taskID)
+	if err != nil {
+		return nil, nil, err
 	}
-	if _, err = s.Store.CompareAndSwapWithMeta(taskID, raw, data, event, guards); err != nil {
-		return err
+	var task, old, current map[string]any
+	if json.Unmarshal(raw, &task) != nil || json.Unmarshal(raw, &current) != nil || json.Unmarshal(before, &old) != nil || task == nil {
+		return nil, nil, errors.New("invalid stored task")
 	}
-	expected := ""
-	if session != nil {
-		expected = session.fingerprint
+	for _, value := range []map[string]any{old, current} {
+		delete(value, "messages")
+		delete(value, "updatedAt")
 	}
-	result, runErr := harness.Execute(ctx, harness.RunRequest{AgentURL: options.AgentURL, Terminals: options.Terminals, Steer: true, Store: s.Store, TaskID: taskID, AttemptID: id, Stage: stage, Provider: provider, Config: config, Prompt: prompt, Cwd: active.cwd, ActiveRepositoryID: active.id, Workspaces: workspaces, Lease: lease, Admission: options.Admission, Inspector: options.Inspector, WorkerExecutable: options.WorkerExecutable, WorkerArgs: options.WorkerArgs, Environment: options.Environment, Timeout: options.Timeout, OnEvent: onEvent, Debug: debugging, ExpectedBefore: expected})
-	var evidence []any
-	if session != nil {
-		evidence, runErr = session.finish(result, runErr)
+	if !reflect.DeepEqual(old, current) {
+		return nil, nil, store.ErrTaskChanged
 	}
-	// Before the first repair round, a failed configured check is run on the base commit too: if it
-	// fails there as well, repairing the change cannot fix it, and a person is asked instead.
-	var base *baseCheck
-	if session != nil && number(task["round"]) == 0 && ctx.Err() == nil && verificationFailed(result, runErr) {
-		base = checkOnBase(ctx, task, entries, evidence, options, onEvent)
-	}
-	return s.finish(taskID, id, stage, provider, len(entries), cursor, result, runErr, options.EnabledProviders, evidence, options.MaxRepairRounds, options.MaxRecoveryAttempts, base)
+	return raw, task, nil
 }
 
 // verificationFailed reports a verification whose checks failed: a supervised check failed while
@@ -543,7 +591,7 @@ func (s *StageRunner) finish(taskID, attemptID, stage, provider string, count, c
 			delete(task, "providerRetry")
 			attempt["handoff"], attempt["status"] = handoff, "complete"
 			direction.Delivered(task, attemptID)
-			direction.Answer(task, attemptID, answersSoFar(extras.answers, stage, count, cursor))
+			direction.Answer(task, attemptID, answersSoFar(task, extras.answers, stage, attemptID))
 			var transitionErr error
 			if text(attempt["role"]) == "debug" {
 				transitionErr = applyDebugResult(task, handoff, result.Guard, repairLimit, recoveryLimit)
@@ -734,7 +782,10 @@ func advanceStage(task map[string]any, stage string, handoff map[string]any, cou
 		task["stage"], task["status"] = "investigate", "queued"
 	case "investigate":
 		task["repositoryCursor"] = 0
-		if task["preset"] == "investigate" {
+		if task["preset"] == "investigate" && hasPending(task) {
+			// No later run would ever get direction that arrived during this one.
+			task["status"] = "queued"
+		} else if task["preset"] == "investigate" {
 			task["status"] = "completed"
 		} else {
 			task["stage"], task["status"] = "plan", "queued"

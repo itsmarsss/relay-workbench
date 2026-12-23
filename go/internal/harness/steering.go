@@ -14,9 +14,9 @@ import (
 
 // startSteering opens the bridge that hands directions to this run, or returns nil when the run is
 // not steered. Verification stays independent of what a person says to the agent whose work it
-// checks, and pi has no hooks; their directions wait for the next run.
+// checks, triage only picks agents, and pi has no hooks; their directions wait for the next run.
 func startSteering(ctx context.Context, request RunRequest) *steering.Bridge {
-	if !request.Steer || request.Auxiliary || request.Stage == "verify" || request.Provider != "claude" && request.Provider != "codex" || !filepath.IsAbs(request.WorkerExecutable) {
+	if !request.Steer || request.Auxiliary || request.Stage == "verify" || request.Stage == "triage" || request.Provider != "claude" && request.Provider != "codex" || !filepath.IsAbs(request.WorkerExecutable) {
 		return nil
 	}
 	bridge, err := steering.Start(request.Store, request.TaskID, request.AttemptID)

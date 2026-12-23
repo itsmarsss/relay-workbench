@@ -54,6 +54,13 @@ type Entry struct {
 	Live      bool   `json:"live,omitempty"`
 	Note      string `json:"note,omitempty"`
 	EndedAt   string `json:"endedAt,omitempty"`
+	// Earlier is what a previous run answered, once a newer run has been shown the direction.
+	Earlier *Answered `json:"earlier,omitempty"`
+}
+
+type Answered struct {
+	Outcome string `json:"outcome"`
+	Note    string `json:"note,omitempty"`
 }
 
 func entry(index int, message map[string]any) Entry {
@@ -65,6 +72,9 @@ func entry(index int, message map[string]any) Entry {
 	out.ShownAt, out.AttemptID = text(message["shownAt"]), text(message["attemptId"])
 	out.Live, _ = message["live"].(bool)
 	out.Note, out.EndedAt = text(message["note"]), text(message["endedAt"])
+	if earlier := object(message["earlier"]); earlier != nil {
+		out.Earlier = &Answered{text(earlier["outcome"]), text(earlier["note"])}
+	}
 	outcome := text(message["outcome"])
 	switch {
 	case out.EndedAt != "":
@@ -78,11 +88,15 @@ func entry(index int, message map[string]any) Entry {
 	return out
 }
 
+// Background marks a note Relay writes when work continues from a checkpoint. Agents read it, but
+// no person sent it as a direction, so it binds nothing and has no receipt.
+const Background = "context"
+
 // List returns every direction from a person, oldest first.
 func List(task map[string]any) []Entry {
 	out := []Entry{}
 	for index, value := range array(task["messages"]) {
-		if message := object(value); message != nil && text(message["role"]) == "user" {
+		if message := object(value); message != nil && text(message["role"]) == "user" && text(message["delivery"]) != Background {
 			out = append(out, entry(index, message))
 		}
 	}
@@ -158,13 +172,53 @@ func MarkShown(task map[string]any, ids []string, attemptID string, live bool, n
 		if message == nil || text(message["endedAt"]) != "" {
 			continue
 		}
+		if outcome := text(message["outcome"]); outcome != "" && text(message["attemptId"]) != attemptID {
+			// A newer run has it now. What an older one did must not read as this one's answer.
+			message["earlier"] = map[string]any{"outcome": outcome, "note": text(message["note"])}
+			delete(message, "outcome")
+			delete(message, "note")
+		}
 		message["shownAt"], message["attemptId"] = stamp(now), attemptID
+		runs := array(message["shownTo"])
+		if len(runs) == 0 || text(runs[len(runs)-1]) != attemptID {
+			message["shownTo"] = append(runs[max(0, len(runs)-19):], attemptID)
+		}
 		if live {
 			message["live"] = true
 		} else {
 			delete(message, "live")
 		}
 	}
+}
+
+// Unshow takes back a live hand-over that never reached the agent.
+func Unshow(task map[string]any, ids []string, attemptID string) {
+	for _, id := range ids {
+		message := find(task, id)
+		if message == nil || text(message["attemptId"]) != attemptID || message["live"] != true || text(message["outcome"]) != "" {
+			continue
+		}
+		for _, key := range []string{"shownAt", "attemptId", "live"} {
+			delete(message, key)
+		}
+		if runs := array(message["shownTo"]); len(runs) > 0 {
+			message["shownTo"] = runs[:len(runs)-1]
+		}
+	}
+}
+
+// ShownTo reports whether a run was handed the direction with this number.
+func ShownTo(task map[string]any, number int, attemptID string) bool {
+	messages := array(task["messages"])
+	if number < 1 || number > len(messages) {
+		return false
+	}
+	for _, run := range array(object(messages[number-1])["shownTo"]) {
+		if text(run) == attemptID {
+			return true
+		}
+	}
+	return false
 }
 
 // Delivered settles the directions a finished run was shown, so they no longer hold up an approval.

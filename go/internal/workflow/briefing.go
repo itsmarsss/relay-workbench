@@ -21,8 +21,8 @@ func takeExtras(handoff map[string]any, stage, attemptID string) handoffExtras {
 	delete(handoff, "brief")
 	delete(handoff, "directionAnswers")
 	if stage == "triage" {
-		// Choosing agents says nothing about where the work stands.
-		out.brief = nil
+		// Choosing agents says nothing about where the work stands and settles no direction.
+		out.brief, out.answers = nil, nil
 	}
 	return out
 }
@@ -118,6 +118,9 @@ func directionsForPrompt(task map[string]any) []map[string]any {
 			entry["earlierAnswer"] = "partly: " + row.Note
 		} else if row.State == direction.Shown {
 			entry["earlierAnswer"] = "an earlier run saw this and did not say what it did"
+			if row.Earlier != nil {
+				entry["earlierAnswer"] = "the last run did not say what it did; before that: " + row.Earlier.Outcome + ": " + row.Earlier.Note
+			}
 		}
 		out = append(out, entry)
 	}
@@ -148,11 +151,19 @@ func answeredForPrompt(task map[string]any) []map[string]any {
 	return out
 }
 
-// answersSoFar holds a direction open while other repositories still have their turn at this stage:
-// one repository's run cannot settle it for the rest.
-func answersSoFar(answers any, stage string, count, cursor int) any {
-	if cursor+1 >= count || stage != "investigate" && stage != "implement" && stage != "review" {
+// answersSoFar holds a direction open until the run for every repository has seen it at this stage:
+// one repository's run cannot settle it for the rest, whether they are still to come or already ran
+// before the person sent it.
+func answersSoFar(task map[string]any, answers any, stage, attemptID string) any {
+	repositories := array(task["repositories"])
+	if len(repositories) < 2 || stage != "investigate" && stage != "implement" && stage != "review" {
 		return answers
+	}
+	latest := map[string]string{}
+	for _, value := range array(task["attempts"]) {
+		if run := object(value); text(run["stage"]) == stage && (run["status"] == "complete" || text(run["id"]) == attemptID) {
+			latest[text(run["repositoryId"])] = text(run["id"])
+		}
 	}
 	out := []any{}
 	for _, value := range array(answers) {
@@ -160,10 +171,37 @@ func answersSoFar(answers any, stage string, count, cursor int) any {
 		for key, item := range object(value) {
 			answer[key] = item
 		}
-		if outcome := text(answer["outcome"]); outcome == direction.Addressed || outcome == direction.Declined {
-			answer["outcome"], answer["note"] = direction.Partly, outcome+" in one repository, others still to run: "+text(answer["note"])
+		missing := false
+		for _, entry := range repositories {
+			run := latest[text(object(object(entry)["repository"])["id"])]
+			missing = missing || run == "" || !direction.ShownTo(task, int(number(answer["number"])), run)
+		}
+		if outcome := text(answer["outcome"]); missing && (outcome == direction.Addressed || outcome == direction.Declined) {
+			answer["outcome"], answer["note"] = direction.Partly, outcome+" in one repository; not every repository has seen it: "+text(answer["note"])
 		}
 		out = append(out, answer)
+	}
+	return out
+}
+
+// continuationNotes is what a task continued from a checkpoint was told about its origin.
+func continuationNotes(task map[string]any) []string {
+	out := []string{}
+	for _, value := range array(task["messages"]) {
+		if message := object(value); text(message["delivery"]) == direction.Background {
+			out = append(out, text(message["text"]))
+		}
+	}
+	return out
+}
+
+// standingForPrompt is what a person wants every agent to follow, for agents outside the stages.
+func standingForPrompt(task map[string]any) []string {
+	out := []string{}
+	for _, row := range direction.Binding(task) {
+		if row.Standing {
+			out = append(out, row.Text)
+		}
 	}
 	return out
 }

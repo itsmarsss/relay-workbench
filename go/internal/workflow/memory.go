@@ -81,13 +81,14 @@ func commitHandoff(db *store.Store, expected json.RawMessage, task, attempt, eve
 			continue
 		}
 		if errors.Is(err, store.ErrMemoryFull) {
-			event["summary"] = summary + " Memory suggestions were not saved because the library is full."
-			guards, writes := extras.withBrief(db, id, nil, nil)
-			_, err = db.CompareAndSwapMetadata(id, expected, data, mustJSON(event), guards, writes)
+			// Go round again without them, so a brief that changes meanwhile is still merged.
+			suggestions, summary = nil, summary+" Memory suggestions were not saved because the library is full."
+			event["summary"] = summary
+			continue
 		}
 		return err
 	}
-	event["summary"] = summary + " Memory suggestions were not saved because the library changed repeatedly."
+	event["summary"] = summary + " Memory suggestions and the brief were not saved because they changed repeatedly."
 	_, err = db.CompareAndSwap(id, expected, data, mustJSON(event))
 	return err
 }

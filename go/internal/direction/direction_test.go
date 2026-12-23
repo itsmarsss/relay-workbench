@@ -99,3 +99,40 @@ func TestAppendRejectsBadInput(t *testing.T) {
 		}
 	}
 }
+
+func TestNewerRunDoesNotInheritAnAnswer(t *testing.T) {
+	task := map[string]any{}
+	now := time.Now()
+	if err := Append(task, "a", "Keep the API", "", true, now); err != nil {
+		t.Fatal(err)
+	}
+	MarkShown(task, []string{"a"}, "run-1", false, now)
+	Answer(task, "run-1", []any{map[string]any{"number": 1.0, "outcome": Addressed, "note": "Kept"}})
+	MarkShown(task, []string{"a"}, "run-1", false, now)
+	if row := List(task)[0]; row.State != Addressed {
+		t.Fatalf("the same run lost its answer: %+v", row)
+	}
+	MarkShown(task, []string{"a"}, "run-2", false, now)
+	row := List(task)[0]
+	if row.State != Shown || row.Note != "" || row.Earlier == nil || row.Earlier.Outcome != Addressed || row.Earlier.Note != "Kept" {
+		t.Fatalf("old answer attributed to the new run: %+v", row)
+	}
+	if !ShownTo(task, 1, "run-1") || !ShownTo(task, 1, "run-2") || ShownTo(task, 1, "run-3") || ShownTo(task, 9, "run-1") {
+		t.Fatal("wrong record of who saw it")
+	}
+}
+
+func TestUnshowReturnsAFailedHandOver(t *testing.T) {
+	task := map[string]any{}
+	now := time.Now()
+	_ = Append(task, "a", "Stop", Now, false, now)
+	MarkShown(task, []string{"a"}, "run-1", true, now)
+	Unshow(task, []string{"a"}, "run-2")
+	if len(Waiting(task, "run-1")) != 0 {
+		t.Fatal("another run took it back")
+	}
+	Unshow(task, []string{"a"}, "run-1")
+	if len(Waiting(task, "run-1")) != 1 || ShownTo(task, 1, "run-1") {
+		t.Fatalf("not waiting again: %+v", List(task))
+	}
+}

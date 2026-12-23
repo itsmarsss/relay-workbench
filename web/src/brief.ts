@@ -32,6 +32,7 @@ export type Direction = {
   live?: boolean;
   note?: string;
   endedAt?: string;
+  earlier?: { outcome: string; note?: string };
 };
 export type Brief = {
   revision: number;
@@ -101,7 +102,7 @@ export function receipt(entry: Direction, task: unknown): Receipt {
         label: 'Waiting',
         tone: 'waiting',
         detail:
-          entry.when === 'now' && running && run?.stage !== 'verify'
+          entry.when === 'now' && running && !['verify', 'triage'].includes(asText(run?.stage))
             ? 'The agent gets it after its current step.'
             : 'The next run gets it.',
       };
@@ -119,7 +120,9 @@ export function receipt(entry: Direction, task: unknown): Receipt {
         detail:
           attempt && attempt.status !== 'running' && attempt.stage !== 'triage'
             ? 'That run ended without saying what it did. The next run gets it again.'
-            : '',
+            : entry.earlier
+              ? `An earlier run said ${{ addressed: 'done', partly: 'partly done' }[entry.earlier.outcome] || entry.earlier.outcome}. ${entry.earlier.note || ''}`.trim()
+              : '',
       };
     case 'addressed':
       return { label: 'Done, the agent says', tone: 'done', detail: entry.note || '' };
@@ -162,6 +165,8 @@ export function steerOptions(
     case 'running': {
       if (run?.stage === 'verify')
         return [nextRun('Checks are running and cannot take direction. The next run gets this.')];
+      if (run?.stage === 'triage')
+        return [nextRun('Relay is choosing agents. The first agent that does the work gets this.')];
       const redirect = option(
         'redirect',
         'Stop and redirect',

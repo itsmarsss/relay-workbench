@@ -303,6 +303,10 @@ func (r *Record) readDirections(task map[string]any, rows []direction.Entry) {
 	}
 	for _, row := range rows {
 		name := fmt.Sprintf("Direction %d", row.Number)
+		if row.State == direction.Shown && row.Earlier != nil && finished[row.AttemptID] == "" {
+			// A newer run is still working on it. What the last one answered is the news so far.
+			row.State, row.Note = row.Earlier.Outcome, row.Earlier.Note
+		}
 		e := event{at: finished[row.AttemptID], kind: "direction", key: fmt.Sprintf("direction:%d", row.Number), weight: 3}
 		note := Sentence(row.Note, 160)
 		if note == "" {
