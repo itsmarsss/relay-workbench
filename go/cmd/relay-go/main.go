@@ -22,6 +22,7 @@ import (
 	"relay.local/relay/internal/httpapi"
 	"relay.local/relay/internal/process"
 	"relay.local/relay/internal/selfupdate"
+	"relay.local/relay/internal/steering"
 	"relay.local/relay/internal/store"
 	"relay.local/relay/internal/terminal"
 	"relay.local/relay/internal/verification"
@@ -221,6 +222,9 @@ func main() {
 	}
 	if len(os.Args) > 1 && os.Args[1] == "--internal-assistant-hook" {
 		os.Exit(assistant.HookClient(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == steering.HookFlag {
+		os.Exit(steering.HookClient(os.Args[2:], os.Stdin, os.Stdout))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "--internal-worker" {
 		os.Exit(process.Worker(os.Args[2:]))
