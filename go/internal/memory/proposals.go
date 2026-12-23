@@ -96,6 +96,23 @@ func Proposals(db *store.Store, raw any, taskID, attempt, stage, provider string
 // ErrDuplicate asks an agent to leave an existing entry alone.
 var ErrDuplicate = errors.New("this is already in memory or was reviewed before")
 
+// Propose saves one inactive suggestion made outside a stage.
+func Propose(db *store.Store, body map[string]any) (Record, error) {
+	var row Record
+	raw, err := json.Marshal(body)
+	if err != nil || json.Unmarshal(raw, &row) != nil {
+		return Record{}, errors.New("invalid memory fields")
+	}
+	rows, err := List(db)
+	if err != nil {
+		return Record{}, err
+	}
+	if newLibrary(rows, time.Now()).has(row) {
+		return Record{}, ErrDuplicate
+	}
+	return Save(db, "", body, true)
+}
+
 type library map[[3]string]bool
 
 func newLibrary(rows []Record, now time.Time) library {

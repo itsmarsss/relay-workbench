@@ -46,7 +46,7 @@ func (s *Server) memoryProposal(w http.ResponseWriter, r *http.Request) {
 		respond(w, 400, map[string]string{"error": err.Error()})
 		return
 	}
-	row, err := memory.Save(s.store, "", body, true)
+	row, err := memory.Propose(s.store, body)
 	result(w, row, err, http.StatusCreated)
 }
 

@@ -106,7 +106,7 @@ func Save(db *store.Store, id string, body map[string]any, agent bool) (Record, 
 		}
 		id = hex.EncodeToString(bytes)
 	}
-	citations, err := citationsFor(db, id, body, agent)
+	citations, err := citationsFor(db, id, body)
 	if err != nil {
 		return Record{}, err
 	}
@@ -157,7 +157,7 @@ func Save(db *store.Store, id string, body map[string]any, agent bool) (Record, 
 
 // Read cited files before the metadata transaction. The revision check inside it
 // rejects this result if the record changed in between.
-func citationsFor(db *store.Store, id string, body map[string]any, agent bool) ([]Citation, error) {
+func citationsFor(db *store.Store, id string, body map[string]any) ([]Citation, error) {
 	row := Record{Scope: "global", Status: "active"}
 	raw, exists, err := db.GetMeta("memory:" + id)
 	if err != nil {
@@ -170,15 +170,6 @@ func citationsFor(db *store.Store, id string, body map[string]any, agent bool) (
 	patch, err := json.Marshal(body)
 	if err != nil || json.Unmarshal(patch, &row) != nil {
 		return nil, errors.New("invalid memory fields")
-	}
-	if agent {
-		rows, err := List(db)
-		if err != nil {
-			return nil, err
-		}
-		if newLibrary(rows, time.Now()).has(row) {
-			return nil, ErrDuplicate
-		}
 	}
 	if row.Status == "disabled" {
 		return row.Citations, nil

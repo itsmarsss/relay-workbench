@@ -330,7 +330,7 @@ func TestNearDuplicatesAreNotSuggestedAgain(t *testing.T) {
 	if count("Prefer small commits") != 0 {
 		t.Error("a disabled global entry blocked a narrower suggestion")
 	}
-	if _, err := Save(f.db, "", map[string]any{"title": "X", "content": "RUN make test first", "scope": "project", "targetId": "one"}, true); err != ErrDuplicate {
+	if _, err := Propose(f.db, map[string]any{"title": "X", "content": "RUN make test first", "scope": "project", "targetId": "one"}); err != ErrDuplicate {
 		t.Fatalf("direct suggestion: %v", err)
 	}
 }
