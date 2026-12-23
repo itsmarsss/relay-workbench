@@ -82,12 +82,14 @@ function Entry({
 function Ledger({ entries, task, live }: { entries: Direction[]; task: FullTask; live: boolean }) {
   const mutation = useMutation();
   const [all, setAll] = useState(false),
-    [error, setError] = useState('');
+    [error, setError] = useState(''),
+    [ending, setEnding] = useState(false);
   if (!entries.length) return null;
   const { pinned, rest } = ledger(entries);
   // A running task's record moves all the time, so the revision is read as the person decides.
   const end = (entry: Direction) => async () => {
     setError('');
+    setEnding(true);
     try {
       const { taskRevision } = await request<{ taskRevision: string }>(`/api/tasks/${task.id}`);
       await mutation.run(`/api/tasks/${task.id}/end-direction`, {
@@ -96,6 +98,8 @@ function Ledger({ entries, task, live }: { entries: Direction[]; task: FullTask;
       });
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not end the direction.');
+    } finally {
+      setEnding(false);
     }
   };
   const list = (rows: Direction[]) =>
@@ -104,7 +108,7 @@ function Ledger({ entries, task, live }: { entries: Direction[]; task: FullTask;
         key={entry.id || entry.number}
         entry={entry}
         task={task}
-        busy={mutation.busy}
+        busy={ending}
         onEnd={
           live && (entry.standing || entry.state === 'queued') && entry.state !== 'ended'
             ? end(entry)
