@@ -413,7 +413,6 @@ console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_messag
     .getByRole('navigation', { name: 'Task views', exact: true })
     .getByRole('button', { name: 'Overview', exact: true })
     .click();
-  await page.getByRole('button', { name: 'Give direction', exact: true }).click();
   await page.getByLabel('Agent direction', { exact: true }).fill('Explain the changed behavior.');
   await page.getByRole('button', { name: 'Run agent', exact: true }).click();
   const followed = await until(async () => {
@@ -439,6 +438,57 @@ console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_messag
       return false;
     }
   }, 'agent start');
+
+  // Steer the running agent through the real endpoints: a standing direction for now, a brief it
+  // writes meanwhile, ending the direction, then stopping the run to redirect it.
+  const read = async (path) => (await fetch(`${base}/api/tasks/${second.id}${path}`)).json();
+  const steer = page.getByRole('region', { name: 'Steer the agent' });
+  await page.getByLabel('Agent direction', { exact: true }).fill('Keep the public names.');
+  await steer.getByRole('radio', { name: 'Now', exact: true }).check();
+  await steer.getByRole('checkbox', { name: 'Keep for all later runs' }).check();
+  await steer.getByRole('button', { name: 'Send', exact: true }).click();
+  await steer
+    .getByText('The agent gets it after its current step.', { exact: false })
+    .last()
+    .waitFor();
+  const [direction] = (await read('/brief')).directions;
+  assert.equal(direction.when, 'now');
+  assert.equal(direction.standing, true);
+  assert.equal(direction.state, 'queued', 'Sent is not shown');
+  const written = await fetch(`${base}/api/tasks/${second.id}/brief`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      state: 'Reading the parser.',
+      next: 'Reproduce the failure.',
+      facts: [{ text: 'The parser is generated.', evidence: 'source.txt:1' }],
+    }),
+  });
+  assert.equal(written.status, 200, await written.text());
+  const standing = page.getByRole('region', { name: 'Where it stands' });
+  await standing.getByText('Reading the parser.', { exact: true }).waitFor();
+  await standing.getByText('source.txt:1', { exact: true }).waitFor();
+  await steer.getByRole('button', { name: 'End direction 1', exact: true }).click();
+  await steer.getByText('Ended', { exact: true }).waitFor();
+  const interrupted = (await read('')).attempts.at(-1).id;
+  await page.getByLabel('Agent direction', { exact: true }).fill('Look at the tests first.');
+  await steer.getByRole('radio', { name: 'Stop and redirect', exact: true }).check();
+  const redirect = page.waitForResponse((r) => r.url().endsWith('/redirect'));
+  await steer.getByRole('button', { name: 'Stop and redirect', exact: true }).click();
+  assert.equal((await redirect).status(), 202);
+  const redirected = await until(async () => {
+    const value = await read('');
+    return value.attempts.at(-1).id !== interrupted && value.status === 'running' ? value : null;
+  }, 'redirected run');
+  assert.equal(redirected.attempts.find((run) => run.id === interrupted).status, 'interrupted');
+  await steer.getByText('Shown to the agent, no answer yet', { exact: true }).waitFor();
+  // Catch-up reads the same brief and never calls a running task unanswered.
+  const caught = await (await fetch(`${base}/api/catch-up`, { headers })).json();
+  const steered = caught.groups.flatMap((g) => g.items.map((item) => ({ ...item, group: g.id })));
+  const caughtUp = steered.find((item) => item.taskId === second.id);
+  assert.equal(caughtUp.state, 'Reading the parser.');
+  assert.notEqual(caughtUp.group, 'quiet');
+
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await page.getByRole('button', { name: 'Resume', exact: true }).waitFor({ timeout: 15000 });
   const paused = await (await fetch(`${base}/api/tasks/${second.id}`)).json();

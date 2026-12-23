@@ -609,7 +609,6 @@ try {
     await steer.getByRole('button', { name: submit, exact: true }).click();
     await page.waitForFunction(() => document.querySelector('.steer textarea').value === '');
     const { operation, body } = posts.pop();
-    delete body.taskRevision;
     return [operation, body];
   }
   assert.deepEqual(await send('Use the slow shop', '', 'Send'), [

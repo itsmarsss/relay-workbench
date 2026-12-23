@@ -11,7 +11,7 @@ import {
 import { ClampedText } from './DecisionOptions';
 import { useImageUpload } from './ImageUpload';
 import { ago } from './presentation';
-import { Notice, useMutation, useSession } from './Session';
+import { Notice, request, useMutation, useSession } from './Session';
 import { allMerged, type FullTask } from './TaskExtras';
 import { asObject, asText } from './task-data';
 import { ProviderName } from './UI';
@@ -81,16 +81,23 @@ function Entry({
 
 function Ledger({ entries, task, live }: { entries: Direction[]; task: FullTask; live: boolean }) {
   const mutation = useMutation();
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(false),
+    [error, setError] = useState('');
   if (!entries.length) return null;
   const { pinned, rest } = ledger(entries);
-  const end = (entry: Direction) => () =>
-    void mutation
-      .run(`/api/tasks/${task.id}/end-direction`, {
-        taskRevision: task.taskRevision,
+  // A running task's record moves all the time, so the revision is read as the person decides.
+  const end = (entry: Direction) => async () => {
+    setError('');
+    try {
+      const { taskRevision } = await request<{ taskRevision: string }>(`/api/tasks/${task.id}`);
+      await mutation.run(`/api/tasks/${task.id}/end-direction`, {
+        taskRevision,
         directionId: entry.id,
-      })
-      .catch(() => {});
+      });
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not end the direction.');
+    }
+  };
   const list = (rows: Direction[]) =>
     rows.map((entry) => (
       <Entry
@@ -129,7 +136,7 @@ function Ledger({ entries, task, live }: { entries: Direction[]; task: FullTask;
           )}
         </>
       )}
-      {mutation.error && <Notice>{mutation.error}</Notice>}
+      {error && <Notice>{error}</Notice>}
     </div>
   );
 }
@@ -177,7 +184,9 @@ export function Steer({ task, brief }: { task: FullTask; brief: Brief | null }) 
     const { mode } = selected;
     void mutation
       .run(`/api/tasks/${task.id}/${operations[mode]}`, {
-        taskRevision: task.taskRevision,
+        // Work that starts from what the page shows is pinned to it. A direction to a running agent
+        // is not: its record changes with every step.
+        ...(starts ? { taskRevision: task.taskRevision } : {}),
         message,
         ...(mode === 'now' ? { when: 'now' } : {}),
         ...(keeps && standing ? { standing: true } : {}),
