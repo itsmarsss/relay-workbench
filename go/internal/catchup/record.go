@@ -1,6 +1,7 @@
 package catchup
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"sort"
@@ -10,6 +11,7 @@ import (
 
 	"relay.local/relay/internal/brief"
 	"relay.local/relay/internal/direction"
+	"relay.local/relay/internal/process"
 )
 
 // Record is everything catch-up needs from one stored task. It does not depend on the time or on
@@ -175,9 +177,19 @@ func describe(task map[string]any, waiting Decision) ask {
 	return out
 }
 
+// outcome is the run's status. A run stopped by a pause or a redirect is stored as failed with the
+// cancellation as its error; the person stopped it, so it did not fail.
+func outcome(run map[string]any) string {
+	status := text(run["status"])
+	if reason, _, _ := strings.Cut(text(run["error"]), "\n"); status == "failed" && (reason == process.ErrCancelled.Error() || reason == context.Canceled.Error()) {
+		return "interrupted"
+	}
+	return status
+}
+
 func bad(run map[string]any) bool {
 	verdict := text(object(run["handoff"])["verdict"])
-	return text(run["status"]) == "failed" || verdict == "blocked" || verdict == "changes_requested" || verdict == "repair_requested"
+	return outcome(run) == "failed" || verdict == "blocked" || verdict == "changes_requested" || verdict == "repair_requested"
 }
 
 func (r *Record) readRuns(task map[string]any) {
@@ -191,7 +203,7 @@ func (r *Record) readRuns(task map[string]any) {
 	// two failed checks does not.
 	streak := true
 	for i := len(runs) - 1; i >= 0 && streak; i-- {
-		stage, status := text(runs[i]["stage"]), text(runs[i]["status"])
+		stage, status := text(runs[i]["stage"]), outcome(runs[i])
 		switch {
 		case status != "complete" && status != "failed", text(runs[i]["role"]) == "debug":
 		case bad(runs[i]):
@@ -218,7 +230,7 @@ func (r *Record) readRuns(task map[string]any) {
 
 // runEvent says how a finished run turned out.
 func runEvent(run map[string]any) (event, bool) {
-	stage, status, handoff := text(run["stage"]), text(run["status"]), object(run["handoff"])
+	stage, status, handoff := text(run["stage"]), outcome(run), object(run["handoff"])
 	e := event{at: text(run["finishedAt"]), kind: "stage", key: "stage:" + stage}
 	name, why := stageName(stage), Sentence(first(run["error"], handoff["summary"], run["summary"]), 160)
 	if e.at == "" || status == "running" || status == "queued" {

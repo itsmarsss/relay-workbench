@@ -176,6 +176,15 @@ func TestStuckSaysWhy(t *testing.T) {
 		t.Fatalf("reasons: %q", item.Reasons)
 	}
 
+	// Runs the person paused or redirected are stored as failed. They are not failures.
+	stopped := func(minutes int) fields {
+		return run("implement", "failed", "", minutes, fields{"error": "execution cancelled\ncontext canceled", "handoff": nil})
+	}
+	redirected := record(t, "g", fields{"status": "running", "stage": "implement", "attempts": []any{stopped(30), stopped(20), run("implement", "running", "", 1, nil)}})
+	if item = only(t, Build([]Record{redirected}, live(nil)), Working); texts(item.Changes) != "Implementation was stopped before it finished" {
+		t.Fatalf("stopped runs: %s", texts(item.Changes))
+	}
+
 	message := fields{"id": "m1", "role": "user", "text": "Use the cache", "at": ago(100), "shownAt": ago(80), "attemptId": "implement-60"}
 	attempts := []any{run("implement", "complete", "complete", 60, nil), run("verify", "running", "", 1, nil)}
 	unanswered := record(t, "b", fields{"status": "running", "stage": "verify", "messages": []any{message}, "attempts": attempts})
