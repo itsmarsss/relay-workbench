@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"relay.local/relay/internal/process"
+	"relay.local/relay/internal/steering"
 	"relay.local/relay/internal/store"
 	"relay.local/relay/internal/task"
 	"relay.local/relay/internal/verification"
@@ -41,6 +42,12 @@ func TestBuiltBinaryRunsSupervisedCheckHelper(t *testing.T) {
 	builder := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", binary, ".")
 	if output, err := builder.CombinedOutput(); err != nil {
 		t.Fatalf("build: %s: %v", output, err)
+	}
+	// The steering hook never fails or delays an agent's step, whatever it is given.
+	hook := exec.Command(binary, steering.HookFlag, filepath.Join(t.TempDir(), "gone.sock"), "key")
+	hook.Stdin = strings.NewReader(`{"hook_event_name":"PostToolUse"}`)
+	if output, err := hook.CombinedOutput(); err != nil || len(output) != 0 {
+		t.Fatalf("steering hook: %q %v", output, err)
 	}
 	root := t.TempDir()
 	runner, err := verification.StartRunner(context.Background(), verification.RunnerOptions{WorkerExecutable: binary, WorkerArgs: []string{"--internal-worker"}, Repositories: []verification.Repository{{ID: "repo", Root: root}}, SourceFingerprint: "fingerprint", Timeout: 10 * time.Second, OnEvent: func(context.Context, map[string]any) error { return nil }})

@@ -46,7 +46,9 @@ type RunRequest struct {
 	Debug                                         bool
 	Auxiliary                                     bool
 	Terminals                                     bool
-	ExpectedBefore                                string
+	// Steer lets directions a person sends reach this run while it works.
+	Steer          bool
+	ExpectedBefore string
 }
 type RunResult struct {
 	Handoff           json.RawMessage
@@ -431,6 +433,11 @@ func Execute(ctx context.Context, request RunRequest) (RunResult, error) {
 			if err = writeNew(schemaPath, []byte(schemaFor(executionStage))); err != nil {
 				return storageError(err)
 			}
+			bridge := startSteering(runCtx, request)
+			if bridge != nil {
+				defer bridge.Close()
+				request.Prompt = strings.Replace(request.Prompt, NoSelfCredit+"\n", NoSelfCredit+"\n"+bridge.Briefing()+"\n", 1)
+			}
 			if err = writeNew(filepath.Join(attemptDir, "prompt.txt"), []byte(request.Prompt)); err != nil {
 				return storageError(err)
 			}
@@ -441,6 +448,11 @@ func Execute(ctx context.Context, request RunRequest) (RunResult, error) {
 			invocation, err = withCoordination(invocation, request)
 			if err != nil {
 				return err
+			}
+			if bridge != nil {
+				if invocation, err = withSteering(invocation, request.Provider, bridge.Command(request.WorkerExecutable)); err != nil {
+					return err
+				}
 			}
 			var final json.RawMessage
 			var harnessError string
