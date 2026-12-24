@@ -1,7 +1,7 @@
 import { stageNames } from './presentation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Markdown } from './Markdown';
-import { Icon, ProviderName } from './UI';
+import { Icon, ProviderName, providerName } from './UI';
 import { Notice, useResource } from './Session';
 import { CheckpointControls, type History } from './WorkflowHistory';
 import { executionLayout } from './execution';
@@ -183,10 +183,12 @@ export function ExecutionGraph({ task }: { task: FullTask }) {
     <section className="surface execution-section">
       <div className="section-heading">
         <div>
-          <h2>Execution</h2>
+          <h2 className="sr-only">Execution</h2>
           <small className="muted">
-            {runs.length} runs{total > 0 && ` · ${duration(total)} of agent time`} ·{' '}
-            {task.currentRun?.harness || 'No active agent'}
+            {runs.length} runs{total > 0 && ` · ${duration(total)} of agent time`}
+            {task.currentRun?.status === 'running' &&
+              ` · ${providerName(task.currentRun.harness || '')} working`}
+            {asObject(task.automation)?.enabled === true && ' · Auto authorized'}
           </small>
         </div>
         <div className="execution-tools">
@@ -251,13 +253,6 @@ export function ExecutionGraph({ task }: { task: FullTask }) {
         <p className="muted">The execution path appears when this task starts.</p>
       ) : (
         <>
-          <div className="graph-legend">
-            <span>Workflow</span>
-            <span>Diagnosis</span>
-            <span>Delivery</span>
-            {(history.data?.forks.length || 0) > 0 && <span>Checkpoint branches</span>}
-            {asObject(task.automation)?.enabled === true && <strong>Auto authorized</strong>}
-          </div>
           <div
             className={`execution-canvas ${dragging ? 'is-dragging' : ''} ${gliding ? 'is-gliding' : ''}`}
             ref={canvas}
@@ -446,10 +441,12 @@ export function ExecutionGraph({ task }: { task: FullTask }) {
                     ? 'Checkpoint branch'
                     : active.row.role === 'debug'
                       ? 'Debugger'
-                      : names[asText(active.row.stage)] || asText(active.row.stage)}{' '}
-                  · <ProviderName provider={asText(active.row.harness)} size={22} />
+                      : names[asText(active.row.stage)] || asText(active.row.stage)}
                 </h3>
-                <small>
+                <small className="muted">
+                  {active.kind === 'run' && (
+                    <ProviderName provider={asText(active.row.harness)} size={18} />
+                  )}
                   {asText(active.row.model) || 'Provider default model'}
                   {active.kind === 'run' &&
                     seconds(active.row) > 0 &&
