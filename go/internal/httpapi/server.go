@@ -26,6 +26,7 @@ import (
 	"relay.local/relay/internal/insights"
 	"relay.local/relay/internal/issue"
 	"relay.local/relay/internal/projects"
+	"relay.local/relay/internal/skills"
 	"relay.local/relay/internal/storage"
 	"relay.local/relay/internal/store"
 	"relay.local/relay/internal/task"
@@ -747,6 +748,14 @@ func (s *Server) mutate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var created map[string]any
+	var required []string
+	if value, exists := raw["requiredSkills"]; exists {
+		if required, err = skills.CheckRequired(s.store, value, nil); err != nil {
+			respond(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		delete(raw, "requiredSkills")
+	}
 	_, hasProject := raw["projectId"]
 	_, hasRevision := raw["projectRevision"]
 	if hasProject || hasRevision {
@@ -773,6 +782,13 @@ func (s *Server) mutate(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		respond(w, 400, map[string]string{"error": err.Error()})
 		return
+	}
+	if len(required) > 0 {
+		id, _ := created["id"].(string)
+		if err = skills.Require(s.store, id, required); err != nil {
+			respond(w, 500, map[string]string{"error": "The task was created, but its required skills were not saved. Choose them on the task"})
+			return
+		}
 	}
 	respond(w, 201, created)
 }

@@ -19,6 +19,7 @@ import (
 	"relay.local/relay/internal/attachments"
 	"relay.local/relay/internal/catchup"
 	"relay.local/relay/internal/projects"
+	"relay.local/relay/internal/skills"
 	"relay.local/relay/internal/store"
 	"relay.local/relay/internal/task"
 	"relay.local/relay/internal/workflow"
@@ -128,6 +129,17 @@ func TestArchiveRoundTripQuarantinesWritersAndGrants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, body := range []map[string]any{
+		{"kind": "skill", "name": "trace", "description": "Tracing", "content": "Trace it.", "enabled": true},
+		{"kind": "style", "name": skills.StyleName, "content": "Short bullets.", "enabled": true},
+	} {
+		if _, err = skills.Save(db, "", body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = skills.Propose(db, skills.Proposal{Name: "waiting", Description: "d", Content: "c", Reason: "r", Scope: "global"}); err != nil {
+		t.Fatal(err)
+	}
 	var archive bytes.Buffer
 	if err = Export(context.Background(), db, &archive); err != nil {
 		t.Fatal(err)
@@ -141,6 +153,16 @@ func TestArchiveRoundTripQuarantinesWritersAndGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer restored.Close()
+	library, err := skills.List(restored)
+	if err != nil || len(library) != 2 || library[1].Content != "Trace it." || library[0].Active() || library[1].Active() {
+		t.Fatalf("skills must be kept and turned off: %+v %v", library, err)
+	}
+	if packet, err := skills.Select(restored, skills.Request{Place: "plan", CanRead: true}); err != nil || !packet.Empty() {
+		t.Fatal("imported skills reached an agent", err)
+	}
+	if waiting, err := skills.Proposals(restored); err != nil || len(waiting) != 0 {
+		t.Fatal("imported an agent's proposal", err)
+	}
 	rows, err := projects.List(restored)
 	if err != nil || len(rows) != 1 || !rows[0].Archived || rows[0].ID != project.ID || rows[0].Notes != project.Notes || len(rows[0].Tasks) != 1 || rows[0].Tasks[0] != project.Tasks[0] {
 		t.Fatalf("project history not preserved: %v %v", rows, err)

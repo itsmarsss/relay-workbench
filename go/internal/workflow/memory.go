@@ -17,7 +17,7 @@ func withoutRetainedMemory(value any) any {
 		next := make(map[string]any, len(current))
 		for key, item := range current {
 			switch key {
-			case "memorySuggestions", "memorySnapshot", "memoryRules", "omittedMemories":
+			case "memorySuggestions", "memorySnapshot", "memoryRules", "omittedMemories", "givenSkills":
 				continue
 			case "finalMessage":
 				// Unparseable responses can still contain raw suggestions.

@@ -34,6 +34,10 @@ const memoryLimit = 500
 
 var ErrMemoryFull = errors.New("delete unused memories before adding more")
 
+const skillLimit = 200
+
+var ErrSkillsFull = errors.New("delete unused instructions and skills before adding more")
+
 // Check inside the same store lock as the write, including multi-record stage handoffs.
 func (s *Store) setMeta(key, value string) error {
 	if strings.HasPrefix(key, "project:") {
@@ -41,8 +45,15 @@ func (s *Store) setMeta(key, value string) error {
 			return err
 		}
 	}
-	if strings.HasPrefix(key, "memory:") {
-		check, err := s.prepare("SELECT count(*) FROM meta WHERE key GLOB 'memory:*' AND key<>?")
+	for _, library := range []struct {
+		prefix string
+		limit  C.int
+		full   error
+	}{{"memory:", memoryLimit, ErrMemoryFull}, {"skill:", skillLimit, ErrSkillsFull}} {
+		if !strings.HasPrefix(key, library.prefix) {
+			continue
+		}
+		check, err := s.prepare("SELECT count(*) FROM meta WHERE key GLOB '" + library.prefix + "*' AND key<>?")
 		if err != nil {
 			return err
 		}
@@ -53,8 +64,8 @@ func (s *Store) setMeta(key, value string) error {
 		if C.sqlite3_step(check) != C.SQLITE_ROW {
 			return s.err()
 		}
-		if C.sqlite3_column_int(check, 0) >= memoryLimit {
-			return ErrMemoryFull
+		if C.sqlite3_column_int(check, 0) >= library.limit {
+			return library.full
 		}
 	}
 	stmt, err := s.prepare("INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)")

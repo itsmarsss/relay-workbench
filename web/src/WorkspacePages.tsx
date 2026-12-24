@@ -493,7 +493,7 @@ function StateTransfer() {
       <Setting
         plain
         label="Backup"
-        hint="Tasks, activity, chats, memory and images. Worktrees and build files stay on disk."
+        hint="Tasks, activity, chats, memory, skills and images. Worktrees and build files stay on disk."
       >
         <button type="button" disabled={busy || !bootstrap} onClick={() => void download()}>
           {busy ? 'Preparing…' : 'Export state'}

@@ -10,7 +10,16 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalSto
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { request, useMutation, useResource, useSession, Notice } from './Session';
-import { Icon, CopyButton, OptionList, Select, ProviderIcon, RelayMark, providerName } from './UI';
+import {
+  Icon,
+  CopyButton,
+  OptionList,
+  Select,
+  ProviderIcon,
+  RelayMark,
+  providerName,
+  type ListOption,
+} from './UI';
 import { Markdown } from './Markdown';
 import { useImageUpload } from './ImageUpload';
 import { Modal } from './Modal';
@@ -19,6 +28,8 @@ import { asObject } from './task-data';
 import type { Task } from './types';
 import { ago } from './presentation';
 import { useAnchoredPopover, revealOption } from './useAnchoredPopover';
+import { GivenList } from './TaskSkills';
+import { isOn, slashQuery, type GivenSkills, type SkillLibrary } from './skills';
 import { AssistantTurn, type Decide } from './ChatTranscript';
 import { fileHref, type Approval, type Call, type Part } from './chat-transcript';
 type Message = {
@@ -35,6 +46,7 @@ type Message = {
   toolCalls: Call[];
   parts?: Part[];
   approvals?: Approval[];
+  givenSkills?: GivenSkills;
 };
 type Chat = {
   id: string;
@@ -211,7 +223,7 @@ export function ChatPanel({
       ? draft.slice(0, cursor).match(/(?:^|\s)@([^@\n]{0,60})$/)
       : null,
     mentionQuery = mentionMatch?.[1]?.toLowerCase(),
-    suggestions =
+    taskSuggestions =
       mentionQuery === undefined
         ? []
         : matchTasks(
@@ -223,6 +235,16 @@ export function ChatPanel({
             ),
             mentionQuery,
           ).slice(0, 7);
+  // "/" offers the skills that are on, so the person can ask for one by name.
+  const skillQuery = mentionOpen ? slashQuery(draft.slice(0, cursor)) : undefined;
+  const skills = useResource<SkillLibrary>(skillQuery === undefined ? null : '/api/skills');
+  const suggestions: ListOption[] =
+    skillQuery === undefined
+      ? taskSuggestions.map(taskOption)
+      : (skills.data?.entries || [])
+          .filter((row) => row.kind === 'skill' && isOn(row) && row.name.includes(skillQuery))
+          .slice(0, 7)
+          .map((row) => ({ value: '/' + row.name, label: row.name, detail: row.description }));
   useAnchoredPopover(suggestions.length > 0, textarea, mentionLayer, () => setMentionOpen(false), {
     maxHeight: 290,
   });
@@ -429,11 +451,13 @@ export function ChatPanel({
       .then(chat.refresh)
       .catch(() => {});
   }
-  function mention(task: Task) {
+  function insertSuggestion(value: string) {
     const before = draft.slice(0, cursor);
-    const start = before.lastIndexOf('@');
-    const label = task.title.replace(/[\[\]\n]/g, ' ');
-    const inserted = `[@${label}](#task/${task.id}/overview) `;
+    const start = before.lastIndexOf(value[0] === '/' ? '/' : '@');
+    const task = taskSuggestions.find((item) => item.id === value);
+    const inserted = task
+      ? `[@${task.title.replace(/[\[\]\n]/g, ' ')}](#task/${task.id}/overview) `
+      : value + ' ';
     const next = draft.slice(0, start) + inserted + draft.slice(cursor);
     setDraft(next);
     const position = start + inserted.length;
@@ -804,6 +828,14 @@ export function ChatPanel({
                     <AssistantTurn message={message} onDecide={decide} fileHref={linkFile} />
                   )}
                   {message.error && <Notice>{message.error}</Notice>}
+                  {message.givenSkills && (
+                    <details className="answer-skills">
+                      <summary>
+                        Given {message.givenSkills.given.length} of your instructions and skills
+                      </summary>
+                      <GivenList value={message.givenSkills} />
+                    </details>
+                  )}
                   {message.status === 'complete' && message.answer?.trim() && (
                     <div className="answer-tools">
                       <button
@@ -906,7 +938,7 @@ export function ChatPanel({
                   ref={mentionLayer}
                   className="select-popover mention-suggestions"
                   role="region"
-                  aria-label="Task mentions"
+                  aria-label={skillQuery === undefined ? 'Task mentions' : 'Skills'}
                   style={{
                     position: 'fixed',
                     inset: 'auto',
@@ -917,14 +949,11 @@ export function ChatPanel({
                 >
                   <OptionList
                     id={mentionID}
-                    label="Mention a task"
-                    items={suggestions.map(taskOption)}
+                    label={skillQuery === undefined ? 'Mention a task' : 'Use a skill'}
+                    items={suggestions}
                     active={activeMention}
                     onActive={setActiveMention}
-                    onChoose={(id) => {
-                      const task = suggestions.find((item) => item.id === id);
-                      if (task) mention(task);
-                    }}
+                    onChoose={insertSuggestion}
                     empty="No matching tasks"
                   />
                 </div>,
@@ -984,7 +1013,8 @@ export function ChatPanel({
                 }
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
-                  if (suggestions[activeMention]) mention(suggestions[activeMention]!);
+                  if (suggestions[activeMention])
+                    insertSuggestion(suggestions[activeMention]!.value);
                   else void send();
                 }
               }}

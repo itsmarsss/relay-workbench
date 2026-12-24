@@ -12,6 +12,7 @@ import (
 
 	"relay.local/relay/internal/assistant"
 	"relay.local/relay/internal/catchup"
+	"relay.local/relay/internal/skills"
 	"relay.local/relay/internal/store"
 	"relay.local/relay/internal/workflow"
 	"relay.local/relay/internal/workspace"
@@ -449,5 +450,6 @@ func (s *Server) inboxRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	// Memory suggestions are optional. Keep them separate from workflow decisions.
 	pending, _ := s.store.MemoryReviewCount(time.Now())
-	respond(w, 200, map[string]any{"items": items, "count": len(items), "memoryReview": pending})
+	proposals, _ := skills.Proposals(s.store)
+	respond(w, 200, map[string]any{"items": items, "count": len(items), "memoryReview": pending, "skillReview": len(proposals)})
 }

@@ -9,6 +9,7 @@ import (
 	"relay.local/relay/internal/harness"
 	"relay.local/relay/internal/memory"
 	"relay.local/relay/internal/projects"
+	"relay.local/relay/internal/skills"
 	"relay.local/relay/internal/store"
 	"relay.local/relay/internal/task"
 	"relay.local/relay/internal/workspace"
@@ -243,6 +244,13 @@ func (c *Coordinator) runFollowup(ctx context.Context, id, attemptID, provider s
 				}
 				prompt = incoming + prompt
 			}
+			given, prompt, err := giveSkills(c.store, value, "followup", prompt, c.taskAgentURL != "" && provider != "pi", guards)
+			if err != nil {
+				return err
+			}
+			if !given.Empty() {
+				run["givenSkills"] = given
+			}
 			run["status"] = "running"
 			value["memorySnapshot"], value["omittedMemories"] = memoryReceipt(memories), omitted
 			next, err := json.Marshal(value)
@@ -257,6 +265,7 @@ func (c *Coordinator) runFollowup(ctx context.Context, id, attemptID, provider s
 				return err
 			}
 			started = true
+			given.Started(c.store, skills.Use{RunID: attemptID, TaskID: id, Stage: "followup"})
 			onEvent := func(eventCtx context.Context, event map[string]any) error {
 				if err := eventCtx.Err(); err != nil {
 					return err

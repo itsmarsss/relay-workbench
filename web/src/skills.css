@@ -1,0 +1,132 @@
+/* The Skills page is laid out like Memory (memory.css). These are only its own parts. */
+.skills-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+.skills-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  margin: 14px 0 6px;
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+.skills-heading span {
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--muted);
+}
+.skills-page .memory-entry h3 {
+  align-self: center;
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+.skills-page .memory-provenance ul {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+.skill-description,
+.skills-empty {
+  margin: 0 0 2px;
+  font-size: var(--text-md);
+}
+.skills-empty {
+  color: var(--muted);
+}
+.skill-note {
+  margin: 0 0 10px;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  background: var(--status-attention);
+  color: var(--status-attention-ink);
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+.skill-note p {
+  margin: 4px 0 0;
+}
+.skill-text {
+  max-width: 100%;
+  margin: 0 0 10px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.skill-given ul,
+.task-skills ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.skill-editor .field,
+.skill-editor .markdown-preview {
+  min-width: 0;
+}
+.skill-editor .form-grid {
+  gap: 0 12px;
+}
+.skill-editor footer .check-row {
+  margin-right: auto;
+}
+.skill-editor .skill-heading {
+  margin-bottom: 3px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--muted);
+}
+.skill-editor .form-note[data-over='true'] {
+  color: var(--danger);
+}
+.skill-sample {
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: var(--text-md);
+}
+.skill-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0;
+}
+.skill-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 0 0 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.skill-chip small {
+  color: var(--status-attention-ink);
+}
+.skill-chip button {
+  display: inline-grid;
+  place-content: center;
+  width: var(--control-sm);
+  min-height: var(--control-sm);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.answer-skills {
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+@container (min-width: 700px) {
+  .skills-page .memory-entry > h3 {
+    grid-column: 1;
+  }
+}

@@ -10,6 +10,7 @@ import (
 	"relay.local/relay/internal/brief"
 	"relay.local/relay/internal/notebook"
 	"relay.local/relay/internal/projects"
+	"relay.local/relay/internal/skills"
 	"relay.local/relay/internal/store"
 )
 
@@ -143,6 +144,13 @@ func (s *sanitizer) record(r store.TransferRecord) (*store.TransferRecord, error
 			value["status"], value["approvedRevision"] = "disabled", 0
 			raw, _ := json.Marshal(value)
 			r.Value = string(raw)
+			return &r, nil
+		case strings.HasPrefix(r.ID, skills.Prefix):
+			value, err := skills.Imported(r.ID, r.Value)
+			if err != nil {
+				return nil, err
+			}
+			r.Value = value
 			return &r, nil
 		case strings.HasPrefix(r.ID, brief.Prefix):
 			if _, err := brief.Decode(r.Value); err != nil {

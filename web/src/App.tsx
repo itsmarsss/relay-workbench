@@ -18,6 +18,7 @@ import { OverviewPage } from './OverviewPage';
 import { Icon, RelayMark } from './UI';
 import { Modal } from './Modal';
 import { SettingsPage, MemoryPage } from './WorkspacePages';
+import { SkillsPage } from './SkillsPage';
 import { InboxPage, useInbox } from './Inbox';
 import { pageTitle, pendingConfirmations } from './approvals';
 import { seedPanes } from './deck';
@@ -304,6 +305,7 @@ export default function App() {
     active: route.kind,
     waiting,
     reviews: inbox.memoryReview,
+    skillReviews: inbox.skillReview,
     onOpen: openPage,
     pressure: ['warning', 'critical'].includes(storage.report?.pressure.state || ''),
   };
@@ -497,6 +499,7 @@ export default function App() {
                         repositories: 'Repositories',
                         storage: 'Storage',
                         memory: 'Memory',
+                        skills: 'Skills',
                         settings: 'Settings',
                         overview: 'Overview',
                         agents: 'Agents',
@@ -657,6 +660,8 @@ export default function App() {
                   />
                 ) : route.kind === 'memory' ? (
                   <MemoryPage tasks={tasks} />
+                ) : route.kind === 'skills' ? (
+                  <SkillsPage tasks={tasks} />
                 ) : route.kind === 'settings' || route.kind === 'agents' ? (
                   bootstrap ? (
                     <SettingsPage key={route.kind} mode={route.kind} onSave={updateConfig} />

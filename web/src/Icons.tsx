@@ -31,6 +31,9 @@ const paths: Record<string, ReactNode> = {
     </>
   ),
   memory: <path d="M3 4h7l2 2 2-2h7v16h-7l-2 2-2-2H3V4Zm9 2v16" />,
+  skill: (
+    <path d="M20.5 7a4.8 4.8 0 0 1-6.4 5.2L7 19.3a2.1 2.1 0 0 1-3-3L11.2 9.1A4.8 4.8 0 0 1 17 3.5l-3 3 .6 2.9 2.9.6 3-3Z" />
+  ),
   inbox: (
     <>
       <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z" />

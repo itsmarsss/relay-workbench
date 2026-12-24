@@ -8,6 +8,7 @@ import './decisions.css';
 import './navigation.css';
 import './task-queue.css';
 import './memory.css';
+import './skills.css';
 import './compact.css';
 const root = document.getElementById('root');
 if (!root) throw new Error('Application root is missing');
