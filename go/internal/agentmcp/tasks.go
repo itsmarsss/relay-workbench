@@ -286,7 +286,9 @@ func pendingDecision(task map[string]any) map[string]any {
 		}
 		out := map[string]any{"kind": "blocker", "decisionId": blocker["id"], "summary": clip(blocker["summary"], 2000), "explanation": clip(blocker["explanation"], 3000), "evidence": blocker["evidence"], "required": blocker["required"], "options": options(array(blocker["options"])), "resolutions": []string{"retry", "replan", "pause"}, "tool": "resolve_blocker"}
 		if text(task["stage"]) == "verify" {
-			out["resolutions"] = []string{"retry", "replan", "pause", "environmental"}
+			if blocker["waiver"] != false {
+				out["resolutions"] = []string{"retry", "replan", "pause", "environmental"}
+			}
 			if text(blocker["kind"]) == "configured_check" && blocker["closest"] != nil {
 				out["resolutions"] = []string{"retry", "replan", "pause", "equivalent", "update_check"}
 			}

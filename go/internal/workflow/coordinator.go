@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -452,6 +453,9 @@ func (c *Coordinator) enqueueWith(id string, resume, automatic bool, change func
 				// run again: nothing has been done in that workspace yet.
 				if setupRetryable(entry) || abandonedDraft(entry) {
 					continue
+				}
+				if err := partialWorkspace(entry); err != nil {
+					return err
 				}
 				if text(entry["workspaceRoot"]) == "" || entry["workspaceDraft"] != nil || entry["setupCompleted"] != true && object(value["checkpointRestore"])["status"] != "complete" {
 					return errors.New("workspace or setup is incomplete; inspect retained work before continuing")
@@ -999,6 +1003,12 @@ func (c *Coordinator) Resolve(ctx context.Context, id, revision, decisionID, res
 		}
 		if text(handoff["summary"]) == "" {
 			handoff["summary"] = "Diagnose the blocked workflow."
+		}
+		// A run Relay refused may have reported success. The debugger is told what blocked the task,
+		// not that the work passed.
+		if failure := text(value["error"]); text(handoff["verdict"]) == "complete" && failure != "" {
+			handoff = maps.Clone(handoff)
+			handoff["summary"] = failure
 		}
 		value["recovery"] = nil
 		// Trying again after the repair limit grants one more repair round, not a fresh set.
@@ -1682,6 +1692,9 @@ func (c *Coordinator) prepareWorkspaces(ctx context.Context, id string, guard st
 		baseCommit := ""
 		if entry["workspaceDraft"] != nil {
 			if !abandonedDraft(entry) {
+				if err := partialWorkspace(entry); err != nil {
+					return err
+				}
 				return errors.New("workspace preparation was previously started; inspect retained work before retrying")
 			}
 			baseCommit = text(object(entry["workspaceDraft"])["baseCommit"])
@@ -2006,6 +2019,16 @@ func (c *Coordinator) setupFailed(id, repoID string, failure error) error {
 // and setup is not running, so resuming runs setup again.
 func setupRetryable(entry map[string]any) bool {
 	return text(entry["workspaceRoot"]) != "" && entry["workspaceDraft"] == nil && entry["setupCompleted"] != true && entry["setupRunning"] != true && (entry["setupPending"] == true || text(entry["setupFailed"]) != "")
+}
+
+// partialWorkspace says what to do about a checkout Relay started to create and never finished.
+// Relay does not remove it: the person checks it first. It is nil when there is no such checkout.
+func partialWorkspace(entry map[string]any) error {
+	root := text(object(entry["workspaceDraft"])["root"])
+	if text(entry["workspaceRoot"]) != "" || root == "" || abandonedDraft(entry) {
+		return nil
+	}
+	return fmt.Errorf("Relay did not finish creating this task's workspace and left a partial checkout at %s. Check that nothing there is yours, remove that folder, then resume", root)
 }
 
 // abandonedDraft reports a workspace whose preparation started and failed before anything was

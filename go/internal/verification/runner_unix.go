@@ -321,6 +321,9 @@ func (r *Runner) handle(conn net.Conn) {
 	} else {
 		code := result.ExitCode
 		record.Status, record.Code = "complete", &code
+		if code != 0 {
+			record.Output = outputTail(result.Stdout, result.Stderr)
+		}
 		if err = r.emit(ctx, map[string]any{"type": "activity", "kind": "tool", "summary": fmt.Sprintf("Supervised check exited %d", result.ExitCode), "repositoryId": request.RepositoryID, "details": request.Command}); err != nil {
 			record.Status, record.Error, record.Code, record.FailureKind, runErr = "interrupted", err.Error(), nil, "execution", err
 		}
@@ -333,6 +336,23 @@ func (r *Runner) handle(conn net.Conn) {
 		return
 	}
 	_ = send(checkFrame{Type: "result", Code: result.ExitCode})
+}
+
+// outputTail is the end of a failed check's output. Test runners report on stdout and most other
+// tools on stderr, so both are kept.
+func outputTail(stdout, stderr string) string {
+	const limit = 2000
+	parts := []string{}
+	for _, value := range []string{stdout, stderr} {
+		value = strings.TrimSpace(value)
+		if len(value) > limit {
+			value = "…" + value[len(value)-limit:]
+		}
+		if value != "" {
+			parts = append(parts, strings.ToValidUTF8(value, ""))
+		}
+	}
+	return strings.Join(parts, "\n")
 }
 
 func (r *Runner) Close() error {

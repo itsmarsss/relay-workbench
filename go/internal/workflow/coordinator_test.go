@@ -376,7 +376,7 @@ func TestCoordinatorRetriesPreparationThatLeftNothing(t *testing.T) {
 	if err = db.Save(body, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = c.Resume(id); err == nil || !strings.Contains(err.Error(), "setup is incomplete") {
+	if _, err = c.Resume(id); err == nil || !strings.Contains(err.Error(), "left a partial checkout") {
 		t.Fatalf("a preparation that left files was retried: %v", err)
 	}
 	value = coordinatorTask(t, db, id)
@@ -629,5 +629,19 @@ func TestCoordinatorContinuesFromCommitsMadeOutsideRelay(t *testing.T) {
 	gitFixture(t, root, "reset", "-q", "--hard", base)
 	if err = c.prepare(context.Background(), id, guard, time.Second); err == nil || !strings.Contains(err.Error(), "base changed") {
 		t.Fatalf("branch moved behind its recorded base accepted: %v", err)
+	}
+}
+
+func TestPartialWorkspaceSaysWhatToRemove(t *testing.T) {
+	root := t.TempDir()
+	entry := map[string]any{"workspaceDraft": map[string]any{"root": root}}
+	if err := partialWorkspace(entry); err == nil || !strings.Contains(err.Error(), root) || !strings.Contains(err.Error(), "remove that folder, then resume") {
+		t.Fatalf("partial checkout not explained: %v", err)
+	}
+	if err := os.Remove(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := partialWorkspace(entry); err != nil {
+		t.Fatalf("a removed checkout still blocks: %v", err)
 	}
 }

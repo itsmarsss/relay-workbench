@@ -397,3 +397,15 @@ func TestStartupNamesWorkACrashInterrupted(t *testing.T) {
 		t.Fatalf("interruption: %#v", value)
 	}
 }
+
+func TestReviewRepairLimitListsWhatIsLeft(t *testing.T) {
+	handoff := map[string]any{"verdict": "complete", "summary": "Ready.", "findings": []any{map[string]any{"severity": "minor", "file": "a.md", "description": "Document the flag"}}}
+	task := map[string]any{"stage": "review", "status": "running", "round": float64(1), "verifiedFingerprint": "snapshot", "attempts": []any{map[string]any{"id": "r", "stage": "review", "handoff": handoff}}}
+	if err := advanceStage(task, "review", handoff, 1, 0, sameGuard(), nil, 1); err != nil {
+		t.Fatal(err)
+	}
+	decision := object(task["blockerDecision"])
+	if task["status"] != "blocked" || !strings.HasPrefix(text(decision["summary"]), "Review passed but still lists 1 finding after 1 repair round") || len(array(decision["evidence"])) != 1 || array(decision["evidence"])[0] != "minor: a.md: Document the flag" {
+		t.Fatalf("the decision does not say what is left: %#v", task)
+	}
+}

@@ -105,6 +105,14 @@ func stageWorkspaces(task map[string]any) ([]stageWorkspace, error) {
 	return result, nil
 }
 
+// completeRules say when a stage's work is done. Agents returned blocked for finished work because
+// a check outside the change failed or a fact stayed unproven, which started a debugger that could
+// not help. Verification still decides whether the work passes.
+var completeRules = map[string]string{
+	"investigate": " Return complete once the findings are enough to plan from, and list what you could not confirm in risks. Return blocked only if no useful conclusion is possible without the human.",
+	"implement":   " Verification is a separate stage that runs next. Once the approved change is finished, return complete even if a wider check fails for a reason outside the change or cannot run on this machine: name the check and the evidence in risks, and never describe it as passing. Return blocked only if the change itself cannot be finished.",
+}
+
 func stagePrompt(task map[string]any, stage string, active stageWorkspace, enabled map[string]bool, debugging bool) (string, error) {
 	recent, earlier := runHistory(array(task["attempts"]))
 	deliveryRuns := array(task["deliveryRuns"])
@@ -148,7 +156,7 @@ func stagePrompt(task map[string]any, stage string, active stageWorkspace, enabl
 	if debugging {
 		instruction = "You are a debugger. Diagnose the current blocker, inspect prior evidence, and resolve feasible environment or diagnostic issues as the current user. Preserve all repository source. Return complete only with a concrete diagnosis; request source repair or verification only when an implementation approach was approved. Ask the human only for a genuine design choice or an unavailable capability."
 	} else {
-		instruction += " Attempt feasible diagnosis and recovery yourself before returning blocked."
+		instruction += " Attempt feasible diagnosis and recovery yourself before returning blocked." + completeRules[stage]
 		if object(task["publicationRecovery"])["active"] == true {
 			instruction += " A publication agent prepared this branch after acceptance. Inspect its recorded preparation and focus checks and review on the affected surfaces; preserve the approved goal."
 		}
@@ -581,6 +589,10 @@ func (s *StageRunner) finish(taskID, attemptID, stage, provider string, count, c
 				message, decision := configuredCheckDecision(task, attemptID, failure)
 				attempt["error"] = message
 				task["status"], task["error"], task["blockerDecision"] = "blocked", message, decision
+			} else if stage == "verify" && text(attempt["role"]) != "debug" && retryableVerification(attemptErr) {
+				if retrySummary, scheduledRetry = scheduleVerificationRetry(task, attemptErr.Error(), recoveryLimit); !scheduledRetry {
+					task["status"], task["error"], task["blockerDecision"] = "blocked", attemptErr.Error(), unusableVerificationDecision(task, attemptID, attemptErr.Error())
+				}
 			} else if agent, transient := retryableProvider(attemptErr); transient {
 				if retrySummary, scheduledRetry = scheduleProviderRetry(task, stage, cursor, agent, recoveryLimit, time.Now()); !scheduledRetry {
 					task["status"], task["error"] = "blocked", retrySummary
@@ -600,6 +612,9 @@ func (s *StageRunner) finish(taskID, attemptID, stage, provider string, count, c
 			}
 		} else {
 			delete(task, "providerRetry")
+			if stage == "verify" && text(attempt["role"]) != "debug" {
+				delete(task, "verificationRetry")
+			}
 			attempt["handoff"], attempt["status"] = handoff, "complete"
 			direction.Delivered(task, attemptID)
 			direction.Answer(task, attemptID, answersSoFar(task, extras.answers, stage, attemptID))
@@ -759,6 +774,11 @@ func advanceStage(task map[string]any, stage string, handoff map[string]any, cou
 	verdict := text(handoff["verdict"])
 	// Verification is the stage after implementation, so asking for it is finishing the work.
 	if stage == "implement" && verdict == "verification_requested" {
+		verdict = "complete"
+	}
+	// An investigator asking for code or checks has finished investigating. Neither can happen
+	// before a person approves an approach, so the findings go on to planning like any others.
+	if stage == "investigate" && (verdict == "verification_requested" || verdict == "repair_requested") {
 		verdict = "complete"
 	}
 	if stage == "review" {
