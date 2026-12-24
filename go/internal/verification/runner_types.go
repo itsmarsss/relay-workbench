@@ -41,6 +41,8 @@ type CheckRecord struct {
 	FinishedAt        time.Time `json:"finishedAt"`
 	Error             string    `json:"error,omitempty"`
 	FailureKind       string    `json:"failureKind,omitempty"`
+	// Output is the end of what a failed check printed, so its cause travels with the evidence.
+	Output string `json:"output,omitempty"`
 }
 
 type checkFrame struct {

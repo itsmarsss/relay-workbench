@@ -578,6 +578,10 @@ func (s *StageRunner) finish(taskID, attemptID, stage, provider string, count, c
 				message, decision := configuredCheckDecision(task, attemptID, failure)
 				attempt["error"] = message
 				task["status"], task["error"], task["blockerDecision"] = "blocked", message, decision
+			} else if stage == "verify" && text(attempt["role"]) != "debug" && retryableVerification(attemptErr) {
+				if retrySummary, scheduledRetry = scheduleVerificationRetry(task, attemptErr.Error(), recoveryLimit); !scheduledRetry {
+					task["status"], task["error"], task["blockerDecision"] = "blocked", attemptErr.Error(), unusableVerificationDecision(task, attemptID, attemptErr.Error())
+				}
 			} else if agent, transient := retryableProvider(attemptErr); transient {
 				if retrySummary, scheduledRetry = scheduleProviderRetry(task, stage, cursor, agent, recoveryLimit, time.Now()); !scheduledRetry {
 					task["status"], task["error"] = "blocked", retrySummary
@@ -597,6 +601,9 @@ func (s *StageRunner) finish(taskID, attemptID, stage, provider string, count, c
 			}
 		} else {
 			delete(task, "providerRetry")
+			if stage == "verify" && text(attempt["role"]) != "debug" {
+				delete(task, "verificationRetry")
+			}
 			attempt["handoff"], attempt["status"] = handoff, "complete"
 			direction.Delivered(task, attemptID)
 			direction.Answer(task, attemptID, answersSoFar(task, extras.answers, stage, attemptID))

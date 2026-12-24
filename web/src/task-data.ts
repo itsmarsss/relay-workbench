@@ -61,7 +61,7 @@ export type BlockerPreview = {
   evidence: string[];
   required: string[];
   options: { id: string; title: string; description: string; tradeoffs: string }[];
-  // repair_limit, base_failure, configured_check, or '' for an agent-reported blocker.
+  // repair_limit, base_failure, configured_check, verification_unusable, or '' for an agent-reported blocker.
   kind: string;
   // What the stage's own agent reported, when the summary is the debugger's diagnosis.
   reported: string;

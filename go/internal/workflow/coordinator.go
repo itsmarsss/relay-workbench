@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1002,6 +1003,12 @@ func (c *Coordinator) Resolve(ctx context.Context, id, revision, decisionID, res
 		}
 		if text(handoff["summary"]) == "" {
 			handoff["summary"] = "Diagnose the blocked workflow."
+		}
+		// A run Relay refused may have reported success. The debugger is told what blocked the task,
+		// not that the work passed.
+		if failure := text(value["error"]); text(handoff["verdict"]) == "complete" && failure != "" {
+			handoff = maps.Clone(handoff)
+			handoff["summary"] = failure
 		}
 		value["recovery"] = nil
 		// Trying again after the repair limit grants one more repair round, not a fresh set.

@@ -43,7 +43,58 @@ func repairLimitDecision(task map[string]any, reason string, rounds int) map[str
 		summary = fmt.Sprintf("Verification still fails after %d repair %s. If the failing check is not caused by this change (it fails on the mainline too, a local service is missing), you can waive it.", rounds, plural(rounds, "round", "rounds"))
 		required = append([]any{"Waive as environmental sends the work to independent review with your reason recorded; say why in the direction box."}, required...)
 	}
-	return map[string]any{"id": latestAttemptID(task, fmt.Sprintf("%s:%d:repair-limit", stage, number(task["round"]))), "kind": "repair_limit", "stage": stage, "summary": summary, "explanation": reason, "evidence": []any{}, "required": required, "options": []any{}, "waiver": stage == "verify", "resolved": false}
+	attempts := array(task["attempts"])
+	var last map[string]any
+	if len(attempts) > 0 {
+		last = object(attempts[len(attempts)-1])
+	}
+	if findings := array(object(last["handoff"])["findings"]); stage == "review" && text(object(last["handoff"])["verdict"]) == "complete" && len(findings) > 0 {
+		summary = fmt.Sprintf("Review passed but still lists %d %s after %d repair %s.", len(findings), plural(len(findings), "finding", "findings"), rounds, plural(rounds, "round", "rounds"))
+	}
+	return map[string]any{"id": latestAttemptID(task, fmt.Sprintf("%s:%d:repair-limit", stage, number(task["round"]))), "kind": "repair_limit", "stage": stage, "summary": summary, "explanation": reason, "evidence": repairEvidence(last), "required": required, "options": []any{}, "waiver": stage == "verify", "resolved": false}
+}
+
+// repairEvidence is what still needs repair: the findings of the last run, and each check whose
+// last run failed with the end of its output.
+func repairEvidence(attempt map[string]any) []any {
+	evidence := []any{}
+	for _, value := range array(object(attempt["handoff"])["findings"]) {
+		finding := object(value)
+		line := text(finding["description"])
+		if file := text(finding["file"]); file != "" {
+			line = file + ": " + line
+		}
+		if severity := text(finding["severity"]); severity != "" {
+			line = severity + ": " + line
+		}
+		evidence = append(evidence, limitText(line, 2000))
+	}
+	latest, order := map[string]map[string]any{}, []string{}
+	for _, value := range array(attempt["verificationEvidence"]) {
+		record := object(value)
+		if record == nil || text(record["purpose"]) == "diagnostic" {
+			continue
+		}
+		key := fmt.Sprintf("%q", []any{record["repositoryId"], record["cwd"], record["command"], record["args"]})
+		if latest[key] == nil {
+			order = append(order, key)
+		}
+		latest[key] = record
+	}
+	for _, key := range order {
+		record := latest[key]
+		if code, ok := record["code"].(float64); ok && code != 0 {
+			line := fmt.Sprintf("`%s` exited %d", limitText(verification.CommandLine(record), 600), int(code))
+			if output := text(record["output"]); output != "" {
+				line += ":\n" + output
+			}
+			evidence = append(evidence, line)
+		}
+	}
+	if len(evidence) > 20 {
+		evidence = evidence[:20]
+	}
+	return evidence
 }
 
 func number(value any) int {
@@ -67,6 +118,12 @@ func configuredCheckDecision(task map[string]any, attemptID string, failure *ver
 	}
 	decision["summary"], decision["required"] = message, required
 	return message, decision
+}
+
+// unusableVerificationDecision asks a person once a repeated verification still gave no usable
+// result. No check is known to have failed, so there is nothing to waive.
+func unusableVerificationDecision(task map[string]any, attemptID, reason string) map[string]any {
+	return map[string]any{"id": attemptID, "kind": "verification_unusable", "stage": task["stage"], "summary": "Verification gave no usable result. " + reason, "explanation": "Relay accepts a verification only when every check it relies on ran to the end and the report matches those runs.", "evidence": []any{}, "required": []any{"Try again starts a diagnosis of the verification and then runs it again. Say in the direction box how to run a check that does not finish.", "Revise approach returns to planning.", "Pause keeps the work as it is."}, "options": []any{}, "waiver": false, "resolved": false}
 }
 
 // baseCheck is a configured check that failed in a task's workspace and was run again on the
