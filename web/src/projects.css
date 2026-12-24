@@ -12,7 +12,7 @@
 .projects-page :is(small, .project-muted, .project-summary dt, .project-work h2 span),
 .project-editor small {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-md);
   font-weight: 400;
 }
 .projects-page .page-title,
@@ -28,15 +28,15 @@
 .projects-page .page-title,
 .project-toolbar {
   justify-content: space-between;
-  gap: 14px;
-  margin-bottom: 18px;
+  gap: 12px;
+  margin-bottom: 12px;
 }
 .projects-page .project-toolbar button,
 .projects-page .project-task > div button,
 .project-suggestions button {
-  min-height: 34px;
-  padding: 6px 10px;
-  font-size: 13px;
+  min-height: var(--control);
+  padding: 6px 8px;
+  font-size: var(--text-md);
   white-space: nowrap;
 }
 .projects-page .project-toolbar .text-button {
@@ -94,11 +94,11 @@
 .project-box .project-entry {
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(160px, 0.9fr) auto;
-  gap: 12px 24px;
+  gap: 12px 16px;
   background: transparent;
   width: 100%;
   text-align: left;
-  padding: 19px 22px;
+  padding: 19px 16px;
   border: 0;
   border-radius: 0;
   font-weight: 500;
@@ -116,13 +116,13 @@
   text-overflow: ellipsis;
 }
 .project-entry-name strong {
-  font-size: 16px;
+  font-size: var(--text-lg);
 }
 .project-entry small {
   margin-top: 4px;
 }
 .project-empty {
-  padding: clamp(28px, 5vw, 72px) 18px;
+  padding: clamp(28px, 5vw, 72px) 12px;
   text-align: center;
   display: grid;
   justify-items: center;
@@ -134,16 +134,16 @@
 }
 .project-empty p {
   max-width: 48ch;
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--muted);
 }
 .project-heading {
-  margin-bottom: 22px;
+  margin-bottom: 16px;
 }
 .project-heading p,
 .project-summary p {
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-md);
   white-space: pre-wrap;
   margin-top: 8px;
   max-height: 12em;
@@ -155,7 +155,7 @@
 .project-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(245px, 26%, 350px);
-  gap: 18px;
+  gap: 12px;
   align-items: start;
 }
 .project-summary {
@@ -166,8 +166,8 @@
   margin-block: 14px 18px;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 9px 14px;
-  font-size: 14px;
+  gap: 8px 12px;
+  font-size: var(--text-md);
 }
 .project-summary dd {
   max-height: 9em;
@@ -176,34 +176,34 @@
 .project-summary h3 {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   border-top: 1px solid var(--line);
-  padding-top: 16px;
-  font-size: 15px;
+  padding-top: 12px;
+  font-size: var(--text-lg);
 }
 .project-summary small {
   display: block;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 .project-work {
   container: project-work / inline-size;
 }
 .project-task-tools {
-  padding: 16px 18px;
+  padding: 12px 12px;
 }
 .project-task-tools .project-toolbar {
   margin: 0;
 }
 .project-task-tools > * + * {
-  margin-top: 14px;
+  margin-top: 12px;
 }
 .project-progress {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 5px 12px;
+  gap: 4px 12px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -214,7 +214,7 @@
 .project-bar {
   display: flex;
   height: 6px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   overflow: hidden;
   width: 100%;
   background: var(--soft);
@@ -232,14 +232,14 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 14px;
+  padding: 8px 12px;
   justify-content: space-between;
 }
 .project-task .project-task-open {
   flex: 1;
   justify-content: start;
   text-align: left;
-  padding: 5px;
+  padding: 4px;
   border: 0;
 }
 .project-task-label {
@@ -249,13 +249,13 @@
   overflow-wrap: anywhere;
 }
 .project-task-label strong {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 .project-task > div {
   flex: none;
   max-width: 100%;
-  gap: 5px;
+  gap: 4px;
 }
 .projects-page .project-task > div button {
   padding-inline: 8px;
@@ -274,8 +274,8 @@
   margin: 0;
 }
 .project-editor .field {
-  margin-bottom: 13px;
-  gap: 5px;
+  margin-bottom: 12px;
+  gap: 4px;
 }
 .project-editor :is(input, textarea) {
   min-width: 0;
@@ -284,7 +284,7 @@
   min-height: 74px;
 }
 .project-editor fieldset p {
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 .project-fields {
   display: grid;
@@ -323,11 +323,11 @@
     row-gap: 4px;
   }
   .project-summary h3 {
-    padding-top: 10px;
+    padding-top: 8px;
   }
   .project-box .project-entry {
     grid-template-columns: minmax(0, 1fr) minmax(0, 0.75fr) auto;
-    padding: 15px;
+    padding: 12px;
   }
   .project-entry .project-progress {
     grid-area: 2 / 1 / 3 / 3;
@@ -343,20 +343,20 @@
   }
   .project-entry .project-entry-owner {
     grid-area: 2 / 1;
-    font-size: 13px;
+    font-size: var(--text-md);
   }
   .project-entry .project-progress {
     grid-area: 3 / 1;
   }
   .project-heading h1 {
-    font-size: 23px;
+    font-size: var(--text-xl);
   }
 }
 @container project-work (max-width: 540px) {
   .project-task {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    padding: 10px;
+    padding: 8px;
   }
   .project-task > div {
     justify-content: end;
@@ -366,7 +366,7 @@
     max-width: calc(100% - 84px);
   }
   .project-task-tools {
-    padding: 14px;
+    padding: 12px;
   }
   .projects-page .project-task-tools .project-toolbar button {
     padding-inline: 8px;
@@ -376,8 +376,8 @@
   padding: 12px;
   background: var(--accent-soft);
   border-left: 3px solid var(--accent);
-  margin-bottom: 14px;
-  font-size: 14px;
+  margin-bottom: 12px;
+  font-size: var(--text-md);
   white-space: pre-wrap;
 }
 .project-review p {

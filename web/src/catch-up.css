@@ -1,39 +1,39 @@
 /* Since you last looked: one quiet row per task, grouped by what it asks of the reader. */
 .catch-up {
-  margin-bottom: 32px;
+  margin-bottom: 24px;
 }
 .catch-up-heading {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 16px;
-  margin-bottom: 14px;
+  gap: 8px 12px;
+  margin-bottom: 12px;
 }
 .catch-up-heading h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--text-lg);
 }
 .catch-up-heading h2 time {
   margin-left: 8px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 400;
   color: var(--muted);
 }
 .catch-up-heading p {
   margin: 2px 0 0;
-  font-size: 13px;
+  font-size: var(--text-md);
   color: var(--muted);
 }
 .catch-up-undo {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 13px;
+  gap: 8px;
+  font-size: var(--text-md);
   color: var(--muted);
 }
 .catch-up-group + .catch-up-group {
-  margin-top: 18px;
+  margin-top: 12px;
 }
 .catch-up-group > header {
   display: flex;
@@ -44,7 +44,7 @@
 }
 .catch-up-group h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 .catch-up-group h3 span {
@@ -54,7 +54,7 @@
   font-variant-numeric: tabular-nums;
 }
 .catch-up-group > header a {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .catch-up-group ul {
@@ -72,15 +72,15 @@
   display: grid;
   grid-template-columns: 26px minmax(0, 1fr) auto 68px;
   align-items: start;
-  gap: 0 10px;
-  padding: 9px 14px 9px 8px;
+  gap: 0 8px;
+  padding: 8px 12px 8px 8px;
 }
 .catch-up-row + .catch-up-row {
   border-top: 1px solid var(--line);
 }
 .catch-up-row > .catch-up-expand {
   min-width: 26px;
-  min-height: 26px;
+  min-height: var(--control);
   padding: 0;
   justify-content: center;
   color: var(--muted);
@@ -94,12 +94,12 @@
 .catch-up-copy {
   min-width: 0;
   padding-top: 3px;
-  font-size: 13px;
+  font-size: var(--text-md);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 .catch-up-title {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
   color: var(--text);
   text-decoration: none;
@@ -127,18 +127,18 @@
 }
 .catch-up-row > time {
   padding-top: 4px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 .catch-up-action {
   justify-self: end;
-  min-height: 26px;
-  padding: 3px 9px;
+  min-height: var(--control);
+  padding: 3px 8px;
   border: 1px solid var(--line-strong);
-  border-radius: 5px;
-  font-size: 12px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--text);
   text-decoration: none;
@@ -152,17 +152,17 @@
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--line);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 .catch-up-details dl {
   display: grid;
-  gap: 5px;
+  gap: 4px;
   margin: 0 0 6px;
 }
 .catch-up-details dl > div {
   display: grid;
   grid-template-columns: 110px minmax(0, 1fr);
-  gap: 10px;
+  gap: 8px;
 }
 .catch-up-details dt {
   color: var(--muted);
@@ -179,7 +179,7 @@
   .catch-up-row {
     grid-template-columns: 26px minmax(0, 1fr) auto;
     gap: 0 8px;
-    padding-right: 10px;
+    padding-right: 8px;
   }
   .catch-up-row > time {
     grid-row: 2;

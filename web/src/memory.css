@@ -22,11 +22,11 @@
   gap: 8px 12px;
 }
 .memory-context {
-  margin-bottom: 16px;
-  padding: 14px 16px;
+  margin-bottom: 12px;
+  padding: 12px 12px;
   background: var(--accent-soft);
   border-radius: var(--radius);
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .memory-context > div:first-child {
   flex: 1 1 20rem;
@@ -34,12 +34,12 @@
 .memory-context strong,
 .memory-context a {
   display: inline-flex;
-  gap: 7px;
+  gap: 6px;
   align-items: center;
 }
 .memory-context p {
   margin: 2px 0 0;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 .memory-context .search-select {
   flex: 1 1 14rem;
@@ -67,9 +67,9 @@
 }
 .memory-states button,
 .memory-actions button {
-  padding: 5px 10px;
-  min-height: 32px;
-  font-size: 13px;
+  padding: 4px 8px;
+  min-height: var(--control);
+  font-size: var(--text-md);
 }
 .memory-states button {
   border: 1px solid transparent;
@@ -85,10 +85,10 @@
   font-variant-numeric: tabular-nums;
 }
 .memory-entry {
-  padding: 18px 20px;
+  padding: 12px 16px;
   background: var(--surface);
   border: 1px solid var(--line);
-  font-size: 14px;
+  font-size: var(--text-md);
   overflow-wrap: anywhere;
 }
 .memory-entry:first-child {
@@ -105,11 +105,11 @@
 }
 .memory-entry h2 {
   margin: 8px 0 4px;
-  font-size: 17px;
+  font-size: var(--text-lg);
 }
 .memory-entry .prose {
   margin: 6px 0;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .memory-entry .prose :is(p, ul, ol):first-child {
   margin-top: 0;
@@ -120,14 +120,14 @@
 .memory-entry summary {
   cursor: pointer;
   font-weight: 600;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 .memory-entry details {
-  margin-top: 10px;
+  margin-top: 8px;
 }
 .memory-check {
   margin: 4px 0;
-  font-size: 13px;
+  font-size: var(--text-md);
   color: var(--muted);
 }
 .memory-check[data-doubtful='true'] {
@@ -135,19 +135,19 @@
   width: fit-content;
   max-width: 100%;
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--status-attention);
   color: var(--status-attention-ink);
 }
 .memory-meta,
 .memory-provenance {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
   gap: 4px 12px;
 }
 .memory-meta [data-state] {
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--status-neutral);
   color: var(--status-neutral-ink);
   font-weight: 620;
@@ -174,15 +174,15 @@
   min-width: 0;
 }
 .memory-editor .form-grid {
-  gap: 0 14px;
+  gap: 0 12px;
 }
 .memory-editor .text-button {
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 .memory-editor .memory-move {
-  padding: 8px 10px;
+  padding: 8px 8px;
   border-radius: var(--radius);
-  font-size: 13px;
+  font-size: var(--text-md);
   overflow-wrap: anywhere;
 }
 .memory-editor details p {
@@ -190,20 +190,20 @@
   overflow-wrap: anywhere;
 }
 .memory-notice {
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--success);
 }
 @container (max-width: 560px) {
   .memory-entry {
-    padding: 14px;
+    padding: 12px;
   }
   .memory-library .search-select {
     max-width: 100%;
   }
   .memory-states button,
   .memory-actions button {
-    padding: 6px 9px;
-    min-height: 38px;
+    padding: 6px 8px;
+    min-height: var(--control);
   }
 }
 .memory-load {
@@ -218,8 +218,8 @@
   .memory-entry {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: 16px;
-    padding: 16px 18px;
+    column-gap: 12px;
+    padding: 12px 12px;
   }
   .memory-entry > * {
     grid-column: 1/-1;
@@ -238,6 +238,6 @@
     margin: 8px 0 0;
   }
   .memory-entry h2 {
-    margin: 5px 0 0;
+    margin: 4px 0 0;
   }
 }

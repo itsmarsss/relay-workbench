@@ -479,9 +479,9 @@ export default function App() {
                           : 'Tasks'}
                     </a>
                   ) : (
-                    <span>Workspace</span>
+                    <span className="sr-only">Workspace</span>
                   )}
-                  <Icon name="chevron" size={13} />
+                  {route.kind === 'task' && <Icon name="chevron" size={13} />}
                   <span data-overflow>
                     {
                       {
@@ -600,7 +600,6 @@ export default function App() {
                   <OverviewPage
                     projects={projects}
                     tasks={tasks}
-                    decisions={waiting}
                     loading={!bootstrap}
                     onNavigate={navigate}
                     onCreate={() => setDraftOpen(true)}

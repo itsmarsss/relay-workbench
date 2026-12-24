@@ -1,9 +1,9 @@
 .direct-page {
   display: grid;
-  gap: 24px;
+  gap: 16px;
   max-width: 940px;
   margin-inline: auto;
-  padding-bottom: 24px;
+  padding-bottom: 16px;
 }
 .direct-page > * {
   min-width: 0;
@@ -14,23 +14,23 @@
   margin: 0;
 }
 .direct-page h1 {
-  font-size: 28px;
-  letter-spacing: -0.035em;
+  font-size: var(--text-xl);
+  letter-spacing: -0.01em;
 }
 .direct-page h2 {
-  font-size: 17px;
-  letter-spacing: -0.02em;
+  font-size: var(--text-lg);
+  letter-spacing: -0.01em;
 }
 .direct-page p,
 .direct-scope > span {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-md);
   line-height: 1.55;
   margin-top: 6px;
   max-width: 75ch;
 }
 .direct-start {
-  padding: 22px;
+  padding: 16px;
 }
 .direct-fields,
 .direct-scope,
@@ -45,7 +45,7 @@
 }
 .direct-fields {
   align-items: end;
-  margin: 16px 0;
+  margin: 12px 0;
 }
 .direct-fields > .field {
   flex: 1 1 220px;
@@ -57,7 +57,7 @@
 }
 .direct-fields button,
 .direct-page input {
-  min-height: 38px;
+  min-height: var(--control);
 }
 .direct-resume > div:first-child {
   justify-content: space-between;
@@ -67,19 +67,19 @@
 }
 .direct-resume .surface {
   padding: 0;
-  margin: 14px 0;
+  margin: 12px 0;
 }
 .direct-resume .surface button {
   display: flex;
   text-align: left;
   justify-content: start;
   width: 100%;
-  padding: 14px 16px;
+  padding: 12px 12px;
   background: none;
   box-shadow: none;
   border: 0;
   border-radius: 0;
-  gap: 14px;
+  gap: 12px;
 }
 .direct-resume .surface button + button {
   border-top: 1px solid var(--line);
@@ -102,7 +102,7 @@
 .direct-resume small,
 .task-project-line {
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--muted);
 }
@@ -114,9 +114,9 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 .project-queue-filter > * {
   max-width: 100%;
@@ -130,14 +130,14 @@
 }
 .task-project-links p,
 .project-note p {
-  font-size: 13px;
+  font-size: var(--text-md);
   line-height: 1.5;
   overflow-wrap: anywhere;
   margin: 6px 0;
   color: var(--muted);
 }
 .project-note {
-  padding: 14px 18px;
+  padding: 12px 12px;
   margin-block: 10px;
   overflow-wrap: anywhere;
 }
@@ -154,13 +154,13 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .direct-start {
-    padding: 15px;
+    padding: 12px;
   }
   .direct-resume input {
     width: 100%;
   }
   .direct-page {
     grid-template-columns: minmax(0, 1fr);
-    gap: 18px;
+    gap: 12px;
   }
 }

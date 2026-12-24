@@ -6,7 +6,7 @@ import { Icon } from './UI';
 import { projectLoad } from './switcher';
 import { taskLane, taskProjects } from './board';
 import { TaskFacts } from './AttentionList';
-import { ago } from './presentation';
+import { ago, plainSummary } from './presentation';
 import { statusLabel, type Task } from './types';
 
 const newest = (a: Task, b: Task) => (b.updatedAt || '').localeCompare(a.updatedAt || '');
@@ -17,13 +17,11 @@ export function OverviewPage({
   loading,
   onNavigate,
   onCreate,
-  decisions,
 }: {
   projects?: Project[];
   tasks: Task[];
   loading: boolean;
   // Decisions in the approval inbox, the same count as its nav badge.
-  decisions?: number;
   onNavigate: (hash: string) => void;
   onCreate: () => void;
 }) {
@@ -57,27 +55,13 @@ export function OverviewPage({
     (selected ? '&repo=' + encodeURIComponent(selected.id) : '');
   const backlog = scoped.filter((task) => taskLane(task) === 'backlog').sort(newest);
   const finished = scoped.filter((task) => taskLane(task) === 'done').sort(newest);
-  const hour = new Date().getHours();
-  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const open = (task: Task) => onNavigate(`#task/${task.id}/overview`);
   return (
     <section className="overview-page" aria-busy={loading}>
       <div className="overview-heading">
         <div>
-          <h1>{greeting}</h1>
-          {!!tasks.length && (
-            <p>
-              {plural(scoped.length, 'task', 'tasks')} ·{' '}
-              {selected ? selected.name : plural(projects.length, 'repository', 'repositories')}
-            </p>
-          )}
+          <h1>Overview</h1>
         </div>
-        {!!tasks.length && (
-          <button onClick={() => onNavigate('#inbox')}>
-            <Icon name="inbox" size={16} />
-            Approval inbox{decisions ? ' · ' + decisions : ''}
-          </button>
-        )}
       </div>
       <GettingStarted tasks={tasks} onNavigate={onNavigate} onCreate={onCreate} />
       {(activeProjects.length > 0 || focus) && (
@@ -223,9 +207,12 @@ export function OverviewPage({
                     <button className="quiet-row" key={task.id} onClick={() => open(task)}>
                       <span className="quiet-copy">
                         <strong>{task.title}</strong>
-                        <TaskFacts task={task} lead={statusLabel(task.status)} />
+                        <TaskFacts
+                          task={task}
+                          lead={task.statusOverride ? 'Accepted' : statusLabel(task.status)}
+                        />
                         {task.latestSummary && (
-                          <span className="quiet-summary">{task.latestSummary}</span>
+                          <span className="quiet-summary">{plainSummary(task.latestSummary)}</span>
                         )}
                       </span>
                       <time>{ago(task.updatedAt)}</time>

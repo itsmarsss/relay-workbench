@@ -324,6 +324,8 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
     await sort.evaluate((el) => el === document.activeElement),
     'Tab moves to the next field',
   );
+  // Short enough that the list has somewhere to scroll.
+  await page.setViewportSize({ width: 1512, height: 420 });
   await sort.click();
   await page.locator('main').evaluate((el) => {
     el.scrollTop = 600;
@@ -332,6 +334,7 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   await page.locator('main').evaluate((el) => {
     el.scrollTop = 0;
   });
+  await page.setViewportSize({ width: 1512, height: 982 });
   const contextCard = page.locator('.task-card').first();
   const cardSize = await contextCard.boundingBox();
   await contextCard.click({

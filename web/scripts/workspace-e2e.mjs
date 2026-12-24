@@ -566,7 +566,7 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
     .waitFor();
   await capture(page, 'agents');
   await page.goto(origin + '/#overview');
-  await page.getByRole('heading', { name: /^Good (morning|afternoon|evening)$/ }).waitFor();
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
   await page.goto(origin + '/#tasks?scope=attention');
   await page.getByRole('heading', { name: 'Tasks', exact: true }).waitFor();
   const workspaceURL = page.url();

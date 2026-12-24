@@ -4,10 +4,10 @@
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 .decision-effect > strong {
-  font-size: 14px;
+  font-size: var(--text-md);
   overflow-wrap: anywhere;
 }
 .decision-effect .gate {
@@ -20,7 +20,7 @@
 .decision-headline {
   margin: 0;
   font-weight: 600;
-  font-size: 13.5px;
+  font-size: var(--text-md);
   overflow-wrap: anywhere;
 }
 .decision-tradeoffs {
@@ -29,7 +29,7 @@
 .decision-tradeoffs span {
   display: inline-block;
   margin-right: 4px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -56,34 +56,34 @@
   margin: 6px 0 0;
   max-height: 200px;
   overflow: auto;
-  padding: 8px 10px;
-  border-radius: 6px;
+  padding: 8px 8px;
+  border-radius: var(--radius);
   background: var(--soft);
-  font-size: 12px;
+  font-size: var(--text-sm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .decision-message {
   margin: 0;
-  padding: 6px 10px;
+  padding: 6px 8px;
   border-left: 2px solid var(--line-strong);
   color: var(--muted);
 }
 .decision-changes {
   margin: 0;
-  padding: 8px 10px;
-  border-radius: 6px;
+  padding: 8px 8px;
+  border-radius: var(--radius);
   background: var(--status-attention);
   color: var(--status-attention-ink);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 .decision-changes ul,
 ul.decision-changes {
   margin: 4px 0 0;
-  padding-left: 18px;
+  padding-left: 12px;
 }
 ul.decision-changes {
-  padding-left: 26px;
+  padding-left: 20px;
 }
 .decision-batch {
   list-style: none;
@@ -92,10 +92,10 @@ ul.decision-changes {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius);
 }
 .decision-batch > li {
-  padding: 8px 10px;
+  padding: 8px 8px;
   min-width: 0;
 }
 .decision-batch > li + li {
@@ -104,7 +104,7 @@ ul.decision-changes {
 .decision-batch label {
   display: flex;
   align-items: flex-start;
-  gap: 9px;
+  gap: 8px;
   cursor: pointer;
 }
 .decision-batch label > span {
@@ -118,13 +118,13 @@ ul.decision-changes {
   overflow-wrap: anywhere;
 }
 .decision-batch details summary {
-  margin: 4px 0 0 25px;
-  font-size: 12px;
+  margin: 4px 0 0 16px;
+  font-size: var(--text-sm);
   color: var(--muted);
   cursor: pointer;
 }
 .decision-batch details .decision-effect {
-  margin: 6px 0 0 25px;
+  margin: 6px 0 0 16px;
 }
 .chat-proposal .record-actions button .icon,
 .inbox-card .record-actions button .icon {
@@ -163,20 +163,20 @@ ul.decision-changes {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 .inbox-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 .inbox-card {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 12px 14px;
+  padding: 12px 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius);
   min-width: 0;
 }
 .inbox-card[data-kind='confirmation'],
@@ -189,7 +189,7 @@ ul.decision-changes {
 .inbox-card-head {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   min-width: 0;
 }
 .inbox-card-head .attention-meta {
@@ -201,7 +201,7 @@ ul.decision-changes {
   align-items: center;
   gap: 6px;
   align-self: flex-start;
-  font-size: 15px;
+  font-size: var(--text-lg);
   font-weight: 600;
   color: var(--text);
   text-align: left;
@@ -220,8 +220,8 @@ ul.decision-changes {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 12px;
-  border-radius: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius);
   background: var(--status-attention);
 }
 .inbox-confirmation > p {
@@ -230,17 +230,17 @@ ul.decision-changes {
   gap: 6px;
   align-items: center;
   color: var(--status-attention-ink);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 .inbox-confirmation .confirm-what pre,
 .inbox-confirmation pre {
   background: var(--surface);
   margin: 0;
-  padding: 8px 10px;
-  border-radius: 6px;
+  padding: 8px 8px;
+  border-radius: var(--radius);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 .inbox-confirmation .decision-batch {
   background: var(--surface);
@@ -252,13 +252,13 @@ ul.decision-changes {
   z-index: 40;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 9px 14px;
+  gap: 6px;
+  padding: 8px 12px;
   border-radius: 999px;
   border: 1px solid var(--status-attention-ink);
   background: var(--status-attention);
   color: var(--status-attention-ink);
-  font-size: 13px;
+  font-size: var(--text-md);
   font-weight: 600;
   box-shadow: 0 6px 18px rgb(0 0 0 / 0.16);
   cursor: pointer;

@@ -10,21 +10,21 @@ dialog.editor-modal.notebook-modal {
 .notebook-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-  gap: 20px;
+  gap: 16px;
 }
 .notebook-modal .notebook-grid .section-heading {
-  min-height: 36px;
+  min-height: var(--control);
   margin-bottom: 8px;
 }
 .notebook-grid h3,
 .notebook-grid h4 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .notebook-grid h4 {
-  margin-top: 16px;
+  margin-top: 12px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 .notebook-grid section {
   min-width: 0;
@@ -39,7 +39,7 @@ dialog.editor-modal.notebook-modal {
   width: 100%;
   height: clamp(210px, 45vh, 520px);
   overflow: auto;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 1.55;
   resize: vertical;
   padding: 12px;
@@ -51,21 +51,21 @@ dialog.editor-modal.notebook-modal {
 .notebook-pin {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 .notebook-pin input {
   min-width: 0;
   flex: 1;
 }
 .notebook-url {
-  padding: 9px 0;
+  padding: 8px 0;
   border-bottom: 1px solid var(--line);
 }
 .notebook-url a {
   flex: 1;
   min-width: 0;
   color: var(--accent);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 .notebook-url a > * {
   display: block;
@@ -75,14 +75,14 @@ dialog.editor-modal.notebook-modal {
 }
 .notebook-url a span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .notebook-inbox article,
 .notebook-conflict {
   background: var(--sidebar);
   padding: 12px;
   margin-block: 8px;
-  border-radius: 8px;
+  border-radius: var(--radius);
   overflow-wrap: anywhere;
 }
 .notebook-inbox article p,

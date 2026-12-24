@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Markdown } from './Markdown';
 import { DiffLines, EffectView, Gates, GatedPreview, Tradeoffs } from './Decisions';
 import { request, useResource, useSession, Notice } from './Session';
@@ -218,6 +218,18 @@ function CardBody({ item }: { item: InboxItem }) {
   return null;
 }
 
+// What a closed row says about the rest. A chat's proposal is never folded: the person is deciding
+// on exactly what it shows.
+function foldedDetails(item: InboxItem): ReactNode {
+  if (item.kind === 'plan')
+    return item.plan?.recommended ? (
+      <>
+        Recommended: <strong>{item.plan.recommended.title}</strong>
+      </>
+    ) : null;
+  return item.kind === 'final' ? 'Checks and changes' : null;
+}
+
 function InboxCard({
   item,
   checked,
@@ -265,15 +277,26 @@ function InboxCard({
       : '';
   return (
     <article className={`inbox-card surface${item.stale ? ' is-stale' : ''}`} data-kind={item.kind}>
+      {selectable(item) && (
+        <input
+          type="checkbox"
+          aria-label={`Select ${item.title || kind}`}
+          disabled={selectingDisabled}
+          checked={checked}
+          onChange={(event) => onCheck(event.target.checked)}
+        />
+      )}
       <div className="inbox-card-head">
-        {selectable(item) && (
-          <input
-            type="checkbox"
-            aria-label={`Select ${item.title || kind}`}
-            disabled={selectingDisabled}
-            checked={checked}
-            onChange={(event) => onCheck(event.target.checked)}
-          />
+        {item.taskId ? (
+          <button
+            type="button"
+            className="inbox-title text-button"
+            onClick={() => onOpen(item.taskId!)}
+          >
+            {item.title || 'Task'}
+          </button>
+        ) : (
+          <strong className="inbox-title">{confirmationTitle(item)}</strong>
         )}
         <span className="attention-meta">
           <span className="attention-kind">
@@ -284,22 +307,17 @@ function InboxCard({
           {item.at && <time dateTime={item.at}>{ago(item.at)}</time>}
         </span>
       </div>
-      {item.taskId ? (
-        <button
-          type="button"
-          className="inbox-title text-button"
-          onClick={() => onOpen(item.taskId!)}
-        >
-          {item.title || 'Task'}
-          <Icon name="arrow" size={14} />
-        </button>
-      ) : (
-        <strong className="inbox-title">{confirmationTitle(item)}</strong>
-      )}
       {item.summary && item.kind !== 'proposal' && (
         <p className="attention-reason">{plainSummary(item.summary)}</p>
       )}
-      {item.kind !== 'confirmation' && <CardBody item={item} />}
+      {foldedDetails(item) ? (
+        <details className="inbox-details">
+          <summary>{foldedDetails(item)}</summary>
+          <CardBody item={item} />
+        </details>
+      ) : (
+        item.kind !== 'confirmation' && <CardBody item={item} />
+      )}
       {item.diffPending && label && <p className="muted">Loading change summary…</p>}
       {item.diffUnavailable && (
         <p className="muted">Change summary unavailable. Open the task to review the files.</p>

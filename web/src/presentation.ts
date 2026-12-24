@@ -18,10 +18,14 @@ export function currentStage(task: Pick<Task, 'stage' | 'currentRun'> | undefine
 }
 // Agent summaries are Markdown; places that show them as one line drop the markup.
 export function plainSummary(value?: string | null): string {
-  return (value || '')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/\*\*([^*]+)\*\*/g, '$1')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
+  return (
+    (value || '')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      // A list summary can be cut in the middle of a link.
+      .replace(/\[([^\]]+)\]\([^)]*$/, '$1')
+  );
 }
 // The task's pull request states, from the list summary or the full task (published or linked).
 function pullRequestStates(task: Task): string[] {

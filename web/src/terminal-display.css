@@ -11,12 +11,12 @@
 .terminal-preview {
   height: 100%;
   overflow: auto;
-  padding: 10px 12px;
+  padding: 8px 12px;
 }
 .terminal-preview > p {
   color: var(--muted);
   margin: 0 0 8px;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 .terminal-preview > pre {
   margin: 0;

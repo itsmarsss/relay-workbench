@@ -357,12 +357,12 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
                       row.source?.taskId && <span>From a task that was removed</span>
                     )}
                     <span>
-                      Revision {row.revision} · {new Date(row.updatedAt).toLocaleString()}
+                      Revision {row.revision} · {new Date(row.updatedAt).toLocaleDateString()}
                     </span>
                     {row.expiresAt && (
                       <span>
                         {state === 'expired' ? 'Expired' : 'Expires'}{' '}
-                        {new Date(row.expiresAt).toLocaleString()}
+                        {new Date(row.expiresAt).toLocaleDateString()}
                       </span>
                     )}
                   </div>

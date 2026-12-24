@@ -33,7 +33,7 @@ select:focus-visible {
 }
 .sidebar {
   width: 220px;
-  padding: 22px 16px;
+  padding: 16px 12px;
   background: var(--sidebar);
   border-right: 1px solid var(--line);
   display: flex;
@@ -45,18 +45,18 @@ select:focus-visible {
 }
 .sidebar p {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .connection {
   margin-top: auto;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 main {
   flex: 1;
   min-width: 0;
-  padding: 28px;
+  padding: 20px;
   display: flex;
   flex-direction: column;
   height: 100dvh;
@@ -64,26 +64,26 @@ main {
 main > header {
   display: flex;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   align-items: center;
 }
 h1 {
   margin: 0;
-  font-size: 24px;
+  font-size: var(--text-xl);
 }
 header p {
   margin: 4px 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 .preview {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .workspace-tabs {
   display: flex;
   gap: 4px;
-  margin: 18px 0 10px;
+  margin: 12px 0 8px;
   border-bottom: 1px solid var(--line);
   overflow-x: auto;
 }
@@ -92,7 +92,7 @@ header p {
   background: none;
   border: 0;
   border-bottom: 2px solid transparent;
-  padding: 9px;
+  padding: 8px;
   white-space: nowrap;
 }
 .workspace-tabs button[aria-current],
@@ -152,8 +152,8 @@ header p {
   flex: 1;
   min-width: 0;
   border: 1px solid var(--line);
-  padding: 7px;
-  border-radius: 4px;
+  padding: 6px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
 }
 .pane-actions {
@@ -174,9 +174,9 @@ header p {
 .pane-content {
   flex: 1;
   min-height: 0;
-  padding: 16px;
+  padding: 12px;
   overflow: auto;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .pane-content h2 {
   margin: 6px 0;
@@ -197,19 +197,19 @@ dd {
 }
 .eyebrow {
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 700;
 }
 .placeholder,
 .note {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .pane-empty {
   margin: auto;
   text-align: center;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 .error {
   color: inherit;
@@ -225,7 +225,7 @@ dd {
 @media (max-width: 700px) {
   aside {
     width: 70px;
-    padding: 10px;
+    padding: 8px;
   }
   aside p,
   aside nav,
@@ -236,7 +236,7 @@ dd {
     font-size: 15px;
   }
   main {
-    padding: 14px;
+    padding: 12px;
   }
   .preview {
     max-width: 140px;
@@ -260,16 +260,16 @@ dd {
   padding: 0;
 }
 .entries li {
-  padding: 10px 0;
+  padding: 8px 0;
   border-bottom: 1px solid var(--line);
 }
 .entries li strong {
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .entries li p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  margin: 5px 0 0;
+  margin: 4px 0 0;
 }
 
 .picker {
@@ -281,8 +281,8 @@ dd {
   width: 100%;
   min-width: 0;
   border: 1px solid var(--line);
-  padding: 7px;
-  border-radius: 4px;
+  padding: 6px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
 }
@@ -298,13 +298,13 @@ dd {
 .app-nav {
   display: grid;
   gap: 4px;
-  margin-top: 20px;
+  margin-top: 16px;
 }
 .app-nav button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px;
+  padding: 8px;
   border: 0;
   background: transparent;
   color: inherit;
@@ -327,12 +327,12 @@ dd {
   gap: 12px;
 }
 .page-title {
-  margin-bottom: 24px;
+  margin-bottom: 16px;
 }
 .page-title p {
-  margin: 5px 0 0;
+  margin: 4px 0 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 button.primary {
@@ -349,7 +349,7 @@ button:disabled {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 20px;
+  margin-bottom: 16px;
 }
 .page-toolbar input {
   min-width: 0;
@@ -366,20 +366,20 @@ button:disabled {
 .editor-modal input:not([type='checkbox']):not([type='radio']),
 .editor-modal textarea {
   width: 100%;
-  min-height: 36px;
+  min-height: var(--control);
   border: 1px solid var(--line);
-  border-radius: 4px;
-  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  padding: 8px 8px;
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .task-lane h2 {
   display: flex;
   justify-content: space-between;
-  font-size: 13px;
-  margin: 0 0 10px;
+  font-size: var(--text-md);
+  margin: 0 0 8px;
   color: var(--muted);
 }
 .task-lane h2 span {
@@ -390,24 +390,24 @@ button:disabled {
   flex-direction: column;
   align-items: start;
   width: 100%;
-  gap: 7px;
-  padding: 14px !important;
-  margin-bottom: 10px;
+  gap: 6px;
+  padding: 12px !important;
+  margin-bottom: 8px;
   text-align: left;
   border-color: var(--line) !important;
 }
 .task-card strong {
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 .task-card small,
 .task-reference {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .task-card p {
-  font-size: 13px;
+  font-size: var(--text-md);
   line-height: 1.5;
   margin: 2px 0;
   display: -webkit-box;
@@ -418,10 +418,10 @@ button:disabled {
 .task-status {
   display: inline-flex;
   width: fit-content;
-  padding: 3px 7px;
-  font-size: 11px;
+  padding: 3px 6px;
+  font-size: var(--text-xs);
   font-weight: 650;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: #e6eee8;
   color: #30533c;
 }
@@ -437,32 +437,32 @@ button:disabled {
 }
 .task-list {
   display: grid;
-  gap: 10px;
+  gap: 8px;
   grid-template-columns: minmax(0, 1fr);
 }
 .empty-state {
   border: 1px dashed #b4c5b8;
   border-radius: 0;
-  padding: 44px 22px;
+  padding: 28px 16px;
   text-align: center;
 }
 .empty-state h2 {
   margin: 0 0 8px;
-  font-size: 18px;
+  font-size: var(--text-lg);
 }
 .empty-state p {
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .repository-grid {
   display: grid;
-  gap: 14px;
+  gap: 12px;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
 }
 .repository-card {
   border: 1px solid var(--line);
   border-radius: 0;
-  padding: 18px;
+  padding: 12px;
   background: var(--surface);
   min-width: 0;
 }
@@ -474,29 +474,29 @@ button:disabled {
 }
 .repository-card h2 {
   margin: 0;
-  font-size: 17px;
+  font-size: var(--text-lg);
 }
 .repository-card code {
   display: block;
-  font-size: 12px;
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
   color: var(--muted);
 }
 .repository-card dl {
   margin-bottom: 0;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 .repository-card dl > div {
   display: grid;
   grid-template-columns: 140px minmax(0, 1fr);
   gap: 8px;
-  padding: 5px 0;
+  padding: 4px 0;
 }
 .task-page .back {
   border: 0;
   padding-left: 0;
   background: transparent;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
   color: var(--muted);
 }
 .task-page-heading {
@@ -504,7 +504,7 @@ button:disabled {
   display: flex;
   justify-content: space-between;
   align-items: start;
-  gap: 16px;
+  gap: 12px;
 }
 .task-page-heading h1 {
   overflow-wrap: anywhere;
@@ -518,41 +518,41 @@ button:disabled {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  margin: 10px 0;
+  gap: 8px;
+  margin: 8px 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .task-page-heading a {
   display: block;
   max-width: 100%;
   overflow-wrap: anywhere;
   color: var(--accent);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 .migration-note {
   border: 1px solid var(--line);
   padding: 8px 12px;
-  margin: 18px 0;
+  margin: 12px 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 .plan-preview,
 .blocker-panel {
   border: 1px solid var(--line);
   border-radius: 0;
-  padding: 16px;
-  margin: 18px 0;
+  padding: 12px;
+  margin: 12px 0;
   background: var(--surface);
 }
 .blocker-actions {
   display: grid;
-  gap: 10px;
-  margin-top: 16px;
+  gap: 8px;
+  margin-top: 12px;
 }
 .blocker-actions label {
   display: grid;
-  gap: 5px;
+  gap: 4px;
 }
 .blocker-actions textarea {
   width: 100%;
@@ -563,7 +563,7 @@ button:disabled {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 0 0 14px;
+  margin: 0 0 12px;
 }
 .issue-import small {
   color: var(--muted);
@@ -599,19 +599,19 @@ button:disabled {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
-  margin-top: 16px;
+  margin-top: 12px;
 }
 .plan-decision label {
   display: grid;
-  gap: 5px;
+  gap: 4px;
   flex: 1;
   min-width: 180px;
 }
 .final-decision {
   border: 1px solid #aabdb0;
   border-radius: 0;
-  padding: 16px;
-  margin: 18px 0;
+  padding: 12px;
+  margin: 12px 0;
 }
 .final-decision h2,
 .final-decision p {
@@ -640,14 +640,14 @@ button:disabled {
 }
 .plan-options h3 small {
   color: #235d3e;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .detail-nav {
   display: flex;
   overflow-x: auto;
   gap: 4px;
   border-bottom: 1px solid var(--line);
-  margin-bottom: 18px;
+  margin-bottom: 12px;
 }
 .detail-nav button {
   flex: 0 0 auto;
@@ -666,14 +666,14 @@ button:disabled {
   border: 1px solid var(--line);
   border-radius: 0;
   background: var(--surface);
-  padding: 18px;
+  padding: 12px;
 }
 .description-card h2 {
-  font-size: 16px;
-  margin: 0 0 14px;
+  font-size: var(--text-lg);
+  margin: 0 0 12px;
 }
 .task-overview > .pane-content {
-  margin-bottom: 16px;
+  margin-bottom: 12px;
   padding: 0;
 }
 .task-detail-panel > .pane-content {
@@ -681,7 +681,7 @@ button:disabled {
   max-height: 65dvh;
 }
 .prose {
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
@@ -695,7 +695,7 @@ button:disabled {
   background: #edf3ee;
   padding: 12px;
   overflow: auto;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 .prose img {
   max-width: 100%;
@@ -710,7 +710,7 @@ button:disabled {
 }
 .prose th,
 .prose td {
-  padding: 6px 10px;
+  padding: 6px 8px;
   border: 1px solid var(--line);
   text-align: left;
 }
@@ -720,7 +720,7 @@ button:disabled {
 .prose blockquote {
   margin-left: 0;
   border-left: 3px solid #aabdb0;
-  padding-left: 14px;
+  padding-left: 12px;
   color: var(--muted);
 }
 html:has(dialog[open]) {
@@ -730,7 +730,7 @@ html:has(dialog[open]) {
   width: min(740px, calc(100vw - 32px));
   max-height: calc(100dvh - 40px);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius);
   padding: 0;
   background: var(--surface);
   color: var(--text);
@@ -751,8 +751,8 @@ html:has(dialog[open]) {
 .editor-modal footer {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 18px 22px;
+  gap: 8px;
+  padding: 12px 16px;
   flex: 0 0 auto;
 }
 .editor-modal header {
@@ -761,13 +761,13 @@ html:has(dialog[open]) {
 }
 .editor-modal header h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--text-lg);
 }
 .editor-modal header button {
   border: 0;
   min-width: 30px;
   padding: 2px 6px;
-  font-size: 22px;
+  font-size: var(--text-xl);
 }
 .editor-modal footer {
   border-top: 1px solid var(--line);
@@ -782,14 +782,14 @@ html:has(dialog[open]) {
   overflow-y: auto;
   overscroll-behavior: contain;
   position: relative;
-  padding: 20px 22px;
+  padding: 16px 16px;
 }
 .field {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  margin: 0 0 18px;
-  font-size: 13px;
+  gap: 6px;
+  margin: 0 0 12px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 .field textarea {
@@ -807,25 +807,25 @@ html:has(dialog[open]) {
   display: flex;
 }
 .field-heading button {
-  min-height: 30px;
-  font-size: 12px;
+  min-height: var(--control);
+  font-size: var(--text-sm);
   padding: 4px 8px;
 }
 .markdown-preview {
   border: 1px solid var(--line);
   padding: 12px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   min-height: 120px;
 }
 .editor-modal fieldset {
-  margin: 0 0 18px;
+  margin: 0 0 12px;
   padding: 0;
   border: 0;
 }
 .editor-modal legend {
   padding: 0;
   margin-bottom: 8px;
-  font-size: 13px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 .choice-row {
@@ -835,13 +835,13 @@ html:has(dialog[open]) {
 }
 .choice {
   display: flex;
-  gap: 7px;
+  gap: 6px;
   align-items: center;
-  padding: 9px 11px;
+  padding: 8px 8px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 .choice.selected {
   background: var(--accent-soft);
@@ -892,12 +892,12 @@ html:has(dialog[open]) {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--text-md);
   cursor: pointer;
   margin-bottom: 12px;
 }
 .repository-choices {
-  margin-top: 10px;
+  margin-top: 8px;
   max-height: 260px;
   overflow: auto;
 }
@@ -905,8 +905,8 @@ html:has(dialog[open]) {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 10px 0;
-  gap: 10px;
+  padding: 8px 0;
+  gap: 8px;
   border-bottom: 1px solid #e0e8e2;
 }
 .repository-choice label {
@@ -919,7 +919,7 @@ html:has(dialog[open]) {
 .repository-choice small {
   color: var(--muted);
   overflow-wrap: anywhere;
-  font-size: 11px;
+  font-size: var(--text-xs);
   margin-top: 3px;
 }
 .code-input {
@@ -928,11 +928,11 @@ html:has(dialog[open]) {
   font-weight: 400;
 }
 .editor-modal details {
-  margin-top: 14px;
+  margin-top: 12px;
 }
 .form-note {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 400;
   line-height: 1.5;
 }
@@ -963,15 +963,15 @@ html:has(dialog[open]) {
   }
   .app-nav button {
     padding: 8px;
-    font-size: 12px;
+    font-size: var(--text-sm);
     gap: 4px;
   }
   main {
     height: calc(100dvh - 58px);
-    padding: 16px;
+    padding: 12px;
   }
   .page-title h1 {
-    font-size: 22px;
+    font-size: var(--text-xl);
   }
   .page-toolbar {
     flex-wrap: wrap;
@@ -987,10 +987,10 @@ html:has(dialog[open]) {
   }
   .editor-modal header,
   .editor-modal footer {
-    padding: 14px;
+    padding: 12px;
   }
   .editor-modal-body {
-    padding: 16px;
+    padding: 12px;
   }
   .editor-modal footer {
     flex-wrap: wrap;
@@ -1008,8 +1008,8 @@ html:has(dialog[open]) {
   display: flex;
   justify-content: space-between;
   align-items: start;
-  gap: 16px;
-  padding: 20px;
+  gap: 12px;
+  padding: 16px;
   border: 1px solid var(--line-strong);
   border-radius: 0;
   background: var(--status-done);
@@ -1020,15 +1020,15 @@ html:has(dialog[open]) {
 }
 .storage-status h2 {
   margin: 6px 0;
-  font-size: 24px;
+  font-size: var(--text-xl);
 }
 .storage-status p {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-md);
   line-height: 1.5;
 }
 .storage-status > strong {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: inherit;
   white-space: nowrap;
 }
@@ -1044,7 +1044,7 @@ html:has(dialog[open]) {
 }
 .storage-meter {
   height: 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--line);
   overflow: hidden;
   margin: 12px 0 6px;
@@ -1058,32 +1058,32 @@ html:has(dialog[open]) {
   border: 1px solid var(--line);
   border-radius: 0;
   background: var(--surface);
-  padding: 20px;
-  margin-top: 16px;
+  padding: 16px;
+  margin-top: 12px;
 }
 .storage-card h2 {
   margin: 0 0 8px;
-  font-size: 17px;
+  font-size: var(--text-lg);
 }
 .storage-card p {
-  font-size: 13px;
+  font-size: var(--text-md);
   line-height: 1.5;
   color: var(--muted);
 }
 .storage-card .page-title {
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 .storage-card dl > div {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  padding: 7px 0;
-  font-size: 13px;
+  padding: 6px 0;
+  font-size: var(--text-md);
 }
 .storage-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 14px;
+  gap: 0 12px;
 }
 .number-field {
   display: flex;
@@ -1092,7 +1092,7 @@ html:has(dialog[open]) {
 }
 .number-field span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .inline-actions {
   display: flex;
@@ -1120,12 +1120,12 @@ html:has(dialog[open]) {
   width: 100%;
   margin-top: auto;
   border: 1px solid color-mix(in srgb, var(--status-attention-ink) 45%, transparent);
-  border-radius: 4px;
-  padding: 9px;
+  border-radius: var(--radius-sm);
+  padding: 8px;
   text-align: left;
   background: var(--status-attention);
   color: var(--status-attention-ink);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 650;
   white-space: nowrap;
 }
@@ -1134,14 +1134,14 @@ html:has(dialog[open]) {
   padding: 8px 0;
 }
 .storage-alert + .connection {
-  margin-top: 10px;
+  margin-top: 8px;
 }
 
 @media (max-width: 700px) {
   .storage-alert {
     margin: 0 0 0 6px;
-    padding: 5px;
-    font-size: 10px;
+    padding: 4px;
+    font-size: var(--text-xs);
   }
 }
 .storage-paths {
@@ -1162,10 +1162,10 @@ html:has(dialog[open]) {
 .storage-paths code {
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .storage-paths p {
-  margin: 7px 0 0;
+  margin: 6px 0 0;
 }
 .storage-paths button {
   flex: 0 0 auto;
@@ -1209,14 +1209,14 @@ html:has(dialog[open]) {
   .mobile-storage-alert {
     display: block;
     width: 100%;
-    margin: 0 0 10px;
+    margin: 0 0 8px;
     padding: 8px;
     border: 1px solid #c9a66c;
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
     background: #fff1d8;
     color: #714a15;
     text-align: left;
-    font-size: 12px;
+    font-size: var(--text-sm);
     font-weight: 650;
   }
 }
@@ -1246,7 +1246,16 @@ html:has(dialog[open]) {
   --nav-ink: #06574f;
   --danger: #b3261e;
   --success: #1c6b3a;
-  --radius: 7px;
+  /* The only sizes controls, text and corners use. */
+  --control: 28px;
+  --control-sm: 24px;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 14px;
+  --text-xl: 18px;
+  --radius: 6px;
+  --radius-sm: 4px;
   --border: var(--line);
   --on-accent: #fff;
   --focus: #08766b;
@@ -1261,7 +1270,7 @@ html:has(dialog[open]) {
   --status-blocked: #fde8e4;
   --status-blocked-ink: #a12b1c;
   --status-merged-ink: #6a3fc0;
-  font-size: 15px;
+  font-size: var(--text-lg);
   color-scheme: light;
 }
 :root[data-theme='dark'] {
@@ -1313,7 +1322,7 @@ html:has(dialog[open]) {
   place-items: center;
   width: var(--provider-size);
   height: var(--provider-size);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--accent-soft);
   color: var(--accent);
 }
@@ -1338,7 +1347,7 @@ html:has(dialog[open]) {
 .select-option-label {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
   vertical-align: middle;
 }
@@ -1372,9 +1381,9 @@ html:has(dialog[open]) {
   flex: none;
   justify-content: space-between;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   height: 74px;
-  padding: 0 40px;
+  padding: 0 28px;
   background: var(--topbar);
   border-bottom: 1px solid var(--line);
 }
@@ -1384,7 +1393,7 @@ html:has(dialog[open]) {
   gap: 12px;
   min-width: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 .breadcrumb > span:last-child {
   overflow: hidden;
@@ -1395,11 +1404,11 @@ html:has(dialog[open]) {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 .topbar-actions button {
-  min-height: 36px;
-  padding: 7px 12px;
+  min-height: var(--control);
+  padding: 6px 12px;
 }
 .relay-shortcut {
   color: var(--nav-ink);
@@ -1420,12 +1429,12 @@ html:has(dialog[open]) {
 }
 .sidebar .sidebar-toggle {
   width: 30px;
-  min-height: 30px;
+  min-height: var(--control);
   color: var(--muted);
 }
 .sidebar-section-label {
-  margin: 28px 12px 10px;
-  font-size: 10px;
+  margin: 20px 12px 8px;
+  font-size: var(--text-xs);
   letter-spacing: 1px;
   text-transform: uppercase;
   font-weight: 600;
@@ -1437,12 +1446,12 @@ html:has(dialog[open]) {
 }
 .nav-count {
   min-width: 22px;
-  padding: 1px 5px;
+  padding: 1px 4px;
   background: color-mix(in srgb, var(--surface) 65%, transparent);
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   text-align: center;
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .sidebar-bottom {
   margin-top: auto;
@@ -1451,7 +1460,7 @@ html:has(dialog[open]) {
   width: 100%;
   border: 0;
   justify-content: flex-start;
-  padding: 10px 12px;
+  padding: 8px 12px;
   background: transparent;
   color: var(--muted);
 }
@@ -1464,11 +1473,11 @@ html:has(dialog[open]) {
   align-items: center;
   gap: 8px;
   border-top: 1px solid var(--line);
-  padding: 14px 8px 0;
-  font-size: 11px;
+  padding: 12px 8px 0;
+  font-size: var(--text-xs);
 }
 .connection > small {
-  font-size: 10px;
+  font-size: var(--text-xs);
   margin-left: auto;
 }
 .connection-dot {
@@ -1518,7 +1527,7 @@ html:has(dialog[open]) {
 .sidebar-collapsed .sidebar-section-label {
   visibility: hidden;
   height: 0;
-  margin-top: 14px;
+  margin-top: 12px;
 }
 .sidebar-collapsed .sidebar-settings {
   justify-content: center;
@@ -1539,18 +1548,18 @@ select {
 button,
 input:not([type='checkbox']):not([type='radio']),
 select {
-  min-height: 40px;
+  min-height: var(--control);
 }
 button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 6px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface);
-  padding: 7px 12px;
-  font-size: 13px;
+  padding: 3px 10px;
+  font-size: var(--text-md);
   font-weight: 550;
   line-height: 1.4;
 }
@@ -1567,7 +1576,7 @@ select {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface);
-  padding: 8px 10px;
+  padding: 5px 8px;
 }
 input:focus-visible,
 textarea:focus-visible,
@@ -1580,17 +1589,17 @@ input[type='radio'] {
   appearance: none;
   display: inline-block;
   position: relative;
-  width: 17px;
-  height: 17px;
-  min-width: 17px;
-  min-height: 17px;
+  width: 15px;
+  height: 15px;
+  min-width: 15px;
+  min-height: 15px;
   padding: 0;
   border: 1.5px solid var(--muted);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   vertical-align: middle;
   cursor: pointer;
   background: var(--surface);
-  margin: 0 7px 0 0;
+  margin: 0 6px 0 0;
 }
 input[type='radio'] {
   border-radius: 50%;
@@ -1605,8 +1614,8 @@ input[type='checkbox']:checked:after {
   position: absolute;
   width: 8px;
   height: 4px;
-  left: 3px;
-  top: 4px;
+  left: 2px;
+  top: 3px;
   border-left: 2px solid var(--surface);
   border-bottom: 2px solid var(--surface);
   transform: rotate(-45deg);
@@ -1622,19 +1631,19 @@ a {
   color: var(--accent);
 }
 h1 {
-  font-size: 28px;
+  font-size: var(--text-xl);
   font-weight: 650;
-  letter-spacing: -0.9px;
+  letter-spacing: -0.01em;
   line-height: 1.25;
 }
 h2 {
-  font-size: 18px;
+  font-size: var(--text-lg);
   font-weight: 620;
-  letter-spacing: -0.3px;
-  margin: 0 0 10px;
+  letter-spacing: -0.01em;
+  margin: 0 0 8px;
 }
 h3 {
-  font-size: 16px;
+  font-size: var(--text-lg);
   font-weight: 600;
   margin: 0 0 6px;
 }
@@ -1644,10 +1653,10 @@ p {
 small,
 .muted {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .eyebrow {
-  font-size: 11px;
+  font-size: var(--text-xs);
   text-transform: uppercase;
   letter-spacing: 0.6px;
   color: var(--muted);
@@ -1659,7 +1668,7 @@ small,
 .sidebar {
   position: relative;
   flex: none;
-  padding: 20px 12px;
+  padding: 16px 12px;
   background: var(--sidebar);
   border-right: 1px solid var(--line);
   overflow: visible;
@@ -1676,7 +1685,7 @@ small,
   margin-left: auto;
 }
 .preview-label {
-  font-size: 11px;
+  font-size: var(--text-xs);
   padding-left: 36px;
   white-space: nowrap;
 }
@@ -1684,20 +1693,20 @@ small,
   display: flex;
   flex-direction: column;
   gap: 4px;
-  margin-top: 24px;
+  margin-top: 16px;
 }
 .app-nav > button {
-  min-height: 42px;
-  font-size: 13px;
+  min-height: var(--control);
+  font-size: var(--text-md);
   font-weight: 500;
   display: flex;
   justify-content: flex-start;
   width: 100%;
-  gap: 10px;
+  gap: 8px;
   white-space: nowrap;
   border: 0;
   background: transparent;
-  padding: 10px 12px;
+  padding: 8px 12px;
   color: var(--muted);
 }
 .app-nav > button[aria-current] {
@@ -1710,7 +1719,7 @@ small,
 }
 .sidebar-collapsed .app-nav > button {
   justify-content: center;
-  padding: 10px;
+  padding: 8px;
 }
 .sidebar-collapsed .brand {
   flex-wrap: wrap;
@@ -1727,8 +1736,8 @@ small,
 }
 .connection {
   margin-top: 0;
-  padding: 4px 10px;
-  font-size: 11px;
+  padding: 4px 8px;
+  font-size: var(--text-xs);
   white-space: nowrap;
 }
 .sidebar-collapsed .connection {
@@ -1736,11 +1745,11 @@ small,
 }
 
 main {
-  padding: 40px 48px;
+  padding: 28px 32px;
   scrollbar-gutter: stable;
 }
 .page-title {
-  margin-bottom: 24px;
+  margin-bottom: 16px;
 }
 .surface,
 .description-card,
@@ -1759,14 +1768,14 @@ main {
   color: var(--text);
 }
 .surface {
-  padding: 22px 24px;
-  margin-bottom: 20px;
+  padding: 16px 16px;
+  margin-bottom: 16px;
 }
 .section-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   margin-bottom: 12px;
 }
 .page-title > button,
@@ -1799,10 +1808,10 @@ main {
   border: 0;
   background: transparent;
   padding: 4px 6px;
-  min-height: 28px;
+  min-height: var(--control);
 }
 .icon-button {
-  padding: 7px;
+  padding: 6px;
   min-width: 30px;
   border: 0;
   background: transparent;
@@ -1811,14 +1820,14 @@ main {
 .check-row {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
 }
 .check-row {
-  padding: 10px 0;
+  padding: 8px 0;
 }
 .record-list {
   display: grid;
-  gap: 14px;
+  gap: 12px;
 }
 .record-list > .surface {
   margin: 0;
@@ -1828,8 +1837,8 @@ main {
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  gap: 10px;
-  margin-top: 14px;
+  gap: 8px;
+  margin-top: 12px;
 }
 .record-actions .danger {
   margin-left: auto;
@@ -1837,14 +1846,14 @@ main {
 .form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 16px;
+  gap: 12px;
 }
 .field {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-bottom: 16px;
-  font-size: 13px;
+  margin-bottom: 12px;
+  font-size: var(--text-md);
   font-weight: 550;
 }
 .field > input,
@@ -1856,7 +1865,7 @@ main {
 .agent-settings {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 20px;
+  gap: 16px;
 }
 .agent-settings h3 {
   text-transform: capitalize;
@@ -1865,8 +1874,8 @@ main {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  margin-top: 10px;
+  gap: 8px;
+  margin-top: 8px;
 }
 .segmented {
   display: inline-flex;
@@ -1878,8 +1887,8 @@ main {
 .segmented > button {
   border: 0;
   background: transparent;
-  min-height: 29px;
-  padding: 4px 10px;
+  min-height: var(--control);
+  padding: 4px 8px;
 }
 .segmented > button[aria-pressed='true'] {
   background: var(--surface);
@@ -1894,7 +1903,7 @@ main {
 .select-trigger {
   width: 100%;
   justify-content: space-between;
-  min-height: 40px;
+  min-height: var(--control);
   border-color: var(--line-strong);
 }
 .select-trigger > span:first-child {
@@ -1922,7 +1931,7 @@ main {
 }
 .select-popover > input {
   width: 100%;
-  margin-bottom: 5px;
+  margin-bottom: 4px;
 }
 .select-popover > [role='listbox'] {
   max-height: 260px;
@@ -1956,7 +1965,7 @@ main {
   display: grid;
   grid-template-columns: 160px minmax(0, 1fr) auto;
   text-align: left;
-  padding: 18px;
+  padding: 12px;
   width: 100%;
 }
 .inbox-row > span {
@@ -1964,7 +1973,7 @@ main {
   overflow-wrap: anywhere;
 }
 .inbox-row strong {
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .inbox-row p {
   margin: 4px 0 0;
@@ -1973,20 +1982,20 @@ main {
 }
 .detail-nav {
   display: flex;
-  gap: 16px;
+  gap: 12px;
   border-bottom: 1px solid var(--line);
-  margin-top: 24px;
+  margin-top: 16px;
   padding-bottom: 0;
   overflow-x: auto;
 }
 .detail-nav > button {
-  font-size: 14px;
-  min-height: 44px;
+  font-size: var(--text-md);
+  min-height: var(--control);
   border: 0;
   border-bottom: 2px solid transparent;
   border-radius: 0;
   background: transparent;
-  padding: 9px 1px;
+  padding: 8px 1px;
   white-space: nowrap;
   color: var(--muted);
 }
@@ -1998,17 +2007,17 @@ main {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
-  margin-top: 20px;
+  margin-top: 16px;
 }
 .task-overview > .pane-content {
   display: none;
 }
 .description-card {
-  padding: 20px;
-  margin-bottom: 18px;
+  padding: 16px;
+  margin-bottom: 12px;
 }
 .prose {
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
@@ -2025,9 +2034,9 @@ main {
 }
 .prose pre {
   background: var(--page);
-  padding: 14px;
+  padding: 12px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   overflow: auto;
 }
 .prose table {
@@ -2050,7 +2059,7 @@ main {
    past that edge, where scrolling panes cut it off. */
 details {
   position: relative;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 summary {
   display: flex;
@@ -2058,11 +2067,11 @@ summary {
   gap: 8px;
   width: fit-content;
   max-width: 100%;
-  min-height: 28px;
+  min-height: var(--control);
   padding: 2px 0;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--text-md);
   font-weight: 500;
   color: var(--muted);
   list-style: none;
@@ -2088,10 +2097,10 @@ summary::-webkit-details-marker {
   display: none;
 }
 details[open] {
-  padding-left: 20px;
+  padding-left: 16px;
 }
 details[open] > summary {
-  margin-left: -20px;
+  margin-left: -16px;
   margin-bottom: 6px;
   color: var(--text);
 }
@@ -2121,7 +2130,7 @@ details[open] > :last-child {
   }
 }
 .pr-row {
-  padding: 14px 0;
+  padding: 12px 0;
   border-top: 1px solid var(--line);
 }
 .pr-row:first-of-type {
@@ -2129,23 +2138,23 @@ details[open] > :last-child {
 }
 .pr-row a {
   display: block;
-  margin-top: 5px;
-  font-size: 13px;
+  margin-top: 4px;
+  font-size: var(--text-md);
   overflow-wrap: anywhere;
 }
 .pr-status {
   display: flex;
-  gap: 24px;
+  gap: 16px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .pr-status strong {
   font-weight: 550;
   color: var(--text);
-  margin-left: 5px;
+  margin-left: 4px;
 }
 .feedback-item {
-  margin-top: 16px;
+  margin-top: 12px;
   padding-left: 12px;
   border-left: 2px solid var(--line);
 }
@@ -2224,21 +2233,21 @@ details[open] > :last-child {
 .task-status {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   background: var(--status-neutral);
   color: var(--status-neutral-ink);
   border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1.4;
-  padding: 4px 7px;
-  border-radius: 4px;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
   width: fit-content;
 }
 .editor-modal {
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius);
   box-shadow: 0 20px 80px #0004;
 }
 .editor-modal > form > header,
@@ -2261,17 +2270,17 @@ body:has(dialog[open]) .main-shell > main {
   align-items: flex-start;
   display: flex;
   flex-direction: column;
-  padding: 15px;
-  gap: 7px;
+  padding: 12px;
+  gap: 6px;
   box-shadow: none;
   min-height: 120px;
 }
 .task-card strong {
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 1.45;
 }
 .task-card p {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
   font-weight: 400;
   max-height: 3em;
@@ -2279,16 +2288,16 @@ body:has(dialog[open]) .main-shell > main {
   margin: 0;
 }
 .task-lane > h2 {
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
-  padding: 4px 4px 10px;
+  padding: 4px 4px 8px;
 }
 .task-lane > h2 > span {
   margin-left: 8px;
   color: var(--muted);
 }
 .task-lane > .task-card {
-  margin-bottom: 10px;
+  margin-bottom: 8px;
   width: 100%;
 }
 .task-lane.drag-over {
@@ -2298,12 +2307,12 @@ body:has(dialog[open]) .main-shell > main {
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 8%, var(--surface));
   border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--line));
-  padding: 10px 12px;
-  border-radius: 4px;
-  font-size: 13px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-md);
 }
 .empty-state {
-  padding: 56px 24px;
+  padding: 36px 16px;
   text-align: center;
   color: var(--muted);
 }
@@ -2328,11 +2337,11 @@ body:has(dialog[open]) .main-shell > main {
 }
 @media (max-width: 800px) {
   main {
-    padding: 20px 16px;
+    padding: 16px 12px;
   }
   .sidebar {
     width: 64px !important;
-    padding: 14px 8px;
+    padding: 12px 8px;
   }
   .sidebar .brand > span,
   .sidebar .brand > button,
@@ -2347,7 +2356,7 @@ body:has(dialog[open]) .main-shell > main {
   .app-nav > button {
     font-size: 0;
     justify-content: center;
-    padding: 10px;
+    padding: 8px;
   }
   .app-nav > button > span {
     display: none;
@@ -2358,21 +2367,21 @@ body:has(dialog[open]) .main-shell > main {
   .agent-settings article {
     border-right: 0;
     border-bottom: 1px solid var(--line);
-    padding: 0 0 16px;
+    padding: 0 0 12px;
   }
   .inbox-row {
     grid-template-columns: 1fr;
-    gap: 10px;
+    gap: 8px;
   }
   .section-heading {
-    gap: 10px;
+    gap: 8px;
   }
   .pr-status {
-    gap: 10px;
+    gap: 8px;
     flex-wrap: wrap;
   }
   .surface {
-    padding: 16px;
+    padding: 12px;
   }
   .task-page-heading {
     flex-direction: column;
@@ -2393,12 +2402,12 @@ body:has(dialog[open]) .main-shell > main {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 9px;
+  gap: 8px;
   border: 0;
   background: transparent;
   width: 100%;
   text-align: left;
-  padding: 16px 32px 16px 16px;
+  padding: 12px 32px 12px 12px;
   white-space: normal;
 }
 /* A hovered card changes its border colour only; the button inside never paints its own fill. */
@@ -2418,7 +2427,7 @@ body:has(dialog[open]) .main-shell > main {
   right: 4px;
   top: 8px;
   width: 28px;
-  min-height: 28px;
+  min-height: var(--control);
 }
 .task-lane.drop-target {
   background: var(--accent-soft);
@@ -2438,10 +2447,10 @@ body:has(dialog[open]) .main-shell > main {
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: max-content;
   max-width: min(940px, calc(100vw - 24px));
-  padding: 7px 8px 7px 12px;
+  padding: 6px 8px 6px 12px;
   border: 1px solid var(--line-strong);
   border-radius: 0;
   background: var(--surface);
@@ -2450,7 +2459,7 @@ body:has(dialog[open]) .main-shell > main {
 .stage-dock > p {
   flex: none;
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -2464,12 +2473,12 @@ body:has(dialog[open]) .main-shell > main {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 32px;
-  padding: 4px 10px;
+  min-height: var(--control);
+  padding: 4px 8px;
   border: 1px dashed var(--line-strong);
   border-radius: 0;
   background: var(--page);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
   line-height: 1.25;
   white-space: nowrap;
@@ -2513,15 +2522,15 @@ body:has(dialog[open]) .main-shell > main {
   gap: 4px;
   border-bottom: 1px solid var(--line);
   overflow-x: auto;
-  margin: 30px 0 20px;
+  margin: 20px 0 16px;
 }
 .task-scopes > button {
   position: relative;
   flex: none;
-  min-height: 44px;
-  padding: 10px 12px;
+  min-height: var(--control);
+  padding: 8px 12px;
   border: 0;
-  border-radius: 6px 6px 0 0;
+  border-radius: var(--radius) var(--radius) 0 0;
   color: var(--muted);
   background: transparent;
 }
@@ -2530,9 +2539,9 @@ body:has(dialog[open]) .main-shell > main {
   font-weight: 650;
 }
 .task-scopes > button > span:not(.scope-indicator) {
-  margin-left: 5px;
-  padding: 1px 5px;
-  font-size: 11px;
+  margin-left: 4px;
+  padding: 1px 4px;
+  font-size: var(--text-xs);
   line-height: 1.4;
   border-radius: 3px;
   background: var(--accent-soft);
@@ -2548,7 +2557,7 @@ body:has(dialog[open]) .main-shell > main {
   grid-template-columns: minmax(200px, 2fr) repeat(3, minmax(130px, 1fr));
   gap: 12px;
   align-items: end;
-  padding: 16px;
+  padding: 12px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 0;
@@ -2557,14 +2566,14 @@ body:has(dialog[open]) .main-shell > main {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--muted);
   min-width: 0;
 }
 .task-search {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   height: 40px;
   padding: 0 12px;
   border: 1px solid var(--line);
@@ -2583,7 +2592,7 @@ body:has(dialog[open]) .main-shell > main {
   border: 0;
   outline: none;
   background: transparent;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 .task-results-toolbar {
   display: flex;
@@ -2591,24 +2600,24 @@ body:has(dialog[open]) .main-shell > main {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
-  margin: 16px 0 12px;
+  margin: 12px 0 12px;
 }
 .task-results-toolbar > p,
 .task-results-toolbar label {
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .task-card-copy {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  gap: 5px;
+  gap: 4px;
 }
 .task-card-copy > small {
   color: var(--muted);
   font-weight: 400;
-  font-size: 13px;
+  font-size: var(--text-md);
   overflow-wrap: anywhere;
 }
 .task-card-summary {
@@ -2617,7 +2626,7 @@ body:has(dialog[open]) .main-shell > main {
   -webkit-box-orient: vertical;
   overflow: hidden;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 400;
   line-height: 1.6;
 }
@@ -2629,7 +2638,7 @@ body:has(dialog[open]) .main-shell > main {
   min-width: 0;
   color: var(--muted);
   font-weight: 400;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .task-card-chevron {
   display: none;
@@ -2643,9 +2652,9 @@ body:has(dialog[open]) .main-shell > main {
 .task-list .task-card-open {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 170px 18px;
-  gap: 24px;
+  gap: 16px;
   align-items: center;
-  padding: 18px 24px 18px 20px;
+  padding: 12px 16px 12px 16px;
   min-height: 110px;
   border-radius: inherit;
 }
@@ -2653,7 +2662,7 @@ body:has(dialog[open]) .main-shell > main {
   background: transparent;
 }
 .task-list .task-card-copy > strong {
-  font-size: 16px;
+  font-size: var(--text-lg);
   font-weight: 600;
   line-height: 1.45;
 }
@@ -2717,7 +2726,7 @@ body:has(dialog[open]) .main-shell > main {
   overscroll-behavior: contain;
 }
 .profile-suggestions {
-  margin: 0 0 18px;
+  margin: 0 0 12px;
 }
 .suggestion-list {
   margin-top: 12px;
@@ -2729,7 +2738,7 @@ body:has(dialog[open]) .main-shell > main {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   text-align: left;
   padding: 12px;
 }
@@ -2747,7 +2756,7 @@ body:has(dialog[open]) .main-shell > main {
   height: calc(100dvh - 64px);
   min-height: 450px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius);
   overflow: hidden;
   background: var(--surface);
 }
@@ -2757,11 +2766,11 @@ body:has(dialog[open]) .main-shell > main {
   flex-direction: column;
   min-width: 0;
   background: var(--soft);
-  padding: 16px 10px;
+  padding: 12px 8px;
   border-right: 1px solid var(--line);
 }
 .chat-navigation h1 {
-  font-size: 18px;
+  font-size: var(--text-lg);
   margin: 0;
 }
 .chat-navigation > .text-button {
@@ -2773,12 +2782,12 @@ body:has(dialog[open]) .main-shell > main {
 .chat-list {
   flex: 1;
   overflow-y: auto;
-  margin-top: 18px;
+  margin-top: 12px;
 }
 .chat-list > div {
   display: flex;
   align-items: center;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   margin-bottom: 3px;
 }
 .chat-list > div.active {
@@ -2786,7 +2795,7 @@ body:has(dialog[open]) .main-shell > main {
 }
 .chat-list > div > button:first-child {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   align-items: center;
   flex: 1;
   min-width: 0;
@@ -2817,19 +2826,19 @@ body:has(dialog[open]) .main-shell > main {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding: 12px 20px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--line);
   flex-shrink: 0;
   min-height: 54px;
 }
 .chat-header > div:first-child {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   align-items: center;
   min-width: 0;
 }
 .chat-header strong {
-  font-size: 14px;
+  font-size: var(--text-md);
   text-overflow: ellipsis;
   white-space: nowrap;
   overflow: hidden;
@@ -2847,7 +2856,7 @@ body:has(dialog[open]) .main-shell > main {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 28px clamp(16px, 4vw, 56px);
+  padding: 20px clamp(16px, 4vw, 56px);
   scrollbar-gutter: stable;
 }
 .chat-welcome {
@@ -2857,16 +2866,16 @@ body:has(dialog[open]) .main-shell > main {
   justify-content: center;
   text-align: center;
   max-width: 540px;
-  margin: 12vh auto 48px;
+  margin: 12vh auto 32px;
   color: var(--muted);
 }
 .chat-welcome > svg {
   color: var(--accent);
 }
 .chat-welcome h2 {
-  font-size: 23px;
-  letter-spacing: -0.5px;
-  margin: 20px 0 10px;
+  font-size: var(--text-xl);
+  letter-spacing: -0.01em;
+  margin: 16px 0 8px;
   color: var(--text);
 }
 .chat-welcome p {
@@ -2878,22 +2887,22 @@ body:has(dialog[open]) .main-shell > main {
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
-  margin-top: 24px;
+  margin-top: 16px;
 }
 .chat-starters button {
-  font-size: 13px;
-  min-height: 34px;
+  font-size: var(--text-md);
+  min-height: var(--control);
 }
 .chat-exchange {
   max-width: 850px;
-  margin: 0 auto 32px;
+  margin: 0 auto 24px;
   min-width: 0;
 }
 .chat-user-message {
   background: var(--soft);
-  padding: 14px 18px;
-  border-radius: 7px;
-  margin-bottom: 20px;
+  padding: 12px 12px;
+  border-radius: var(--radius);
+  margin-bottom: 16px;
 }
 .message-meta {
   display: flex;
@@ -2901,7 +2910,7 @@ body:has(dialog[open]) .main-shell > main {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 8px;
-  font-size: 13px;
+  font-size: var(--text-md);
   color: var(--muted);
 }
 .message-meta strong {
@@ -2909,7 +2918,7 @@ body:has(dialog[open]) .main-shell > main {
   color: var(--text);
 }
 .message-meta small {
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .message-agent {
   min-width: 0;
@@ -2929,31 +2938,31 @@ body:has(dialog[open]) .main-shell > main {
   gap: 6px;
 }
 .message-actions button {
-  font-size: 12px;
-  min-height: 26px;
+  font-size: var(--text-sm);
+  min-height: var(--control);
 }
 .chat-assistant-message {
   padding: 0 4px;
 }
 .chat-assistant-message .prose {
   line-height: 1.65;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .chat-proposal {
   max-width: 850px;
-  margin: 0 auto 18px;
+  margin: 0 auto 12px;
 }
 .chat-proposal pre {
   max-height: 300px;
   overflow: auto;
-  font-size: 12px;
+  font-size: var(--text-sm);
   white-space: pre-wrap;
 }
 .chat-tool-calls {
-  margin: 10px 0 14px;
+  margin: 8px 0 12px;
   background: var(--soft);
-  border-radius: 5px;
-  font-size: 12px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
   padding: 8px 12px;
 }
 .chat-tool-calls summary {
@@ -2970,7 +2979,7 @@ body:has(dialog[open]) .main-shell > main {
   max-height: 180px;
   overflow: auto;
   white-space: pre-wrap;
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .tool-dot {
   width: 6px;
@@ -2989,10 +2998,10 @@ body:has(dialog[open]) .main-shell > main {
 }
 .agent-working {
   display: flex;
-  gap: 9px;
+  gap: 8px;
   align-items: center;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 .agent-working > span {
   width: 7px;
@@ -3007,7 +3016,7 @@ body:has(dialog[open]) .main-shell > main {
   }
 }
 .chat-composer {
-  padding: 14px clamp(16px, 4vw, 56px) 12px;
+  padding: 12px clamp(16px, 4vw, 56px) 12px;
   flex-shrink: 0;
   background: var(--surface);
   border-top: 1px solid var(--line);
@@ -3017,7 +3026,7 @@ body:has(dialog[open]) .main-shell > main {
   margin: auto;
   position: relative;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: var(--radius);
   display: flex;
   align-items: flex-end;
   gap: 8px;
@@ -3032,7 +3041,7 @@ body:has(dialog[open]) .main-shell > main {
   flex: 1;
   min-width: 0;
   width: 100%;
-  min-height: 36px;
+  min-height: var(--control);
   max-height: 160px;
   resize: none;
   box-shadow: none;
@@ -3041,7 +3050,7 @@ body:has(dialog[open]) .main-shell > main {
   border: 0;
   padding: 8px;
   line-height: 20px;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .send-message {
   width: 34px;
@@ -3056,15 +3065,15 @@ body:has(dialog[open]) .main-shell > main {
   display: block;
   text-align: center;
   color: var(--muted);
-  font-size: 11px;
-  margin-top: 7px;
+  font-size: var(--text-xs);
+  margin-top: 6px;
 }
 .composer-editing {
   max-width: 850px;
   margin: 0 auto 8px;
   display: flex;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .relay-conversations.compact {
@@ -3078,30 +3087,30 @@ body:has(dialog[open]) .main-shell > main {
   flex: 1;
 }
 .compact .chat-header {
-  padding: 8px 14px;
-  min-height: 42px;
+  padding: 8px 12px;
+  min-height: var(--control);
 }
 .compact .chat-header .text-button {
   max-width: 150px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .compact .chat-scroll {
-  padding: 18px;
+  padding: 12px;
 }
 .compact .chat-composer {
-  padding: 10px 14px;
+  padding: 8px 12px;
 }
 .compact .chat-welcome {
-  margin: 40px auto;
+  margin: 28px auto;
 }
 .compact .chat-welcome h2 {
-  font-size: 19px;
+  font-size: var(--text-xl);
 }
 .compact .chat-welcome p {
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 @media (max-width: 760px) {
   .relay-conversations {
@@ -3112,19 +3121,19 @@ body:has(dialog[open]) .main-shell > main {
     padding: 8px 12px;
   }
   .chat-header .text-button {
-    font-size: 11px;
+    font-size: var(--text-xs);
   }
   .chat-navigation {
-    padding: 10px 6px;
+    padding: 8px 6px;
   }
   .chat-scroll {
-    padding: 16px;
+    padding: 12px;
   }
   .chat-starters {
     display: none;
   }
   .chat-composer {
-    padding: 10px 12px;
+    padding: 8px 12px;
   }
   .chat-navigation h1 {
     font-size: 16px;
@@ -3147,7 +3156,7 @@ body:has(dialog[open]) .main-shell > main {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 18px;
+  padding: 12px;
   min-width: 0;
 }
 .live-terminal-screen {
@@ -3163,14 +3172,14 @@ body:has(dialog[open]) .main-shell > main {
 .terminal-status {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 .terminal-empty {
   display: grid;
   align-content: center;
   justify-items: center;
   min-height: 230px;
-  padding: 24px;
+  padding: 16px;
   text-align: center;
   background: var(--surface);
   border: 1px dashed var(--border);
@@ -3189,7 +3198,7 @@ body:has(dialog[open]) .main-shell > main {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 14px;
+  padding: 8px 12px;
   border: 1px solid var(--line);
   background: var(--surface);
 }
@@ -3198,11 +3207,11 @@ body:has(dialog[open]) .main-shell > main {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .image-upload-control button {
-  font-size: 12px;
-  min-height: 28px;
+  font-size: var(--text-sm);
+  min-height: var(--control);
 }
 .image-lightbox {
   display: block;
@@ -3215,7 +3224,7 @@ body:has(dialog[open]) .main-shell > main {
   max-width: 100%;
   max-height: 480px;
   object-fit: contain;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 .markdown-image-button {
   padding: 0;
@@ -3313,7 +3322,7 @@ body:has(dialog[open]) .main-shell > main {
   color: light-dark(#365885, #aec9f1);
 }
 .review-comment {
-  padding: 12px 16px;
+  padding: 12px 12px;
   border: 1px solid var(--line);
   margin: 12px 0;
   background: var(--surface);
@@ -3344,7 +3353,7 @@ body:has(dialog[open]) .main-shell > main {
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  padding: 0 8px 16px 0;
+  padding: 0 8px 12px 0;
 }
 .activity-list {
   list-style: none;
@@ -3353,7 +3362,7 @@ body:has(dialog[open]) .main-shell > main {
 }
 .activity-entry {
   border-left: 2px solid var(--border);
-  padding: 4px 0 18px 16px;
+  padding: 4px 0 12px 12px;
   position: relative;
 }
 .activity-entry::before {
@@ -3378,9 +3387,9 @@ body:has(dialog[open]) .main-shell > main {
   gap: 4px 8px;
   overflow-wrap: anywhere;
   align-items: baseline;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
-  margin-bottom: 5px;
+  margin-bottom: 4px;
 }
 .activity-entry-meta .activity-kind {
   color: var(--text);
@@ -3400,10 +3409,10 @@ body:has(dialog[open]) .main-shell > main {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .handoff-card {
-  padding: 18px 0;
+  padding: 12px 0;
 }
 .handoff-card + .handoff-card {
   border-top: 1px solid var(--border);
@@ -3421,10 +3430,10 @@ body:has(dialog[open]) .main-shell > main {
   align-items: center;
 }
 .handoff-details section {
-  margin: 18px 0;
+  margin: 12px 0;
 }
 .handoff-details h4 {
-  font-size: 13px;
+  font-size: var(--text-md);
   margin-bottom: 6px;
 }
 .handoff-details li .prose > p {
@@ -3433,16 +3442,16 @@ body:has(dialog[open]) .main-shell > main {
 .finding {
   border-left: 2px solid var(--border);
   padding-left: 12px;
-  margin: 10px 0;
+  margin: 8px 0;
 }
 .load-older {
   display: block;
-  margin: 0 auto 18px;
+  margin: 0 auto 12px;
 }
 
 .task-agent-settings {
   display: grid;
-  gap: 16px;
+  gap: 12px;
   padding-top: 12px;
 }
 .stage-agent-list {
@@ -3451,8 +3460,8 @@ body:has(dialog[open]) .main-shell > main {
 }
 .stage-agent-row {
   border: 1px solid var(--line);
-  padding: 12px 16px;
-  border-radius: 6px;
+  padding: 12px 12px;
+  border-radius: var(--radius);
   margin: 0;
   min-width: 0;
 }
@@ -3580,7 +3589,7 @@ body:has(dialog[open]) .main-shell > main {
 
 .proposal-diff {
   display: grid;
-  gap: 16px;
+  gap: 12px;
   margin-top: 12px;
 }
 .proposal-diff h4 {
@@ -3607,12 +3616,12 @@ body:has(dialog[open]) .main-shell > main {
 .workflow-status {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   border: 1px solid var(--line);
-  padding: 10px 14px;
+  padding: 8px 12px;
   margin: 12px 0;
   background: var(--surface);
-  font-size: 0.875rem;
+  font-size: var(--text-md);
   flex-wrap: wrap;
 }
 .workflow-status > div {
@@ -3638,9 +3647,9 @@ body:has(dialog[open]) .main-shell > main {
 }
 .result-evidence {
   display: flex;
-  gap: 20px;
+  gap: 16px;
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: var(--text-md);
   margin: 12px 0;
 }
 .table-scroll {
@@ -3650,7 +3659,7 @@ body:has(dialog[open]) .main-shell > main {
 .table-scroll table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.875rem;
+  font-size: var(--text-md);
 }
 .table-scroll th {
   text-align: left;
@@ -3659,7 +3668,7 @@ body:has(dialog[open]) .main-shell > main {
 }
 .table-scroll td,
 .table-scroll th {
-  padding: 10px 12px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--line);
   vertical-align: top;
 }
@@ -3678,7 +3687,7 @@ body:has(dialog[open]) .main-shell > main {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 0;
+  padding: 8px 0;
 }
 
 .profile-tabs {
@@ -3686,7 +3695,7 @@ body:has(dialog[open]) .main-shell > main {
   gap: 4px;
   overflow-x: auto;
   border-bottom: 1px solid var(--line);
-  margin-bottom: 18px;
+  margin-bottom: 12px;
 }
 .profile-tabs button {
   flex: none;
@@ -3696,8 +3705,8 @@ body:has(dialog[open]) .main-shell > main {
   border-radius: 0;
   background: transparent;
   color: var(--muted);
-  padding: 10px;
-  font-size: 13px;
+  padding: 8px;
+  font-size: var(--text-md);
 }
 .profile-tabs [aria-selected='true'] {
   background: transparent;
@@ -3712,11 +3721,11 @@ body:has(dialog[open]) .main-shell > main {
 }
 .command-list-editor,
 .integration-command {
-  margin: 16px 0;
+  margin: 12px 0;
 }
 .command-editor h4 {
   margin: 0;
-  font-size: 0.875rem;
+  font-size: var(--text-md);
 }
 .command-argument {
   display: grid;
@@ -3725,7 +3734,7 @@ body:has(dialog[open]) .main-shell > main {
   gap: 8px;
 }
 .command-argument textarea {
-  min-height: 38px;
+  min-height: var(--control);
   resize: vertical;
   font-family: ui-monospace, monospace;
 }
@@ -3742,11 +3751,11 @@ body:has(dialog[open]) .main-shell > main {
 .page-main button.text-button,
 .editor-modal button.text-button {
   padding: 4px 6px;
-  min-height: 28px;
+  min-height: var(--control);
 }
 .page-main button.icon-button,
 .editor-modal button.icon-button {
-  padding: 7px;
+  padding: 6px;
   min-width: 32px;
 }
 .page-main button.danger,
@@ -3759,7 +3768,7 @@ body:has(dialog[open]) .main-shell > main {
 input:not([type='checkbox']):not([type='radio']),
 select {
   line-height: 1.4;
-  padding-block: 7px;
+  padding-block: 3px;
 }
 .page-main:has(> .relay-conversations) {
   display: flex;
@@ -3773,7 +3782,7 @@ select {
 }
 .command-argument textarea {
   line-height: 1.4;
-  min-height: 36px;
+  min-height: var(--control);
   padding-block: 7px;
 }
 @media (max-width: 800px) {
@@ -3799,10 +3808,10 @@ select {
   .app-topbar {
     height: 56px;
     padding-inline: 12px;
-    gap: 10px;
+    gap: 8px;
   }
   .topbar-actions button {
-    font-size: 12px;
+    font-size: var(--text-sm);
     padding-inline: 10px;
   }
   .sidebar .brand .brand-home {
@@ -3838,8 +3847,8 @@ select {
   }
   .task-list .task-card-open {
     grid-template-columns: minmax(0, 1fr) 130px;
-    padding: 16px;
-    gap: 14px;
+    padding: 12px;
+    gap: 12px;
   }
   .task-list .task-card-chevron {
     display: none;
@@ -3919,7 +3928,7 @@ select {
     align-items: center;
   }
   .task-list .task-card-copy > strong {
-    padding-right: 14px;
+    padding-right: 12px;
   }
   .relay-conversations {
     grid-template-columns: minmax(0, 1fr);
@@ -3972,7 +3981,7 @@ select {
     flex: 1;
   }
   .chat-scroll {
-    padding: 16px 12px;
+    padding: 12px 12px;
   }
   .chat-user-message {
     padding: 12px;
@@ -3991,8 +4000,8 @@ select {
   margin-top: 12px;
 }
 .terminal-memories p {
-  margin: 4px 0 0 24px;
+  margin: 4px 0 0 16px;
   white-space: pre-wrap;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-md);
 }

@@ -21,13 +21,13 @@
   z-index: 120;
   pointer-events: none;
   max-width: min(320px, calc(100vw - 16px));
-  padding: 8px 11px;
+  padding: 8px 8px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius);
   box-shadow: 0 4px 18px rgb(0 0 0 / 12%);
   color: var(--text);
   background: var(--surface);
-  font-size: 12px;
+  font-size: var(--text-sm);
   line-height: 1.45;
   overflow-wrap: anywhere;
   display: -webkit-box;
@@ -41,12 +41,12 @@
 .nav-divider {
   height: 1px;
   flex: none;
-  margin: 9px 10px;
+  margin: 8px 8px;
   background: var(--line);
 }
 @media (min-width: 801px) {
   .app .sidebar {
-    padding: 12px 10px 10px;
+    padding: 12px 8px 8px;
   }
   .sidebar .brand {
     flex: none;
@@ -60,15 +60,15 @@
     scrollbar-width: thin;
   }
   .sidebar .app-nav > button {
-    min-height: 34px;
-    padding: 6px 10px;
-    font-size: 13px;
-    gap: 10px;
+    min-height: var(--control);
+    padding: 6px 8px;
+    font-size: var(--text-md);
+    gap: 8px;
   }
   .sidebar .nav-count {
-    font-size: 11px;
+    font-size: var(--text-xs);
     line-height: 16px;
-    border-radius: 6px;
+    border-radius: var(--radius);
     font-variant-numeric: tabular-nums;
   }
   .sidebar button:focus-visible,
@@ -102,10 +102,10 @@
     width: 100%;
     margin: 0 0 2px;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--text-sm);
     font-weight: 600;
-    padding: 7px 10px;
-    border-radius: 6px;
+    padding: 6px 8px;
+    border-radius: var(--radius);
     list-style: none;
     cursor: pointer;
     display: flex;
@@ -130,10 +130,10 @@
     background: transparent;
     color: var(--muted);
     font-weight: 450;
-    font-size: 12px;
+    font-size: var(--text-sm);
     border: 0;
-    min-height: 32px;
-    padding: 6px 10px;
+    min-height: var(--control);
+    padding: 6px 8px;
     text-align: left;
     line-height: 17px;
   }
@@ -160,7 +160,7 @@
   }
   .workspace-tools button {
     flex-direction: column;
-    font-size: 11px;
+    font-size: var(--text-xs);
     font-weight: 500;
     border: 0;
     padding: 6px 2px;
@@ -173,7 +173,7 @@
     border: 0;
     margin: 0;
     padding: 8px 0 0;
-    font-size: 11px;
+    font-size: var(--text-xs);
   }
   .sidebar-collapsed .sidebar-scroll {
     scrollbar-width: none;
@@ -186,11 +186,11 @@
   }
   .sidebar-collapsed .sidebar :is(.app-nav, .workspace-tools) button {
     width: 36px;
-    height: 36px;
-    min-height: 36px;
+    height: var(--control);
+    min-height: var(--control);
     margin-inline: auto;
     padding: 0;
-    border-radius: 8px;
+    border-radius: var(--radius);
     justify-content: center;
   }
   .sidebar-collapsed .sidebar .nav-dot {
@@ -206,8 +206,8 @@
       margin-bottom: 4px;
     }
     .sidebar-collapsed .sidebar :is(.app-nav, .workspace-tools) button {
-      height: 30px;
-      min-height: 30px;
+      height: var(--control);
+      min-height: var(--control);
     }
   }
 }
@@ -247,10 +247,10 @@
 /* The input owns the only border and focus ring, including the icon area. */
 .jump-dialog .jump-query input[role='combobox'] {
   min-width: 0;
-  min-height: 44px;
+  min-height: var(--control);
   padding-inline: 40px 12px;
   border-color: var(--line-strong);
-  border-radius: 8px;
+  border-radius: var(--radius);
 }
 .jump-query input:focus {
   outline: 2px solid var(--focus);
@@ -274,8 +274,8 @@
   gap: 12px;
   color: var(--muted);
   cursor: pointer;
-  padding: 9px 10px;
-  border-radius: 7px;
+  padding: 8px 8px;
+  border-radius: var(--radius);
 }
 #jump-results [role='option']:hover {
   background: var(--soft);
@@ -300,16 +300,16 @@
 }
 #jump-results strong {
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 .jump-hint,
 #jump-results small {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .overview-heading p {
-  font-size: 13px;
+  font-size: var(--text-md);
   color: var(--muted);
   margin: 4px 0 0;
   overflow-wrap: anywhere;
@@ -318,25 +318,25 @@
   min-width: 0;
 }
 .overview-heading button {
-  font-size: 13px;
-  min-height: 36px;
+  font-size: var(--text-md);
+  min-height: var(--control);
 }
 .project-strip {
   display: flex;
   gap: 6px;
   overflow: auto;
-  margin: 0 0 16px;
+  margin: 0 0 12px;
   scrollbar-width: thin;
   padding: 3px;
 }
 .project-strip button {
   flex: none;
-  font-size: 12px;
-  min-height: 32px;
+  font-size: var(--text-sm);
+  min-height: var(--control);
   max-width: 100%;
   background: var(--surface);
   border-color: var(--line);
-  padding: 5px 11px;
+  padding: 4px 8px;
   color: var(--muted);
 }
 .project-strip span {
@@ -350,7 +350,7 @@
   border-color: var(--accent);
 }
 .project-strip small {
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .project-load .quiet-row {
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -358,7 +358,7 @@
 .project-monogram {
   display: grid;
   place-items: center;
-  border-radius: 8px;
+  border-radius: var(--radius);
   width: 32px;
   height: 32px;
   background: var(--accent-soft);
@@ -366,17 +366,17 @@
   font-weight: 650;
 }
 .project-load small {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .overview-section {
-  margin-bottom: 23px;
+  margin-bottom: 16px;
 }
 .overview-right {
   min-width: 0;
 }
 .overview-empty {
-  padding: 18px;
+  padding: 12px;
   border: 1px dashed var(--line-strong);
   border-radius: var(--radius);
   text-align: center;
@@ -389,11 +389,11 @@
   border-radius: var(--radius);
 }
 .task-page-heading {
-  gap: 14px;
+  gap: 12px;
 }
 .task-page-heading h1 {
   overflow-wrap: anywhere;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.01em;
 }
 .task-page .task-sidebar .surface,
 .task-page .description-card,
@@ -416,7 +416,7 @@
     var(--lift);
 }
 .task-memory-summary .section-heading a {
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .task-memory-summary li {
   overflow-wrap: anywhere;
@@ -449,7 +449,7 @@
   }
   .app-topbar .breadcrumb {
     flex: 1;
-    font-size: 12px;
+    font-size: var(--text-sm);
   }
   .app-topbar .mobile-nav-toggle {
     display: inline-flex;
@@ -474,13 +474,13 @@
   .mobile-workspace-menu > button {
     gap: 12px;
     min-height: 40px;
-    padding: 9px 12px;
+    padding: 8px 12px;
   }
   @media (max-height: 620px) {
     .mobile-workspace-menu > button {
       min-height: 34px;
       padding-block: 6px;
-      font-size: 13px;
+      font-size: var(--text-md);
     }
     .editor-modal:has(.mobile-workspace-menu) .editor-modal-body {
       padding-block: 8px;
@@ -492,7 +492,7 @@
 }
 @media (max-width: 520px) {
   .topbar-actions {
-    gap: 5px;
+    gap: 4px;
   }
   .topbar-actions > .notebook-button,
   .topbar-actions .shortcut-action > button {
@@ -505,10 +505,10 @@
     display: none;
   }
   nav.breadcrumb {
-    gap: 5px;
+    gap: 4px;
   }
   .overview-heading button {
-    font-size: 12px;
+    font-size: var(--text-sm);
   }
   .project-load .quiet-row {
     grid-template-columns: auto minmax(0, 1fr);
@@ -517,7 +517,7 @@
     display: none;
   }
   .jump-dialog .editor-modal-body {
-    padding: 10px 12px;
+    padding: 8px 12px;
   }
 }
 .expand-task-title,
@@ -535,17 +535,17 @@
     display: none;
   }
   .task-page-heading {
-    gap: 10px;
+    gap: 8px;
     padding-bottom: 12px;
     margin-bottom: 12px;
   }
   .task-page-heading h1 {
-    font-size: 21px;
+    font-size: var(--text-xl);
   }
   .task-page-heading .task-meta {
-    gap: 4px 10px;
+    gap: 4px 8px;
     margin-top: 6px;
-    font-size: 12px;
+    font-size: var(--text-sm);
     overflow-wrap: anywhere;
   }
   .task-page-heading > .task-page-actions {
@@ -555,9 +555,9 @@
   }
   .task-page-heading > .task-page-actions > button {
     padding: 6px 8px;
-    gap: 5px;
+    gap: 4px;
     min-height: 36px;
-    font-size: 12px;
+    font-size: var(--text-sm);
   }
   .task-page-heading .task-more {
     margin-left: auto;
@@ -571,7 +571,7 @@
   .task-page-heading .expand-task-title {
     display: inline-flex;
     min-height: 28px;
-    font-size: 12px;
+    font-size: var(--text-sm);
   }
   .task-page:not([data-view='overview']) .status-banner:not(:has(.request-changes)) {
     padding: 8px 12px;
@@ -593,22 +593,22 @@
 .answer-tools {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 14px;
+  gap: 4px 12px;
   margin-top: 8px;
   align-items: center;
 }
 .answer-tools .text-button {
-  font-size: 12px;
-  min-height: 30px;
-  gap: 5px;
+  font-size: var(--text-sm);
+  min-height: var(--control);
+  gap: 4px;
   color: var(--muted);
 }
 .answer-tools small {
   color: var(--success);
 }
 .connect-guide {
-  margin-top: 14px;
-  font-size: 13px;
+  margin-top: 12px;
+  font-size: var(--text-md);
   overflow-wrap: anywhere;
 }
 .connect-guide summary {
@@ -641,6 +641,6 @@
 nav.breadcrumb > a {
   display: inline-flex;
   align-items: center;
-  min-height: 28px;
+  min-height: var(--control);
   flex-shrink: 0;
 }

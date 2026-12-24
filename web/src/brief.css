@@ -3,7 +3,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .brief-state {
@@ -13,22 +13,22 @@
 }
 .brief-source {
   margin: 6px 0 0;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .brief > dl {
   display: grid;
   gap: 12px;
-  margin: 16px 0 0;
-  padding-top: 14px;
+  margin: 12px 0 0;
+  padding-top: 12px;
   border-top: 1px solid var(--line);
-  font-size: 13px;
+  font-size: var(--text-md);
   line-height: 1.5;
 }
 .brief > dl > div {
   display: grid;
   grid-template-columns: 112px minmax(0, 1fr);
-  gap: 14px;
+  gap: 12px;
 }
 .brief dt {
   color: var(--muted);
@@ -42,7 +42,7 @@
 .brief dd small,
 .brief dd > small {
   display: block;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .brief dd :is(ul, ol) {
@@ -59,12 +59,12 @@
 }
 .brief-by,
 .brief-decisions time {
-  font-size: 12px;
+  font-size: var(--text-sm);
   line-height: 1.65;
   color: var(--muted);
 }
 .steer > h2 {
-  margin: 0 0 10px;
+  margin: 0 0 8px;
 }
 .steer textarea {
   width: 100%;
@@ -73,22 +73,22 @@
 .steer-when {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 18px;
+  gap: 4px 12px;
   margin: 8px 0 0;
   padding: 0;
   border: 0;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 .steer-when label {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 26px;
+  min-height: var(--control);
 }
 .steer-hint,
 .steer-sent {
   margin: 4px 0 0;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 .steer-sent:empty {
@@ -96,15 +96,15 @@
 }
 .steer-agent {
   margin-top: 8px;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 .steer-footer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 16px;
+  gap: 6px 12px;
   margin-top: 8px;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 .steer-footer > button:last-child {
   margin-left: auto;
@@ -113,8 +113,8 @@
   padding: 0;
 }
 .direction-ledger {
-  margin-top: 16px;
-  padding-top: 14px;
+  margin-top: 12px;
+  padding-top: 12px;
   border-top: 1px solid var(--line);
 }
 .steer > h2 + .direction-ledger {
@@ -124,10 +124,10 @@
 }
 .direction-ledger h3 {
   margin: 0 0 6px;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 .direction-ledger ul + h3 {
-  margin-top: 14px;
+  margin-top: 12px;
 }
 .direction-ledger ul {
   margin: 0;
@@ -139,8 +139,8 @@
   grid-template-columns: 24px minmax(0, 1fr) auto;
   align-items: start;
   gap: 8px;
-  padding: 7px 0;
-  font-size: 13px;
+  padding: 6px 0;
+  font-size: var(--text-md);
 }
 .direction-ledger li + li {
   border-top: 1px solid var(--line);
@@ -163,7 +163,7 @@
 }
 .direction-ledger .direction-receipt {
   margin: 2px 0 0;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
   overflow-wrap: anywhere;
 }
