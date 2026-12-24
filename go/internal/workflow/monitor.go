@@ -306,6 +306,9 @@ func (c *Coordinator) finishMonitor(id, repositoryID, attemptID string, job *coo
 			return errTaskNoLongerActive
 		}
 		delay, schedule := nextPollAfter(monitor, false, "", true)
+		if text(monitor["tool"]) != "gh" {
+			delay, schedule = nextAgentCheckAfter(monitor, false, true)
+		}
 		for key, item := range schedule {
 			monitor[key] = item
 		}
@@ -439,8 +442,7 @@ func (c *Coordinator) runMonitor(ctx context.Context, id, repositoryID, attemptI
 				if text(monitor["id"]) != attemptID || text(monitor["status"]) != "running" {
 					return errors.New("monitor changed")
 				}
-				// An agent check is costly: never sooner than every few minutes, less often when quiet.
-				delay, schedule := nextPollAfter(monitor, changed, observed.Checks, false)
+				delay, schedule := nextAgentCheckAfter(monitor, changed, false)
 				for key, item := range schedule {
 					monitor[key] = item
 				}

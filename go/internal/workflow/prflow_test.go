@@ -382,6 +382,29 @@ func TestPollBackoff(t *testing.T) {
 	}
 }
 
+func TestAgentChecksAreRareAndSlowDown(t *testing.T) {
+	// The schedule a pull request check left behind must not carry over.
+	monitor := map[string]any{"intervalSeconds": float64(180)}
+	apply := func(changed, failed bool) time.Duration {
+		delay, schedule := nextAgentCheckAfter(monitor, changed, failed)
+		for key, item := range schedule {
+			monitor[key] = item
+		}
+		return delay
+	}
+	for i, want := range []time.Duration{30 * time.Minute, time.Hour, 2 * time.Hour, 4 * time.Hour, 6 * time.Hour, 6 * time.Hour} {
+		if got := apply(false, false); got != want {
+			t.Fatalf("check %d: %v, want %v", i, got, want)
+		}
+	}
+	if apply(true, false) != 30*time.Minute {
+		t.Fatal("a change is not followed up")
+	}
+	if apply(false, true) != time.Hour || apply(false, true) != 2*time.Hour || monitor["failures"] != float64(2) {
+		t.Fatal("failing agent checks do not slow down")
+	}
+}
+
 func TestMarkReadyRunsTheToolDirectlyAndShowsTheResult(t *testing.T) {
 	c, db, id, gh, marker := publishedWithGH(t)
 	raw, _ := db.Get(id)

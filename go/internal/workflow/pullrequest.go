@@ -371,6 +371,30 @@ func nextPollAfter(monitor map[string]any, changed bool, checks string, failed b
 	return delay, map[string]any{"failures": float64(0), "intervalSeconds": delay.Seconds()}
 }
 
+// An agent check starts a whole agent to read one page, so it has its own, much slower schedule.
+// Checks still pending do not speed it up: a provider can report a missing approval that way, and
+// that waits on a person for days.
+const (
+	agentCheckFirst = 30 * time.Minute
+	agentCheckMax   = 6 * time.Hour
+)
+
+func nextAgentCheckAfter(monitor map[string]any, changed, failed bool) (time.Duration, map[string]any) {
+	failures, _ := monitor["failures"].(float64)
+	interval, _ := monitor["intervalSeconds"].(float64)
+	delay := 2 * time.Duration(interval) * time.Second
+	if failed {
+		failures++
+	} else {
+		failures = 0
+		if changed {
+			delay = 0
+		}
+	}
+	delay = min(max(delay, agentCheckFirst), agentCheckMax)
+	return delay, map[string]any{"failures": failures, "intervalSeconds": delay.Seconds()}
+}
+
 var prNumberInURL = regexp.MustCompile(`/pull/([0-9]+)/?$`)
 
 // MarkReady takes a draft pull request out of draft with the repository's own tool, then reads it

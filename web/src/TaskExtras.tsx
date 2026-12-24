@@ -675,7 +675,7 @@ export function PublicationPanel({ task }: { task: FullTask }) {
                   />
                   {direct
                     ? 'Watch PR status (reads it every few minutes, no agent)'
-                    : 'Monitor PR status (an agent reads it)'}
+                    : 'Monitor PR status (starts an agent every 30 minutes, less often while nothing changes)'}
                 </label>
                 {/* Acting on feedback needs the monitoring that finds it. */}
                 <label className="check-row is-dependent">
