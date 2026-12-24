@@ -182,6 +182,10 @@ func HasFinalApproval(task map[string]any) bool {
 	return final && matching
 }
 
+// monitorStage is whether a run watches a pull request: reading it, or writing the script that will.
+// Both are read-only for the workspace.
+func monitorStage(stage string) bool { return stage == "monitor" || stage == "monitor-script" }
+
 // hasPullRequest is whether the repository has a pull request to watch: one Relay published or one
 // a person linked by hand. Watching is read-only, so it does not depend on the task being accepted.
 func hasPullRequest(task map[string]any, repositoryID string) bool {
@@ -230,7 +234,7 @@ func auxiliaryRecord(task map[string]any, repositoryID, stage, attemptID string)
 			continue
 		}
 		key := "delivery"
-		if stage == "monitor" {
+		if monitorStage(stage) {
 			key = "publicationMonitor"
 		} else if stage == "update" {
 			key = "branchUpdate"
@@ -296,7 +300,7 @@ func Execute(ctx context.Context, request RunRequest) (RunResult, error) {
 	}
 	request.Prompt = NoSelfCredit + "\n" + request.Prompt
 	switch request.Stage {
-	case "triage", "investigate", "plan", "implement", "verify", "review", "publish", "monitor", "followup", "update":
+	case "triage", "investigate", "plan", "implement", "verify", "review", "publish", "monitor", "monitor-script", "followup", "update":
 	default:
 		return RunResult{}, errors.New("unsupported workflow stage")
 	}
@@ -317,11 +321,11 @@ func Execute(ctx context.Context, request RunRequest) (RunResult, error) {
 	if request.Auxiliary {
 		// Watching a pull request is read-only, so it is allowed on a task that is not (or no longer)
 		// accepted, such as one paused after it was published; publishing and follow-ups still need acceptance.
-		watching := request.Stage == "monitor" && hasPullRequest(task, request.ActiveRepositoryID)
+		watching := monitorStage(request.Stage) && hasPullRequest(task, request.ActiveRepositoryID)
 		// Resolving an Update branch merge only touches the task's own branch, and a person
 		// reviews the result before it is pushed, so it does not need an accepted task either.
 		updating := request.Stage == "update"
-		if request.Debug || (request.Stage != "publish" && request.Stage != "monitor" && request.Stage != "followup" && !updating) || (!HasFinalApproval(task) && !watching && !updating) {
+		if request.Debug || (request.Stage != "publish" && !monitorStage(request.Stage) && request.Stage != "followup" && !updating) || (!HasFinalApproval(task) && !watching && !updating) {
 			return RunResult{}, errors.New("publication requires an accepted, verified task")
 		}
 		record := auxiliaryRecord(task, request.ActiveRepositoryID, request.Stage, request.AttemptID)
@@ -332,7 +336,7 @@ func Execute(ctx context.Context, request RunRequest) (RunResult, error) {
 		if id != request.AttemptID || record["status"] != "running" {
 			return RunResult{}, errors.New("publication attempt is not running")
 		}
-	} else if request.Stage == "publish" || request.Stage == "monitor" || request.Stage == "update" || task["status"] != "running" || task["stage"] != request.Stage {
+	} else if request.Stage == "publish" || monitorStage(request.Stage) || request.Stage == "update" || task["status"] != "running" || task["stage"] != request.Stage {
 		return RunResult{}, errors.New("task is not running this stage")
 	}
 	routing, _ := task["routing"].(map[string]any)
@@ -343,7 +347,7 @@ func Execute(ctx context.Context, request RunRequest) (RunResult, error) {
 	if routeStage == "publish" || routeStage == "update" {
 		routeStage = "implement"
 	}
-	if routeStage == "monitor" {
+	if monitorStage(routeStage) {
 		routeStage = "investigate"
 	}
 	if request.Debug {

@@ -228,4 +228,6 @@ test('multi-repository publishing waits for the initial change check', () => {
     'Review and publish…',
   );
   assert.equal(primaryLabel({ ...item, kind: 'final' }), 'Accept');
+  assert.equal(primaryLabel({ ...item, kind: 'status-script' }), 'Review script…');
+  assert.equal(selectable({ ...item, kind: 'status-script' }), false);
 });

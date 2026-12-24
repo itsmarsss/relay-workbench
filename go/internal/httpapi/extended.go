@@ -202,6 +202,10 @@ func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
 		}
 		return true
 	}
+	if path == "/api/status-script" {
+		s.statusScript(w, r)
+		return true
+	}
 	if path == "/api/inbox" && r.Method == "GET" {
 		s.inboxRoute(w, r)
 		return true

@@ -37,6 +37,8 @@ type coordinatorJob struct {
 	openingID string
 	// preempted marks a pull request check stopped so a person's action could run (see yieldMonitor).
 	preempted bool
+	// writing marks the monitor job whose agent writes a repository's status script.
+	writing bool
 }
 
 var errTaskNoLongerActive = errors.New("task no longer active")
@@ -77,6 +79,7 @@ type Coordinator struct {
 	catalog      *catalog.Catalog
 	monitorStop  chan struct{}
 	monitorDone  chan struct{}
+	monitorKick  chan struct{}
 	histories    historyCache
 }
 
@@ -89,12 +92,15 @@ func NewCoordinator(db *store.Store, worker string, args []string, env map[strin
 		return nil, err
 	}
 	registry := workspace.NewRegistry()
-	c := &Coordinator{store: db, worker: worker, args: append([]string(nil), args...), env: map[string]string{}, area: area, registry: registry, checkouts: workspace.NewRegistry(), repos: workspace.NewWriterRegistry(), checks: make(chan struct{}, 1), jobs: map[string]*coordinatorJob{}, scans: make(chan struct{}, 4), changed: make(chan struct{})}
+	c := &Coordinator{store: db, worker: worker, args: append([]string(nil), args...), env: map[string]string{}, area: area, registry: registry, checkouts: workspace.NewRegistry(), repos: workspace.NewWriterRegistry(), checks: make(chan struct{}, 1), jobs: map[string]*coordinatorJob{}, scans: make(chan struct{}, 4), changed: make(chan struct{}), monitorKick: make(chan struct{}, 1)}
 	for key, value := range env {
 		c.env[key] = value
 	}
 	c.stages = &StageRunner{Store: db, Registry: registry}
 	if err = c.recoverInterrupted(); err != nil {
+		return nil, err
+	}
+	if err = c.recoverScriptRuns(); err != nil {
 		return nil, err
 	}
 	c.catalog = &catalog.Catalog{Worker: c.worker, Args: c.args, Environment: c.env}

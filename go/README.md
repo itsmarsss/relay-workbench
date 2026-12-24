@@ -48,6 +48,16 @@ Editing prepared task requirements revokes the selected approach and Auto delega
 
 Each task checkout has one writer at a time (a stage, publication, a terminal, an operator turn that edits), across Go processes too; tasks in separate worktrees of one repository run in parallel up to the concurrency setting. State the worktrees share (adding or removing a worktree, checkpoint refs, fetch, push) changes only under a short, queued repository lock. Accepting, approving, pausing and resolving a blocker never wait on another task. A queued task reports what it waits for (an agent slot, its checkout, the repository lock) in `waitingFor`, and `/api/health` reports agents holding a slot as `running` and waiting jobs as `queued`.
 
+## Pull request checks
+
+Scheduled checks never start an agent to read a pull request. `gh` repositories are read with `gh`. Every other repository uses a status script, one per repository, kept in the `status-script:<repositoryId>` metadata record.
+
+- **Contract.** The script gets the pull request's address as its only argument and prints one JSON object with the `publication` and `feedback` shapes in `internal/harness/schema/monitor.json`. Agent answers and script output go through the same `parseObservation`.
+- **Writing.** Turning monitoring on, or a watched repository with no record yet, starts one agent run with the `monitor-script` schema. Relay runs the returned text once inside that run and stores it as a proposal with the result. An interrupted first run is started once more. A failed one waits for a person.
+- **Approval.** `POST /api/status-script` takes `action` (`approve`, `reject`, `remove` or `request`), `repositoryId`, `taskId`, and the `hash` of the text for approve and reject. It needs the session token and Relay's own `Origin`, so MCP and assistant tools cannot call it. `GET` with `repositoryId` and `taskId` returns the record. Archives never carry an approval.
+- **Running.** Each check compares the text with its approved SHA-256, writes it to a new private directory, and runs its `#!` interpreter there under the process supervisor with a 60 second limit and 512 KB of output. No checkout is needed, so a cleaned-up task can still be watched. The schedule is the one `gh` uses.
+- **Repair.** Three failures in a row, at least four minutes apart, ask for a repair, or eight while all of them look like network trouble. At most one repair starts per repository in 24 hours. The approved script keeps being tried until a person approves the repaired one.
+
 ## Storage
 
 Warning and critical limits apply to state, workspace and explicitly monitored volumes. Critical pressure blocks new work; it does not kill a running agent or invoke a debugger. Checkpoints store incremental Git objects rather than directory copies. The latest 100 snapshots and snapshots referenced by continuations are retained; Git's normal object maintenance controls eventual collection of unreferenced objects.

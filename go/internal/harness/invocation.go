@@ -21,7 +21,7 @@ type Invocation struct {
 
 func schemaFor(stage string) string {
 	switch stage {
-	case "plan", "followup", "publish", "monitor", "verify":
+	case "plan", "followup", "publish", "monitor", "monitor-script", "verify":
 	default:
 		stage = "base"
 	}

@@ -38,7 +38,7 @@ func member(v any, values ...string) bool {
 // round (implementation, verification, review) instead.
 // Without this the whole handoff, and the agent's explanation with it, was rejected as invalid.
 func Normalize(raw json.RawMessage, stage string) json.RawMessage {
-	if stage != "verify" && stage != "review" && stage != "monitor" && stage != "followup" && stage != "investigate" {
+	if stage != "verify" && stage != "review" && stage != "monitor" && stage != "monitor-script" && stage != "followup" && stage != "investigate" {
 		return raw
 	}
 	var value map[string]json.RawMessage
@@ -62,7 +62,7 @@ func Normalize(raw json.RawMessage, stage string) json.RawMessage {
 	case stage == "followup" && delegated:
 		verdict = "complete"
 		value["followUpAction"], _ = json.Marshal("changes")
-	case stage == "monitor" && delegated:
+	case (stage == "monitor" || stage == "monitor-script") && delegated:
 		verdict = "complete"
 	case verdict == "repair_requested":
 		verdict = "changes_requested"

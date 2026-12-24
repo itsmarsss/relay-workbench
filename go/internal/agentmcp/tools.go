@@ -280,7 +280,7 @@ func definitions() []Tool {
 				"taskRevision": str("Required for push and discard. Pass the taskRevision from the reviewed get_task result."),
 			}, false), "taskId")},
 		{Name: "check_pull_request", Run: runMonitor,
-			Description: "Check a task's pull request now: state, checks and review feedback.",
+			Description: "Check a task's pull request now: state, checks and review feedback. Without the GitHub CLI or a status script the person approved, this starts an agent, so do not call it repeatedly; monitoring checks on its own.",
 			Schema:      schema(with(map[string]any{"repositoryId": str("Repository; defaults to the task's only repository.")}, true), "taskId")},
 		{Name: "link_pull_request", Run: runLink,
 			Description: "Point a task's card at a pull request opened outside Relay, or remove that link (unlink). A board note only: it does not change workflow gates.",
@@ -292,7 +292,7 @@ func definitions() []Tool {
 				"repositoryId": str("Repository; defaults to the task's only repository."),
 			}, true), "taskId")},
 		{Name: "set_pull_request_automation", Run: runPRAutomation,
-			Description: "Turn pull request monitoring on or off, and whether agents address review feedback and failed checks on their own (needs a task Relay saw through to acceptance; turning it on also turns monitoring on).",
+			Description: "Turn pull request monitoring on or off, and whether agents address review feedback and failed checks on their own (needs a task Relay saw through to acceptance; turning it on also turns monitoring on). Where Relay has no tool for the host, turning monitoring on has an agent write a status script once; only the person can approve it, on the task's page.",
 			Schema: schema(with(map[string]any{
 				"monitoring":      boolean("Watch the pull request's state and checks."),
 				"addressFeedback": boolean("Let agents address feedback."),

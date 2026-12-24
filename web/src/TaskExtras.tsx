@@ -10,6 +10,7 @@ import { AgentSettings, agentOptions } from './AgentSettings';
 import { Notice, useMutation, useSession, request } from './Session';
 import { PublishSheet } from './PublishSheet';
 import { PushUpdateSheet } from './PushUpdateSheet';
+import { StatusScript } from './StatusScript';
 import { pushUpdatePending } from './publish';
 import { asObject, asText, externalURL } from './task-data';
 import type { Task } from './types';
@@ -394,7 +395,8 @@ export function canCleanUp(task: FullTask): boolean {
 }
 function nextCheck(monitor: Record<string, unknown> | null): string {
   const at = Date.parse(asText(monitor?.nextCheckAt));
-  if (monitor?.enabled !== true || !Number.isFinite(at)) return '';
+  // Only the repository's own tool and an approved script run on a schedule.
+  if (monitor?.enabled !== true || !monitor.tool || !Number.isFinite(at)) return '';
   const minutes = Math.round((at - Date.now()) / 60000);
   return minutes <= 0 ? 'Next check shortly' : `Next check in ${minutes}m`;
 }
@@ -552,8 +554,18 @@ export function PublicationPanel({ task }: { task: FullTask }) {
                   </button>
                 )}
                 {publication && (
-                  <button disabled={mutation.busy || busy} onClick={() => act('monitor')}>
-                    {monitor?.status === 'running' ? 'Refreshing…' : 'Refresh'}
+                  <button
+                    disabled={mutation.busy || busy}
+                    title={
+                      monitor?.tool
+                        ? 'Read the pull request now, without AI'
+                        : 'Read the pull request now. This starts one agent unless a status script is approved.'
+                    }
+                    onClick={() => act('monitor')}
+                  >
+                    {monitor?.status === 'running' && monitor.writing !== true
+                      ? 'Refreshing…'
+                      : 'Refresh'}
                   </button>
                 )}
               </div>
@@ -629,12 +641,23 @@ export function PublicationPanel({ task }: { task: FullTask }) {
                 the provider or with Give direction.
               </Notice>
             )}
-            {publication && monitor?.status === 'blocked' && (
-              <Notice>
-                Couldn't refresh this pull request: {asText(monitor.summary)}. What's shown is from
-                the last check that worked.
-              </Notice>
+            {publication && !direct && (
+              <StatusScript
+                taskId={task.id}
+                repositoryId={asText(repo?.id)}
+                watching={!closed && monitor?.enabled === true}
+              />
             )}
+            {/* The status script section says what is wrong with a script. */}
+            {publication &&
+              monitor?.status === 'blocked' &&
+              monitor.tool !== 'script' &&
+              monitor.writing !== true && (
+                <Notice>
+                  Couldn't refresh this pull request: {asText(monitor.summary)}. What's shown is
+                  from the last check that worked.
+                </Notice>
+              )}
             {delivery?.status === 'blocked' && <Notice>{asText(delivery.summary)}</Notice>}
             {push && ['failed', 'interrupted'].includes(asText(push.status)) && (
               <Notice>Pushing the update stopped: {asText(push.summary)}</Notice>
@@ -674,8 +697,8 @@ export function PublicationPanel({ task }: { task: FullTask }) {
                     onChange={(e) => act('publication', { enabled: e.target.checked })}
                   />
                   {direct
-                    ? 'Watch PR status (reads it every few minutes, no agent)'
-                    : 'Monitor PR status (starts an agent every 30 minutes, less often while nothing changes)'}
+                    ? 'Watch PR status (reads it every few minutes, no AI)'
+                    : 'Watch PR status (runs a script you approve every few minutes, no AI)'}
                 </label>
                 {/* Acting on feedback needs the monitoring that finds it. */}
                 <label className="check-row is-dependent">

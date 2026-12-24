@@ -4,6 +4,7 @@ import { DiffLines, EffectView, Gates, GatedPreview, Tradeoffs } from './Decisio
 import { request, useResource, useSession, Notice } from './Session';
 import { PublishSheet } from './PublishSheet';
 import { PushUpdateSheet } from './PushUpdateSheet';
+import { StatusScriptSheet } from './StatusScript';
 import { Icon } from './UI';
 import { approvalText } from './chat-transcript';
 import { ago, plainSummary, stageNames } from './presentation';
@@ -187,6 +188,13 @@ function CardBody({ item }: { item: InboxItem }) {
           </small>
         </div>
       );
+    case 'status-script':
+      return (
+        <p className="muted">
+          Relay runs it every few minutes to watch pull requests without an agent, once you have
+          read it and approved it.
+        </p>
+      );
     case 'proposal': {
       const p = item.proposal!;
       return (
@@ -271,10 +279,13 @@ function InboxCard({
       : item.kind === 'publish' && item.diffPending && !label
         ? 'Checking for changes'
         : kindLabels[item.kind] || item.kind;
-  // Publishing and pushing an update go to a pull request: their sheet shows exactly what goes
-  // before anything does.
+  // Publishing and pushing an update go to a pull request, and a status script runs on its own:
+  // their sheet shows exactly what goes or runs before anything does.
   const sheetKind =
-    !folded && item.taskId && item.repositoryId && ['publish', 'push-update'].includes(item.kind)
+    !folded &&
+    item.taskId &&
+    item.repositoryId &&
+    ['publish', 'push-update', 'status-script'].includes(item.kind)
       ? item.kind
       : '';
   return (
@@ -407,6 +418,16 @@ function InboxCard({
       )}
       {sheet && sheetKind === 'push-update' && (
         <PushUpdateSheet
+          taskId={item.taskId!}
+          repositoryId={item.repositoryId!}
+          onClose={() => {
+            setSheet(false);
+            changed();
+          }}
+        />
+      )}
+      {sheet && sheetKind === 'status-script' && (
+        <StatusScriptSheet
           taskId={item.taskId!}
           repositoryId={item.repositoryId!}
           onClose={() => {

@@ -26,7 +26,8 @@ import (
 // on GitHub with the CLI installed, Relay reads and changes pull requests with it directly: a status
 // poll is one read, marking a pull request ready is one command, and opening one uses exactly the
 // title, description and branch a person confirmed. Any other configured tool is driven by an
-// agent that follows the repository's instructions, as before.
+// agent that follows the repository's instructions, except that status checks run a script a person
+// approved (see statusscript.go).
 
 type prTool struct {
 	Executable string
@@ -371,28 +372,21 @@ func nextPollAfter(monitor map[string]any, changed bool, checks string, failed b
 	return delay, map[string]any{"failures": float64(0), "intervalSeconds": delay.Seconds()}
 }
 
-// An agent check starts a whole agent to read one page, so it has its own, much slower schedule.
-// Checks still pending do not speed it up: a provider can report a missing approval that way, and
-// that waits on a person for days.
-const (
-	agentCheckFirst = 30 * time.Minute
-	agentCheckMax   = 6 * time.Hour
-)
-
-func nextAgentCheckAfter(monitor map[string]any, changed, failed bool) (time.Duration, map[string]any) {
-	failures, _ := monitor["failures"].(float64)
-	interval, _ := monitor["intervalSeconds"].(float64)
-	delay := 2 * time.Duration(interval) * time.Second
-	if failed {
-		failures++
-	} else {
-		failures = 0
-		if changed {
-			delay = 0
+// scheduleNext records when a pull request is looked at again. Only the repository's own tool and an
+// approved status script run on a schedule. A check through an agent happens when a person asks for
+// it, so it leaves nothing scheduled.
+func scheduleNext(monitor map[string]any, changed bool, checks string, failed bool) {
+	if tool := text(monitor["tool"]); tool != "gh" && tool != "script" {
+		for _, key := range []string{"nextCheckAt", "intervalSeconds", "failures"} {
+			delete(monitor, key)
 		}
+		return
 	}
-	delay = min(max(delay, agentCheckFirst), agentCheckMax)
-	return delay, map[string]any{"failures": failures, "intervalSeconds": delay.Seconds()}
+	delay, schedule := nextPollAfter(monitor, changed, checks, failed)
+	for key, item := range schedule {
+		monitor[key] = item
+	}
+	monitor["nextCheckAt"] = timestamp(time.Now().Add(delay))
 }
 
 var prNumberInURL = regexp.MustCompile(`/pull/([0-9]+)/?$`)
@@ -458,7 +452,7 @@ func (c *Coordinator) refreshPullRequest(ctx context.Context, id, repositoryID s
 		if raw, err = c.store.Get(id); err != nil {
 			return nil, err
 		}
-		if value, err = c.Monitor(ctx, id, store.TaskRevision(raw), repositoryID); !errors.Is(err, store.ErrTaskChanged) {
+		if value, err = c.monitor(ctx, id, store.TaskRevision(raw), repositoryID, false); !errors.Is(err, store.ErrTaskChanged) {
 			break
 		}
 	}
@@ -513,8 +507,8 @@ func (c *Coordinator) refreshAfter(id string, job *coordinatorJob) {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), prTimeout+30*time.Second)
-		// A read through an agent costs a full run; that waits for the next scheduled check.
-		if c.pullRequestTool(ctx, entry) == nil {
+		// A read through an agent costs a full run; only a person starts one.
+		if c.pullRequestTool(ctx, entry) == nil && c.approvedScript(text(object(entry["repository"])["id"])) == nil {
 			cancel()
 			continue
 		}

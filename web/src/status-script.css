@@ -1,0 +1,61 @@
+/* The line about the script that watches a pull request, and the script's text in its sheet. */
+.status-script {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-top: 6px;
+  font-size: var(--text-sm);
+}
+.status-script > p {
+  flex: 1 1 280px;
+  min-width: 0;
+  margin: 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.status-script > button {
+  min-height: var(--control);
+  font-size: var(--text-sm);
+}
+.status-script-state {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: var(--status-neutral);
+  color: var(--status-neutral-ink);
+  font-size: var(--text-xs);
+  font-weight: 550;
+  line-height: 1.6;
+}
+.status-script-state[data-tone='attention'] {
+  background: var(--status-attention);
+  color: var(--status-attention-ink);
+}
+.status-script-state[data-tone='blocked'] {
+  background: var(--status-blocked);
+  color: var(--status-blocked-ink);
+}
+.status-script-state[data-tone='done'] {
+  background: var(--status-done);
+  color: var(--status-done-ink);
+}
+.status-script-state[data-tone='running'] {
+  background: var(--status-running);
+  color: var(--status-running-ink);
+}
+/* Long lines wrap: nothing a person approves is out of sight to the right. */
+.status-script-text {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--soft);
+  font-family: ui-monospace, monospace;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  tab-size: 4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

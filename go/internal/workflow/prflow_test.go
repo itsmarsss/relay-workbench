@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"relay.local/relay/internal/publication"
 	"relay.local/relay/internal/store"
 	"relay.local/relay/internal/task"
 )
@@ -327,7 +328,9 @@ func TestPollerHandsFailingChecksToAnAgentOnlyWhenAllowed(t *testing.T) {
 		value := coordinatorTask(t, db, id)
 		object(value["publicationMonitor"])["id"], object(value["publicationMonitor"])["status"] = "poll", "running"
 		saved(t, db, value)
-		feedback, receipt, err := c.pollOnce(context.Background(), id, "repo", "poll", tool)
+		feedback, receipt, err := c.pollOnce(id, "repo", "poll", func(_, entry map[string]any, url string) (publication.Snapshot, []any, error) {
+			return c.readWithTool(context.Background(), tool, entry, url)
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -379,29 +382,6 @@ func TestPollBackoff(t *testing.T) {
 	}
 	if apply(true, "passing", false) != 3*time.Minute || monitor["failures"] != float64(0) {
 		t.Fatal("a good read does not reset the backoff")
-	}
-}
-
-func TestAgentChecksAreRareAndSlowDown(t *testing.T) {
-	// The schedule a pull request check left behind must not carry over.
-	monitor := map[string]any{"intervalSeconds": float64(180)}
-	apply := func(changed, failed bool) time.Duration {
-		delay, schedule := nextAgentCheckAfter(monitor, changed, failed)
-		for key, item := range schedule {
-			monitor[key] = item
-		}
-		return delay
-	}
-	for i, want := range []time.Duration{30 * time.Minute, time.Hour, 2 * time.Hour, 4 * time.Hour, 6 * time.Hour, 6 * time.Hour} {
-		if got := apply(false, false); got != want {
-			t.Fatalf("check %d: %v, want %v", i, got, want)
-		}
-	}
-	if apply(true, false) != 30*time.Minute {
-		t.Fatal("a change is not followed up")
-	}
-	if apply(false, true) != time.Hour || apply(false, true) != 2*time.Hour || monitor["failures"] != float64(2) {
-		t.Fatal("failing agent checks do not slow down")
 	}
 }
 

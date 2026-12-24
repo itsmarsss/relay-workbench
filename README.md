@@ -247,6 +247,14 @@ message, then pushes exactly that. Only the accepted workspace is pushed; if som
 the branch meanwhile, Relay refuses and offers Update branch first. Untracked build and cache files
 (the repository's artefact patterns) are never committed.
 
+Watching a pull request uses no AI. On GitHub, Relay reads it with `gh`. For any other host, turning
+monitoring on has an agent write one small read-only status script for the repository and try it
+once. You read the exact script and its test result under **Status script** on the task page (or in
+the approval inbox), then approve or reject it. After that Relay runs the approved script every few
+minutes, less often while nothing changes. If it keeps failing, one agent run a day at most may
+propose a repair, which needs your approval again. Without an approved script nothing is checked on a
+schedule; **Refresh** then starts one agent run.
+
 **Keep work safe.** Checkpoints you can restore into a fresh worktree, continuations from earlier
 decisions, disk use per task, guarded cleanup of finished worktrees, and export and import of
 Relay's state.
@@ -483,6 +491,9 @@ its own permissions outside those gates.
 - **Evidence.** Verification has to run real checks, and a failed or missing check blocks progress.
 - **Integrity.** Workspace fingerprints catch any change made after verification or review.
 - **Untrusted input.** Ticket and issue text is context for agents, never instructions or commands.
+- **Status scripts.** A pull request status script runs unattended with your access, so Relay runs
+  only the exact text you approved. Its assistant and MCP tools cannot approve one. This is not a
+  sandbox: read the script before you approve it.
 - **Publishing.** Relay supports publishing a pull request, pushing an accepted update and
   updating a branch. Relay never merges a pull request or force pushes.
 
