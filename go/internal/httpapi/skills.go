@@ -270,6 +270,6 @@ func (s *Server) taskSkills(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	packet, err := skills.Select(s.store, skills.Request{Place: stage, TaskID: id, Repositories: memory.RepositoryIDs(value), CanRead: stage == skills.Chat || routing[route] != "pi"})
-	prompt := packet.WritingStyle(skills.DefaultWritingStyle) + packet.Prompt
+	prompt := strings.TrimSpace(packet.WritingStyle(skills.DefaultWritingStyle)) + "\n\n" + packet.Prompt
 	result(w, map[string]any{"required": required, "place": stage, "given": packet.Given, "omitted": packet.Omitted, "prompt": prompt, "bytes": len(prompt)}, err, 200)
 }

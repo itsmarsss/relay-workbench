@@ -189,11 +189,10 @@ func (s *Service) respondOperator(ctx context.Context, chat Chat, message Messag
 	}
 	defer server()
 	run := func(resume string) (*stream, error) {
-		given, err := s.giveSkills(chat, message)
+		prompt, err := s.giveSkills(chat, message, operatorPrompt(chat, cwd))
 		if err != nil {
 			return nil, err
 		}
-		prompt := given + operatorPrompt(chat, cwd)
 		if resume == "" {
 			contextData, err := s.context(chat, message)
 			if err != nil {

@@ -24,10 +24,10 @@ func (s *Service) skillRepositories(chat Chat, mentions []string) []string {
 	return repositories
 }
 
-// giveSkills returns the writing style, custom instructions and skills for one turn, and records
+// giveSkills adds the person's writing style, custom instructions and skills to the rules of one turn, and records
 // what the turn received on its message. Every turn sends them afresh, so an entry that was turned
 // off stops applying to a conversation already under way.
-func (s *Service) giveSkills(chat Chat, message Message) (string, error) {
+func (s *Service) giveSkills(chat Chat, message Message, rules string) (string, error) {
 	packet, err := skills.Select(s.Store, skills.Request{Place: skills.Chat, TaskID: chat.TaskID, Repositories: s.skillRepositories(chat, message.Mentions), Message: message.Question, CanRead: true})
 	if err != nil {
 		return "", err
@@ -38,7 +38,7 @@ func (s *Service) giveSkills(chat Chat, message Message) (string, error) {
 		}
 		packet.Started(s.Store, skills.Use{RunID: message.ID, TaskID: chat.TaskID, ChatID: chat.ID, Stage: skills.Chat})
 	}
-	return packet.WritingStyle(skills.DefaultWritingStyle) + packet.Prompt, nil
+	return packet.Apply(rules), nil
 }
 
 // readSkill serves a task chat what applies to its repositories. A workspace chat can work on any.

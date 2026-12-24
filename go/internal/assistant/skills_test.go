@@ -38,7 +38,7 @@ func TestChatSkillsAreScopedReadableAndRevocable(t *testing.T) {
 	if _, err = s.update(side.ID, func(c *Chat) error { c.Messages = append(c.Messages, message); return nil }); err != nil {
 		t.Fatal(err)
 	}
-	text, err := s.giveSkills(side, message)
+	text, err := s.giveSkills(side, message, askPrompt)
 	if err != nil || !strings.Contains(text, "Answer first.") || !strings.Contains(text, "Regenerate it.") || strings.Contains(text, "Only for plans.") || strings.Contains(text, "web-only") {
 		t.Fatalf("%q %v", text, err)
 	}
@@ -76,7 +76,15 @@ func TestChatSkillsAreScopedReadableAndRevocable(t *testing.T) {
 	if _, err = skills.Save(db, rule.ID, map[string]any{"revision": 1.0, "enabled": false}); err != nil {
 		t.Fatal(err)
 	}
-	if text, err = s.giveSkills(side, message); err != nil || strings.Contains(text, "Answer first.") {
+	if text, err = s.giveSkills(side, message, askPrompt); err != nil || strings.Contains(text, "Answer first.") {
 		t.Fatal("a later turn kept a revoked instruction", err)
+	}
+}
+
+func TestChatsUseOneWritingStyle(t *testing.T) {
+	for name, rules := range map[string]string{"ask": askPrompt, "operator": operatorPrompt(Chat{}, "/work"), "project": operatorPrompt(Chat{ProjectID: "p"}, "/work"), "orchestrator": operatorPrompt(Chat{Orchestrator: true}, "/work")} {
+		if strings.Count(rules, skills.DefaultWritingStyle) != 1 {
+			t.Fatalf("%s has %d built-in styles to replace", name, strings.Count(rules, skills.DefaultWritingStyle))
+		}
 	}
 }

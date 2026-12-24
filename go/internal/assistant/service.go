@@ -772,11 +772,11 @@ func (s *Service) respond(ctx context.Context, chat Chat, message Message, confi
 	if err != nil {
 		return err
 	}
-	given, err := s.giveSkills(chat, message)
+	rules, err := s.giveSkills(chat, message, askPrompt)
 	if err != nil {
 		return err
 	}
-	prompt := given + askPrompt + "\nCONTEXT:\n" + string(contextData) + "\nQUESTION:\n" + message.Question
+	prompt := rules + "\nCONTEXT:\n" + string(contextData) + "\nQUESTION:\n" + message.Question
 	stream := newStream(s.saveAnswer(chat.ID, message.ID))
 	switch message.Provider {
 	case "codex":
@@ -805,7 +805,7 @@ func (s *Service) respondClaudeAsk(ctx context.Context, chat Chat, message Messa
 		if err != nil {
 			return nil, err
 		}
-		given, err := s.giveSkills(chat, message)
+		rules, err := s.giveSkills(chat, message, askPrompt)
 		if err != nil {
 			return nil, err
 		}
@@ -819,7 +819,7 @@ func (s *Service) respondClaudeAsk(ctx context.Context, chat Chat, message Messa
 			}
 			note = "\nThe conversation continues. CONTEXT is refreshed for this question; earlier CONTEXT may be stale."
 		}
-		prompt := given + askPrompt + note + "\nCONTEXT:\n" + string(contextData) + "\nQUESTION:\n" + message.Question
+		prompt := rules + note + "\nCONTEXT:\n" + string(contextData) + "\nQUESTION:\n" + message.Question
 		output := newStream(s.saveAnswer(chat.ID, message.ID))
 		return output, s.respondClaude(ctx, config, cwd, socket, capability, prompt, resume, output)
 	}

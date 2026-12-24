@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"relay.local/relay/internal/harness"
 	"relay.local/relay/internal/skills"
 	"relay.local/relay/internal/store"
 )
@@ -125,5 +126,49 @@ func TestAnInstructionCannotPassAGate(t *testing.T) {
 	}
 	if task := readStageTask(t, db); task["status"] != "awaiting_plan" || task["chosenApproach"] != nil {
 		t.Fatalf("the plan gate moved: %v %v", task["status"], task["chosenApproach"])
+	}
+}
+
+// Every prompt a person's style reaches carries exactly one style, and keeps the result rules.
+func TestOneWritingStyleInEveryPrompt(t *testing.T) {
+	_, _, db := stageFixture(t, "plan", 1, "")
+	task := readStageTask(t, db)
+	prompts := map[string]string{"followup": followupRules + "\n" + harness.WritingStyle + "\n" + resultRules}
+	for stage := range stageGoals {
+		text, err := stageInstructions(task, stage, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prompts[stage] = text
+	}
+	launch := &taskAgentLaunch{guards: map[string]store.MetaSnapshot{}}
+	terminal := func() string {
+		raw, err := launch.prompt(db, task, task)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	const heading = "HOW TO WRITE FOR THE PERSON"
+	for _, own := range []bool{false, true} {
+		if own {
+			addSkill(t, db, map[string]any{"kind": "style", "name": skills.StyleName, "content": "Answer in haiku."})
+		}
+		check := func(place, given string) {
+			if strings.Count(given, heading) != 1 || strings.Contains(given, "Answer in haiku.") != own || strings.Contains(given, harness.WritingStyle) == own {
+				t.Fatalf("%s, own style %v: %d styles", place, own, strings.Count(given, heading))
+			}
+		}
+		for place, prompt := range prompts {
+			_, given, err := giveSkills(db, task, place, prompt, true, map[string]store.MetaSnapshot{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(place, given)
+			if !strings.Contains(given, resultRules) {
+				t.Fatalf("%s lost the result rules", place)
+			}
+		}
+		check("terminal", terminal())
 	}
 }

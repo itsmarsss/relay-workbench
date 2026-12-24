@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"relay.local/relay/internal/harness"
 	"relay.local/relay/internal/store"
 )
 
@@ -59,8 +60,16 @@ type Packet struct {
 }
 
 // DefaultWritingStyle is Relay's built-in style, given while the person has set none of their own.
-// Every prompt passes it to WritingStyle, so the built-in text is connected here and nowhere else.
-const DefaultWritingStyle = ""
+const DefaultWritingStyle = harness.WritingStyle
+
+// Apply adds what the person set up to a prompt: instructions and skills before it, and their own
+// writing style in place of the built-in one, so an agent never gets both.
+func (p Packet) Apply(prompt string) string {
+	if p.style != "" {
+		prompt = strings.Replace(prompt, DefaultWritingStyle, strings.TrimSpace(p.WritingStyle(DefaultWritingStyle)), 1)
+	}
+	return p.Prompt + prompt
+}
 
 // WritingStyle returns the style text for one prompt: what the person wrote on the Skills page, or
 // defaultText unchanged when they wrote nothing or turned it off. It replaces only the default

@@ -14,5 +14,5 @@ func giveSkills(db *store.Store, task map[string]any, place, prompt string, canR
 		return packet, "", err
 	}
 	packet.Guard(guards)
-	return packet, packet.WritingStyle(skills.DefaultWritingStyle) + packet.Prompt + prompt, nil
+	return packet, packet.Apply(prompt), nil
 }
