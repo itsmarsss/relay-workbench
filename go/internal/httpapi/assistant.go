@@ -74,7 +74,8 @@ func (s *Server) assistantRoute(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// permissionsRoute lists the answers Relay remembers for a while, and ends one: {"revoke": id}.
+// permissionsRoute lists the answers Relay remembers for a while, and the commands the person
+// trusts. {"revoke": id} ends an answer; {"trust": line, "untrust": line} edits the list.
 func (s *Server) permissionsRoute(w http.ResponseWriter, r *http.Request) bool {
 	if !s.authorized(r) {
 		respond(w, 403, map[string]string{"error": "Session token required"})

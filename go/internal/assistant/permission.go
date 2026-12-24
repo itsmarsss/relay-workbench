@@ -40,6 +40,8 @@ type Approval struct {
 	// person may let steps like these run for a while; empty means only this once.
 	Steps  []askStep `json:"steps,omitempty"`
 	Scopes []string  `json:"scopes,omitempty"`
+	// Trust is the command the person may stop being asked about, exactly as it would be saved.
+	Trust string `json:"trust,omitempty"`
 	// Pin identifies the call and State what it acts on. Undelivered is an answer the agent has
 	// not used yet; Continued says the chat was already continued for it.
 	Pin         string `json:"pin,omitempty"`
@@ -151,7 +153,8 @@ func (s *Service) permission(ctx context.Context, chat Chat, params map[string]a
 		return deny(err.Error())
 	}
 	cwd := text(params["cwd"])
-	v := classifyIn(tool, input, checkContext{rules: s.confirmRules(), kept: kept(ctx, cwd)})
+	trusted, _ := s.Trusted()
+	v := classifyIn(tool, input, checkContext{rules: s.confirmRules(), kept: kept(ctx, cwd), trusted: trusted, installed: installed(s.searchPath(), cwd), inside: inside(cwd)})
 	// A step allowed to run that could change the task's checkout first reserves it.
 	allow := func() (any, error) {
 		if err := s.claimFor(ctx, chat, tool, input); err != nil {
@@ -200,6 +203,7 @@ func (s *Service) permission(ctx context.Context, chat Chat, params map[string]a
 			return allow()
 		}
 		approval.State = askState(ctx, cwd, tool, input, steps)
+		approval.Trust = offeredTrust(steps)
 		if lasting(steps) {
 			targets := s.grantTargets(chat)
 			for _, scope := range []string{scopeTask, scopeProject, scopeChat} {
@@ -388,16 +392,17 @@ type waiter struct {
 }
 
 // DecidePermission is the person's answer to one waiting step, or to several shown together:
-// allow, remember (allow, and let steps like it run for a while within scope) or deny, with an
+// allow, remember (allow, and let steps like it run for a while within scope), trust (allow, and
+// stop asking only because this command is not recognised) or deny, with an
 // optional reason.
 func (s *Service) DecidePermission(id string, body map[string]any) (ChatView, error) {
-	if err := checkFields(body, "approvalId", "approvalIds", "decision", "scope", "reason", "selected"); err != nil {
+	if err := checkFields(body, "approvalId", "approvalIds", "decision", "scope", "trust", "reason", "selected"); err != nil {
 		return ChatView{}, err
 	}
 	choice, scope := text(body["decision"]), text(body["scope"])
 	note := strings.TrimSpace(text(body["reason"]))
-	if choice != "allow" && choice != "remember" && choice != "deny" {
-		return ChatView{}, errors.New("choose allow, remember or deny")
+	if choice != "allow" && choice != "remember" && choice != "trust" && choice != "deny" {
+		return ChatView{}, errors.New("choose allow, remember, trust or deny")
 	}
 	if (scope != "") != (choice == "remember") {
 		return ChatView{}, errors.New("choose what a remembered answer covers")
@@ -438,6 +443,10 @@ func (s *Service) DecidePermission(id string, body map[string]any) (ChatView, er
 		return ChatView{}, err
 	}
 	steps := []askStep{}
+	trust := text(body["trust"])
+	if (trust != "") != (choice == "trust") || choice == "trust" && len(ids) != 1 {
+		return ChatView{}, errors.New("choose one command to trust")
+	}
 	for _, approvalID := range ids {
 		a, ok := s.approval(id, approvalID)
 		if !ok || a.Status != "pending" {
@@ -449,14 +458,22 @@ func (s *Service) DecidePermission(id string, body map[string]any) (ChatView, er
 		if choice == "remember" && (!contains(a.Scopes, scope) || a.Preview != nil || !lasting(a.Steps)) {
 			return ChatView{}, errors.New("this step needs your answer every time")
 		}
+		if choice == "trust" && (a.Preview != nil || trust != a.Trust || trust != offeredTrust(a.Steps)) {
+			return ChatView{}, errors.New("this command needs your answer every time")
+		}
 		steps = append(steps, a.Steps...)
+	}
+	if choice == "trust" {
+		if _, err := s.editTrusted("", trust); err != nil {
+			return ChatView{}, err
+		}
 	}
 	if choice == "remember" {
 		if err := s.remember(chat, steps, scope); err != nil {
 			return ChatView{}, err
 		}
 	}
-	status := map[string]string{"allow": "allowed", "remember": "allowed", "deny": "denied"}[choice]
+	status := map[string]string{"allow": "allowed", "remember": "allowed", "trust": "allowed", "deny": "denied"}[choice]
 	taken := map[string]chan decision{}
 	s.pmu.Lock()
 	for _, approvalID := range ids {

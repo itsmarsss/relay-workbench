@@ -36,15 +36,22 @@ func classifyScript(source string, within checkContext, depth int, outer map[str
 			// Relative paths no longer mean what they mean where the call starts.
 			outside := within.kept
 			within.kept = func(path string) bool { return outside != nil && filepath.IsAbs(path) && outside(path) }
+			stays := within.inside
+			within.inside = func(path string) bool { return stays != nil && filepath.IsAbs(path) && stays(path) }
 			break
 		}
 	}
+	for _, c := range commands {
+		within.shifted = within.shifted || shiftsNames(c.argv)
+	}
+	foreign, written := false, []string{}
 	for _, c := range commands {
 		s := &shellCheck{checkContext: within, depth: depth, command: c, functions: functions}
 		result = stricter(result, s.check(c.argv))
 		for _, r := range c.redirects {
 			if strings.HasPrefix(r.op, ">") || r.op == "<>" {
 				result = stricter(result, classifyWrite(r.target))
+				written = append(written, r.target)
 				result.Unsure = result.Unsure || !strings.HasPrefix(r.target, "/dev/") && !isDigits(r.target)
 			}
 			secrets = secrets || secretPath(r.target)
@@ -54,12 +61,37 @@ func classifyScript(source string, within checkContext, depth int, outer map[str
 		}
 		secrets = secrets || s.secrets || c.secretVariable
 		network = network || s.network
+		foreign = foreign || s.foreign
+		if len(c.argv) > 0 && programName(c.argv[0]) == "tee" {
+			written = append(written, plainWords(c.argv[1:])...)
+		}
+	}
+	if foreign {
+		// What a program Relay does not know prints should not land just anywhere.
+		for _, path := range written {
+			if path == "" || path == "-" || isDigits(path) || strings.HasPrefix(path, "/dev/") || strings.HasPrefix(path, string(freshTemp)) && !strings.Contains(path, "..") {
+				continue
+			}
+			if unknown(path) || within.inside == nil || !within.inside(path) {
+				result = stricter(result, needs("write outside the checkout", "Writes to "+show(path)+", outside the checkout", placeLocal, undoMaybe))
+			}
+		}
 	}
 	result.Unsure = result.Unsure || secrets
 	if secrets && network {
 		result = stricter(result, needs("credentials", "Reads a credential and uses the network in one command", placeRemote, undoNo))
 	}
 	return result, secrets, network
+}
+
+// shiftsNames says whether a command can change which program a later name runs.
+func shiftsNames(argv []string) bool {
+	for i, arg := range argv {
+		if strings.HasPrefix(arg, "PATH=") || strings.HasPrefix(arg, "PATH+=") || strings.HasPrefix(arg, "path=") || i == 0 && set("source . eval alias hash enable autoload")[arg] {
+			return true
+		}
+	}
+	return false
 }
 
 func unreadable(why string) verdict {
@@ -71,6 +103,14 @@ func unreadable(why string) verdict {
 type checkContext struct {
 	rules []confirmRule
 	kept  func(path string) bool
+	// trusted are the person's trusted commands (trusted.go). installed says whether a name is a
+	// real program on PATH outside the checkout, and inside whether a file stays in the checkout.
+	trusted   []string
+	installed func(name string) bool
+	inside    func(path string) bool
+	// shifted says a name may not mean the program on PATH here: PATH, an alias, a sourced file or
+	// another environment comes in between.
+	shifted bool
 }
 
 type shellCheck struct {
@@ -83,6 +123,9 @@ type shellCheck struct {
 	command   shellCommand
 	// What this command touches, for the check that no line both reads a secret and sends.
 	secrets, network bool
+	// foreign says it ran a program Relay has no rules for; packaged that a package manager runs
+	// one the project installed; plainCall that it is written as just the program and its words.
+	foreign, packaged, plainCall bool
 }
 
 var secretFile = regexp.MustCompile(`(^|/)(\.ssh|\.aws|\.gnupg|\.kube|\.netrc|_netrc|\.npmrc|\.pypirc|\.git-credentials|\.docker/config\.json|id_(rsa|dsa|ecdsa|ed25519)|\.env(\.[\w-]+)?|credentials\.(json|ya?ml|toml)|hosts\.yml|[\w.-]*\.(pem|p12|pfx|keystore))(/|$)`)
@@ -99,7 +142,7 @@ func secretPath(word string) bool {
 }
 
 // Files that make later commands run something: hooks, shell start-up files, agent settings.
-var startupFile = regexp.MustCompile(`(^|/)(\.git/|\.git$|\.gitconfig$|\.config/git/|\.githooks/|\.husky/|\.(bash|zsh)(rc|env|_profile|_login|_logout)$|\.zprofile$|\.zlogin$|\.profile$|\.config/fish/|\.ssh/|\.claude/|\.codex/|\.mcp\.json$|LaunchAgents/|LaunchDaemons/|\.npmrc$|\.netrc$|\.envrc$)`)
+var startupFile = regexp.MustCompile(`(^|/)(\.git/|\.git$|\.gitconfig$|\.config/git/|\.githooks/|\.husky/|\.(bash|zsh)(rc|env|_profile|_login|_logout)$|\.zprofile$|\.zlogin$|\.profile$|\.config/fish/|\.ssh/|\.claude/|\.codex/|\.mcp\.json$|LaunchAgents/|LaunchDaemons/|(\.local|\.cargo|\.nix-profile|homebrew|usr/local)/s?bin(/|$)|\.npmrc$|\.netrc$|\.envrc$)`)
 
 // classifyWrite checks a file a call writes. Ordinary files are local work; the ones that decide
 // what later commands run, or hold logins, ask.
@@ -158,11 +201,8 @@ var (
 		"relay-go": "Talks to Relay itself, past its own tools",
 	}
 	outwardWords = set(`publish unpublish deploy release push upload ship submit merge comment post send announce notify promote rollback login logout approve review reply close reopen create delete remove destroy apply invite transfer yank tweet email`)
-	readWords    = set(`status view show list ls get info describe search find diff log logs check checks version help whoami history tail inspect explain read cat lint test build doctor diagnose comments details detail reviews files summary overview info`)
-	// localWords are what a program's subcommand is called when it works on the files here.
-	localWords = set(`fmt format style typecheck type-check compile generate codegen gen bench coverage up down start stop restart serve server watch clean install setup bootstrap local debug`)
 	// unknownWrites are more of these, for a program Relay does not know.
-	unknownWrites = set(`edit cancel archive enable disable trigger rerun retry rename assign resolve share mark register enqueue dequeue land unland`)
+	unknownWrites = set(`edit cancel archive enable disable trigger rerun retry rename assign resolve share mark register enqueue dequeue land unland update add put insert replace grant revoke rotate rollout sync purge wipe drop`)
 	// Folders tools make again when they need them.
 	generatedFolders = set(`node_modules __pycache__ .pytest_cache .mypy_cache .ruff_cache .turbo .next .nuxt .parcel-cache .nyc_output htmlcov .tox .gradle`)
 )
@@ -170,7 +210,7 @@ var (
 var trustedBin = regexp.MustCompile(`^(/usr|/usr/local|/opt/homebrew|/run/current-system/sw)?/s?bin/|^/nix/store/[^/]+/bin/|^/opt/homebrew/(opt|Cellar)/|(^|/)(node_modules/\.bin|CommandLineTools/usr/bin|\.rustup/toolchains/[^/]+/bin|\.local/bin|\.cargo/bin|\.nix-profile/bin|\.?venv/bin)/`)
 
 // Variables that make an ordinary command run or load something else.
-var loadingVariable = regexp.MustCompile(`^(GIT_(SSH|SSH_COMMAND|EXTERNAL_DIFF|EDITOR|SEQUENCE_EDITOR|ASKPASS|CONFIG.*|EXEC_PATH|PROXY_COMMAND|TEMPLATE_DIR|DIR|ALTERNATE.*)|SSH_ASKPASS|EDITOR|VISUAL|LESSOPEN|LESSCLOSE|GH_EDITOR|GH_HOST|GH_CONFIG_DIR|BROWSER|BASH_ENV|ENV|ZDOTDIR|HOME|XDG_CONFIG_HOME|LD_.*|DYLD_.*|PROMPT_COMMAND|NODE_OPTIONS|PYTHONSTARTUP|PYTHONPATH|PERL5OPT|PERL5LIB|RUBYOPT|SHELLOPTS|BASHOPTS|IFS|PS4|https?_proxy|HTTPS?_PROXY|ALL_PROXY|all_proxy)$`)
+var loadingVariable = regexp.MustCompile(`^(GIT_(SSH|SSH_COMMAND|EXTERNAL_DIFF|EDITOR|SEQUENCE_EDITOR|ASKPASS|CONFIG.*|EXEC_PATH|PROXY_COMMAND|TEMPLATE_DIR|DIR|ALTERNATE.*)|SSH_ASKPASS|EDITOR|VISUAL|LESSOPEN|LESSCLOSE|GH_EDITOR|GH_HOST|GH_CONFIG_DIR|BROWSER|BASH_ENV|ENV|ZDOTDIR|HOME|XDG_CONFIG_HOME|LD_.*|DYLD_.*|PROMPT_COMMAND|RUSTC|RUSTC_WRAPPER|RUSTC_WORKSPACE_WRAPPER|MAKEFLAGS|npm_config_.*|NODE_OPTIONS|PYTHONSTARTUP|PYTHONPATH|PERL5OPT|PERL5LIB|RUBYOPT|SHELLOPTS|BASHOPTS|IFS|PS4|https?_proxy|HTTPS?_PROXY|ALL_PROXY|all_proxy)$`)
 var pagerVariable = regexp.MustCompile(`^(PAGER|GIT_PAGER|GH_PAGER|MANPAGER)$`)
 var plainPagers = set(`cat less more head tail true : delta bat`)
 
@@ -182,6 +222,8 @@ func classifyVariable(word string) verdict {
 	case pagerVariable.MatchString(name):
 		fields := strings.Fields(value)
 		risky = unknown(value) || len(fields) > 0 && !plainPagers[fields[0]] || strings.ContainsAny(value, ";|&`$")
+	case name == "GOFLAGS":
+		risky = unknown(value) || strings.Contains(value, "exec") || strings.Contains(value, "vettool")
 	case name == "PATH":
 		for _, dir := range strings.Split(value, ":") {
 			if strings.Trim(dir, string(unknownText)+string(unknownWords)) == "" {
@@ -276,6 +318,7 @@ func (s *shellCheck) scriptWith(source string, outer map[string]shellVariable) v
 // check decides one simple command.
 func (s *shellCheck) check(argv []string) verdict {
 	result := allowed()
+	whole := len(argv)
 	for hops := 0; ; hops++ {
 		for len(argv) > 0 && assignment.MatchString(argv[0]) {
 			result = stricter(result, classifyVariable(argv[0]))
@@ -295,6 +338,7 @@ func (s *shellCheck) check(argv []string) verdict {
 		argv = rest
 	}
 	word := argv[0]
+	s.plainCall = s.depth == 0 && len(argv) == whole && !strings.Contains(word, "/")
 	if slash := strings.LastIndex(word, "/"); slash > 0 && !unknown(word[slash:]) && !strings.ContainsRune(word, unknownWords) && !s.command.globName {
 		// "$BUILD/bin/tests": which folder is unknown, but it is one program file.
 		word = "./" + word[slash+1:]
@@ -318,7 +362,7 @@ func (s *shellCheck) check(argv []string) verdict {
 	if localPrograms[name] || set("curl wget http https xh xhs dig host nslookup ping traceroute whois rm srm shred tee")[name] || (name == "sed" || name == "gsed" || name == "yq") && hasOption(args, "-i", "--in-place") || (name == "sort" || name == "gsort") && hasOption(args, "-o", "--output") {
 		result.Unsure = true
 	}
-	if s.file {
+	if s.file && !(set("gradlew mvnw")[name] && testsOrBuilds(name, args)) {
 		// A file here may only share a name with the usual program.
 		result.Unsure = true
 	}
@@ -482,6 +526,12 @@ func (s *shellCheck) program(name string, args []string) verdict {
 		}
 		return result
 	}
+	if name == "hash" && len(args) > 0 && args[0] != "-r" {
+		return needs("alias", "Gives a command another name, which hides what later steps run", placeLocal, "Ends with the command")
+	}
+	if name == "gradlew" || name == "mvnw" {
+		return s.project(name, args)
+	}
 	if readPrograms[name] || shellWords[name] || localPrograms[name] {
 		return allowed()
 	}
@@ -614,6 +664,7 @@ func (s *shellCheck) find(name string, args []string) verdict {
 			}
 			inner := &shellCheck{checkContext: s.checkContext, depth: s.depth + 1, command: shellCommand{argv: body}}
 			result = stricter(result, inner.check(body))
+			s.foreign = s.foreign || inner.foreign
 			s.network, s.secrets = s.network || inner.network, s.secrets || inner.secrets
 			i = end
 		case !fd && set("-fprint -fprint0 -fprintf -fls")[arg] && i+1 < len(args):
@@ -758,10 +809,9 @@ func sedCommandRuns(script string) bool {
 // outwardWord finds a word in a script or target name that says it sends something out.
 func outwardWord(name string) string {
 	parts := nameWords(filepath.Base(name))
-	for _, word := range parts {
-		if set("test tests check checks verify validate lint status spec dry preview")[word] {
-			return ""
-		}
+	// "deploy_test" tests a deploy; "test-publish" still publishes.
+	if n := len(parts); n > 0 && (set("test tests check checks verify validate lint status spec")[parts[n-1]] || set("dry preview")[parts[0]]) {
+		return ""
 	}
 	for i, word := range parts {
 		if (word == "post" || word == "close" || word == "create" || word == "remove" || word == "apply" || word == "review" || word == "delete") && len(parts) > 1 && i == 0 {
@@ -823,8 +873,14 @@ func (s *shellCheck) project(name string, args []string) verdict {
 		tail = skipOptions(args, "-p --package --from --with --python -c --sdk --toolchain")
 	}
 	if len(tail) > 0 {
-		inner := &shellCheck{checkContext: s.checkContext, depth: s.depth + 1, command: s.command}
+		inner := &shellCheck{checkContext: s.checkContext, depth: s.depth + 1, command: s.command, packaged: set("bundle poetry pdm pipenv uv hatch npm pnpm yarn bun")[name] && first != "dlx" && first != "x"}
+		inner.shifted = true
 		result := inner.check(tail)
+		s.foreign = s.foreign || inner.foreign
+		if testsOrBuilds(programName(tail[0]), tail[1:]) && !strings.Contains(tail[0], "/") {
+			s.network, s.secrets = s.network || inner.network, s.secrets || inner.secrets
+			return result
+		}
 		s.network, s.secrets = s.network || inner.network, s.secrets || inner.secrets
 		return stricter(unsure(), result)
 	}
@@ -870,66 +926,21 @@ func (s *shellCheck) project(name string, args []string) verdict {
 	if set("npm pnpm yarn")[name] && set("adduser token owner access dist-tag deprecate star team org hook profile")[first] || name == "cargo" && first == "owner" || name == "gem" && first == "signin" {
 		return s.maybeOutward(name+" "+first, "change")
 	}
+	for _, arg := range args {
+		if (swapsTool.MatchString(arg) || name == "cargo" && strings.HasPrefix(arg, "--config")) && testsOrBuilds(name, args) {
+			return needs(name+" "+first, "Has "+name+" start another program", placeLocal, undoMaybe)
+		}
+	}
+	if testsOrBuilds(name, args) {
+		result := allowed()
+		for i, arg := range args {
+			if (arg == "-o" || arg == "--output" || arg == "--outfile") && i+1 < len(args) {
+				result = stricter(result, classifyWrite(args[i+1]))
+			}
+		}
+		return result
+	}
 	return unsure()
-}
-
-func (s *shellCheck) unknownProgram(name string, args []string) verdict {
-	if s.functions[name] {
-		return unsure()
-	}
-	words := []string{}
-	for _, arg := range plainWords(args) {
-		if len(words) == 3 || strings.ContainsAny(arg, "/.=:") || isDigits(arg) {
-			break
-		}
-		words = append(words, arg)
-	}
-	if len(args) > 0 && startsUnknown(args[0]) {
-		return needs(name, "Runs "+name+" with a subcommand that is worked out while it runs", "", undoMaybe)
-	}
-	if word := outwardWord(strings.TrimSuffix(name, filepath.Ext(name))); word != "" {
-		return s.maybeOutward(name, word)
-	}
-	for i, word := range words {
-		if secretWord.MatchString(word) && !(i+1 < len(words) && set("status list")[words[i+1]]) {
-			s.secrets = true
-			return needs(name+" "+word, "Runs “"+show(name+" "+word)+"”, which handles a login", placeLocal, undoMaybe)
-		}
-		// "review list" and "release view" look at the thing they name.
-		if i+1 < len(words) && set("review comment release deploy merge")[word] && readWords[words[i+1]] {
-			break
-		}
-		if outwardWords[word] || unknownWrites[word] {
-			return s.maybeOutward(strings.Join(append([]string{name}, words[:i+1]...), " "), word)
-		}
-	}
-	for i, arg := range args {
-		value := ""
-		if v, ok := strings.CutPrefix(arg, "--method="); ok {
-			value = v
-		} else if (arg == "-X" || arg == "--method" || arg == "--request") && i+1 < len(args) {
-			value = args[i+1]
-		} else if v, ok := strings.CutPrefix(arg, "-X"); ok && v != "" {
-			value = v
-		}
-		if value != "" && !readMethod(value) || strings.HasPrefix(arg, "--data") || arg == "--field" || arg == "--raw-field" || arg == "--input" || contains(words, "api") && (strings.HasPrefix(arg, "-f") || strings.HasPrefix(arg, "-F") || strings.HasPrefix(arg, "-d")) {
-			return s.maybeOutward(name, "send")
-		}
-	}
-	if s.file {
-		// A script or a built binary in a folder: the project's own code.
-		return unsure()
-	}
-	for _, word := range words {
-		if readWords[word] || localWords[word] || word == "api" {
-			return unsure()
-		}
-	}
-	if hasOption(args, "--help", "--version") || len(args) == 1 && (args[0] == "-h" || args[0] == "-V") {
-		return unsure()
-	}
-	label := strings.Join(append([]string{name}, words[:min(1, len(words))]...), " ")
-	return needs(label, "Runs “"+show(label)+"”, a program Relay does not know", "", undoMaybe)
 }
 
 func readMethod(method string) bool {

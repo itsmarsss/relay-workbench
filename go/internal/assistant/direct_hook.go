@@ -12,7 +12,8 @@ import (
 // DirectHook is the check for a Claude terminal the person opened from a task. It can only save
 // a question: for a call it knows to be a plain read, a Git step that can be undone, or an edit
 // inside the checkout it answers "allow". For anything else, and whenever something is off, it
-// says nothing and Claude asks as it always does.
+// says nothing and Claude asks as it always does. Tests, builds, linters and formatters follow
+// the operator chat's rule (testsOrBuilds).
 func DirectHook(args []string, input io.Reader, output io.Writer) int {
 	var event map[string]any
 	var lines []any
@@ -42,7 +43,7 @@ func directlyAllowed(tool string, input map[string]any, root string, rules []con
 	}
 	switch {
 	case tool == "Bash" && strings.TrimSpace(text(input["command"])) != "":
-		return "Relay: this only reads, or is a Git step that can be undone"
+		return "Relay: this only reads, tests, builds, lints or formats, or is a Git step that can be undone"
 	case editTools[tool]:
 		path := text(input["file_path"])
 		if path == "" {

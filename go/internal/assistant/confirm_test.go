@@ -88,7 +88,7 @@ func TestClassifierAsksBeforeOutwardSteps(t *testing.T) {
 		{`echo "unterminated`, verdictConfirm, "unreadable command"},
 	}
 	for _, c := range cases {
-		v := classify("Bash", map[string]any{"command": c.command}, rules)
+		v := classifyIn("Bash", map[string]any{"command": c.command}, checkContext{rules: rules, installed: func(name string) bool { return name == "deploytool" }})
 		if v.Decision != c.decision || v.Rule != c.rule {
 			t.Errorf("%s: got %s %q, want %s %q", c.command, v.Decision, v.Rule, c.decision, c.rule)
 		}

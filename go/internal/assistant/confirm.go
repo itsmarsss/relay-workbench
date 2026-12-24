@@ -33,6 +33,9 @@ type askStep struct {
 	// Remember is the kind of step one answer may cover for a while (grants.go). It is set only
 	// for steps known to stay on this machine; empty means the person answers every time.
 	Remember string `json:"remember,omitempty"`
+	// Trust is the entry "don't ask again" would save (trusted.go). It is set only when the
+	// program not being recognised is the reason for this step.
+	Trust string `json:"trust,omitempty"`
 }
 
 type verdict struct {

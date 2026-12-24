@@ -31,13 +31,14 @@ func TestDirectHookOnlySavesSafeQuestions(t *testing.T) {
 		}
 		return out.String()
 	}
-	for _, command := range []string{"git status && git diff | head", "rg foo . | sort | uniq -c", "git add -A && git commit -m x", "git -C sub log", "gh pr view 3", "ls 2>/dev/null"} {
+	for _, command := range []string{"git status && git diff | head", "rg foo . | sort | uniq -c", "git add -A && git commit -m x", "git -C sub log", "gh pr view 3", "ls 2>/dev/null",
+		"go test ./... 2>&1 | tail -20", "npm run lint && npm test", "pnpm exec eslint src", "npx prettier --check .", "make test", "./gradlew test", "cargo clippy", "gofmt -l .", "python3 -m pytest -q", "FOO=1 go build ./..."} {
 		if !strings.Contains(run("Bash", map[string]any{"command": command}, "[]"), `"allow"`) {
 			t.Errorf("still asks: %s", command)
 		}
 	}
 	for _, command := range []string{
-		"git push", "git push -f", "rm x", "go test ./...", "python3 x.py", "./build.sh", "curl https://example.com", "git fetch https://example.com/x", "cat ~/.ssh/id_rsa", "echo x > file", "sed -i s/a/b/ f", "mv a b",
+		"git push", "git push -f", "rm x", "python3 x.py", "python3 -c 'print(1)'", "npm install", "npm run start", "npx cowsay", "make deploy", "make test deploy", "npm run test-publish", "go run .", "go test -exec ./x ./...", "go test ./... > /tmp/x", "go build -o .git/hooks/pre-commit", "docker run x", "tool status", "tool report", "./build.sh", "curl https://example.com", "git fetch https://example.com/x", "cat ~/.ssh/id_rsa", "echo x > file", "sed -i s/a/b/ f", "mv a b",
 		"sh -c 'git push'", "git status $(curl https://example.com)", "git st", "git reset --hard", "gh pr comment 1 -b x", "kill 1", "tee x", "",
 	} {
 		if out := run("Bash", map[string]any{"command": command}, "[]"); out != "" {

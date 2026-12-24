@@ -328,17 +328,36 @@ func (s *Service) CreateMode(name, taskID, mode string) (Chat, error) {
 	}
 	return c, err
 }
+func (s *Service) permissions() (any, error) {
+	grants, err := s.Grants()
+	if err != nil {
+		return nil, err
+	}
+	trusted, err := s.Trusted()
+	return map[string]any{"permissions": grants, "trusted": trusted}, err
+}
 func (s *Service) Handle(ctx context.Context, method, id, operation string, body map[string]any) (any, error) {
 	if id == "" && operation == "permissions" {
 		if method == "GET" {
-			grants, err := s.Grants()
-			return map[string]any{"permissions": grants}, err
+			return s.permissions()
 		}
-		if err := checkFields(body, "revoke"); err != nil {
+		if err := checkFields(body, "revoke", "trust", "untrust"); err != nil {
 			return nil, err
 		}
-		grants, err := s.Revoke(text(body["revoke"]))
-		return map[string]any{"permissions": grants}, err
+		revoke, trust, untrust := text(body["revoke"]), strings.TrimSpace(text(body["trust"])), text(body["untrust"])
+		var err error
+		switch {
+		case revoke != "" && trust == "" && untrust == "":
+			_, err = s.Revoke(revoke)
+		case revoke == "" && (trust != "" || untrust != ""):
+			_, err = s.editTrusted(untrust, trust)
+		default:
+			err = errors.New("choose one permission to change")
+		}
+		if err != nil {
+			return nil, err
+		}
+		return s.permissions()
 	}
 	if id == "" {
 		if method == "GET" {

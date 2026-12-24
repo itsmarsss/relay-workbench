@@ -324,3 +324,35 @@ func TestBriefImportKeepsOnlyReadableBriefs(t *testing.T) {
 		t.Fatal("damaged brief imported")
 	}
 }
+
+// What the person trusted on one machine does not follow an archive to another.
+func TestRestoreDropsPermissions(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "source"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, key := range []string{"permission:trusted", "permission:grants"} {
+		if err := db.SetMeta(key, `["tool report"]`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var archive bytes.Buffer
+	if err := Export(context.Background(), db, &archive); err != nil {
+		t.Fatal(err)
+	}
+	destination := filepath.Join(t.TempDir(), "restored")
+	if err := Restore(context.Background(), bytes.NewReader(archive.Bytes()), destination); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := store.Open(destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.Close()
+	for _, key := range []string{"permission:trusted", "permission:grants"} {
+		if value, exists, err := restored.GetMeta(key); exists || err != nil {
+			t.Fatalf("%s was imported: %s %v", key, value, err)
+		}
+	}
+}

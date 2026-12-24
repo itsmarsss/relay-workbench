@@ -3,7 +3,16 @@ package assistant
 import "testing"
 
 func shellVerdict(command string) verdict {
-	return classify("Bash", map[string]any{"command": command}, nil)
+	return shellVerdictTrusting(command)
+}
+
+// The made-up programs forge, deploytool and tool stand for real ones on PATH that Relay has no
+// rules for.
+func shellVerdictTrusting(command string, trusted ...string) verdict {
+	return classifyIn("Bash", map[string]any{"command": command}, checkContext{trusted: trusted,
+		installed: func(name string) bool { return name == "forge" || name == "deploytool" || name == "tool" },
+		inside:    func(path string) bool { return path[0] != '/' && path[0] != '~' && path[0] != '.' },
+	})
 }
 
 // Commands that look like a read but carry a write, a push or a hidden program. They are only
@@ -197,6 +206,14 @@ func TestAWriteHiddenInAReadStillAsks(t *testing.T) {
 		"rsync -a . host:b",
 		"osascript -e 'x'",
 		"crontab x",
+		"make test-publish",
+		"go test -exec ./x ./...",
+		"go vet -vettool=./x ./...",
+		"GOFLAGS=-exec=./x go test ./...",
+		"RUSTC_WRAPPER=./x cargo build",
+		"cargo test --config build.rustc-wrapper=x",
+		"hash -p ./x git; git status",
+		"cp x ~/.local/bin/forge",
 		"tmux send-keys 'git push' Enter",
 		// Lost work.
 		"git checkout .",
@@ -301,7 +318,7 @@ func TestReadsAndLocalWorkDoNotAsk(t *testing.T) {
 		"curl -s --data-binary 'SELECT name FROM system.tables FORMAT TSV' http://localhost:8123/",
 		"gh pr view 3 --json state,title", "gh pr checks 3", "gh run view 5 --log-failed | tail -50", "gh search issues foo", "gh api repos/o/r/pulls/3/comments --paginate",
 		"gh api graphql -f query='query { viewer { login } }' -f owner=o",
-		"forge pr view 3 --json", "forge ci status --pr 3", "forge review list", "forge api /x", "forge --help",
+		"forge pr view 3 --json", "forge ci status --pr 3", "forge review list", "forge --help", "forge pr view --help", "timeout 20 forge pr view 3", "forge log | tail -5 > out.txt",
 		"mkdir -p a/b && cp x a/b/ && mv a/b c", "python3 -c 'print(1)'", "python3 - <<'EOF'\nprint('hello')\nEOF",
 		"npm run build", "pnpm --dir web test", "cargo test merge", "./gradlew test", "make -j8 test", "docker ps", "tar tzf x.tgz | head",
 		"kill 123", "rm /tmp/a.txt", "awk '{print $1}' f | sort | uniq -c", "sed -i '' 's/a/b/' f", "awk '$1 > 3' f",

@@ -155,6 +155,14 @@ func (s *Service) remembered(chat Chat, steps []askStep) (string, bool) {
 	return note, true
 }
 
+// offeredTrust is the entry an ask may save: only when that is the ask's single reason.
+func offeredTrust(steps []askStep) string {
+	if len(steps) != 1 {
+		return ""
+	}
+	return steps[0].Trust
+}
+
 func (s *Service) remember(chat Chat, steps []askStep, scope string) error {
 	target, ok := s.grantTargets(chat)[scope]
 	if !ok || !lasting(steps) {
