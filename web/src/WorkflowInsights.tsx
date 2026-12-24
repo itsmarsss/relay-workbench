@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Markdown } from './Markdown';
 import { Select, ProviderName } from './UI';
 import { Notice, useResource } from './Session';
+import { runState } from './run-state';
 import { asObject, asText, currentWaiver, externalURL } from './task-data';
 import type { FullTask } from './TaskExtras';
 import { ago, stageNames } from './presentation';
@@ -101,9 +102,20 @@ export function TaskResult({
     Number.isFinite(updatedAt) &&
     !(Date.parse(asText(run?.finishedAt) || asText(run?.startedAt)) > updatedAt);
   const waiver = currentWaiver(task);
+  // A run that finished by asking for changes did not verify or approve anything.
   const gates: [string, boolean, string, boolean][] = [
-    ['Verified', !!task.verifiedFingerprint, asText(verify?.status), sinceUpdate(verify)],
-    ['Reviewed', !!task.reviewedFingerprint, asText(review?.status), sinceUpdate(review)],
+    [
+      'Verified',
+      !!task.verifiedFingerprint,
+      verify ? runState(verify).label : '',
+      sinceUpdate(verify),
+    ],
+    [
+      'Reviewed',
+      !!task.reviewedFingerprint,
+      review ? runState(review).label : '',
+      sinceUpdate(review),
+    ],
   ];
   return (
     <>
@@ -143,9 +155,9 @@ export function TaskResult({
                       ? `${label} · not re-run since update`
                       : met
                         ? `${label} · current files`
-                        : status === 'complete'
+                        : status === 'Complete'
                           ? `${label} earlier · re-run needed`
-                          : `${label} · ${status ? status.replaceAll('_', ' ') : 'not yet'}`}
+                          : `${label} · ${status.toLowerCase() || 'not yet'}`}
                   </span>
                 ),
               )}

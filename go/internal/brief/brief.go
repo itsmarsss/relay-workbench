@@ -38,6 +38,8 @@ type Note struct {
 	At        string `json:"at"`
 	Stage     string `json:"stage,omitempty"`
 	AttemptID string `json:"attemptId,omitempty"`
+	// FromTask is the earlier task a note was carried over from.
+	FromTask string `json:"fromTask,omitempty"`
 }
 
 type Record struct {
@@ -194,6 +196,31 @@ func Apply(row Record, update any, author Author, now time.Time) (Record, bool) 
 	row.Revision++
 	row.UpdatedAt, row.Stage, row.AttemptID = at, author.Stage, author.AttemptID
 	return row, true
+}
+
+// Inherit is the brief a task starts with when it continues another from a point in the past. What
+// was ruled out stays ruled out, whenever that was learned. Facts learned after that point may
+// describe files the continuation does not have, so they stay behind. Where the other task stood
+// and what it was asking are its own. It reports whether there was anything to carry over.
+func Inherit(row Record, taskID, until string) (Record, bool) {
+	out := empty()
+	carry := func(notes []Note, until string) []Note {
+		kept := []Note{}
+		for _, note := range notes {
+			if until != "" && note.At > until {
+				continue
+			}
+			if note.FromTask == "" {
+				note.FromTask = taskID
+			}
+			kept = append(kept, note)
+		}
+		return kept
+	}
+	out.Facts, out.RuledOut = carry(row.Facts, until), carry(row.RuledOut, "")
+	// Ids stay as they were, so new notes must not reuse them.
+	out.Revision, out.Seq = 1, row.Seq
+	return out, len(out.Facts)+len(out.RuledOut) > 0
 }
 
 // Prepare returns the guard and write that commit an update together with a stage result.

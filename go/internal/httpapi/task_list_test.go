@@ -113,3 +113,23 @@ func BenchmarkRepeatedTaskSummaries(b *testing.B) {
 		}
 	}
 }
+
+func TestTaskPageReadsStoredStopsAsStopped(t *testing.T) {
+	app, db := setup(t)
+	if err := db.Save(json.RawMessage(`{"id":"`+id+`","title":"T","status":"paused","stage":"implement","attempts":[{"id":"a","stage":"implement","status":"failed","error":"execution cancelled\ncontext canceled"},{"id":"b","stage":"implement","status":"failed","error":"No disk space"}]}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	response := request(app, "GET", "/api/tasks/"+id, app.host, "", "")
+	var task map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &task); err != nil || response.Code != 200 {
+		t.Fatalf("%d %v", response.Code, err)
+	}
+	stopped, failed := object(list(task["attempts"])[0]), object(list(task["attempts"])[1])
+	if stopped["status"] != "interrupted" || stopped["error"] != nil || failed["status"] != "failed" || failed["error"] != "No disk space" {
+		t.Fatalf("runs: %v", task["attempts"])
+	}
+	raw, _ := db.Get(id)
+	if task["taskRevision"] != store.TaskRevision(raw) {
+		t.Fatal("the revision no longer matches the stored task")
+	}
+}

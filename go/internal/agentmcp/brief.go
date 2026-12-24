@@ -126,7 +126,7 @@ func briefFields(row map[string]any, limit int, fields ...string) map[string]any
 }
 
 func resumeBrief(task map[string]any) map[string]any {
-	out := briefFields(task, 400, "id", "title", "status", "stage", "ticket", "preset", "directTerminal", "updatedAt", "taskRevision")
+	out := briefFields(task, 400, "id", "title", "status", "stage", "ticket", "preset", "directTerminal", "activityAt", "taskRevision")
 	out["description"] = clip(task["description"], 3000)
 	out["repositoryIds"] = taskRepositoryIDs(task)
 	out["nextActions"] = nextActions(task)

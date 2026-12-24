@@ -650,11 +650,15 @@ export function PublicationPanel({ task }: { task: FullTask }) {
                 Last follow-up{' '}
                 {lastFollowup.status === 'complete'
                   ? ago(asText(lastFollowup.finishedAt)).toLowerCase()
-                  : asText(lastFollowup.status)}
+                  : lastFollowup.status === 'interrupted'
+                    ? 'stopped'
+                    : asText(lastFollowup.status)}
                 :{' '}
                 {asText(asObject(lastFollowup.handoff)?.summary, 300) ||
                   asText(lastFollowup.error, 300) ||
-                  'running'}
+                  (['queued', 'running'].includes(asText(lastFollowup.status))
+                    ? 'no result yet'
+                    : 'no result recorded')}
               </p>
             )}
             {publication && !closed && (

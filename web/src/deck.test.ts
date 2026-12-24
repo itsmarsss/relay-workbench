@@ -137,6 +137,18 @@ test('live groups put decisions first, then running work, then a short recent ta
   assert.deepEqual(liveGroups([tasks[6]!, tasks[7]!]), []);
 });
 
+test('a pull request check does not make old work recent', async () => {
+  const { liveGroups } = await import('./deck.ts');
+  const task = (id: string, activityAt: string, updatedAt: string) =>
+    ({ id, title: id, status: 'completed', activityAt, updatedAt }) as Task;
+  const old = task('old', '2026-01-01T00:00:00Z', '2026-02-01T00:00:00Z'),
+    recent = task('recent', '2026-01-20T00:00:00Z', '2026-01-20T00:00:00Z');
+  assert.deepEqual(
+    liveGroups([old, recent])[0]![2].map((row) => row.id),
+    ['recent', 'old'],
+  );
+});
+
 test('pinning a live deck carries over at most eight tasks', async () => {
   const { seedPanes } = await import('./deck.ts');
   const many = Array.from({ length: 10 }, (_, index) => `task-${index}`);

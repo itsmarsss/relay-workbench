@@ -17,9 +17,11 @@ import (
 	"relay.local/relay/internal/harness"
 	"relay.local/relay/internal/loopguard"
 	"relay.local/relay/internal/memory"
+	"relay.local/relay/internal/process"
 	"relay.local/relay/internal/projects"
 	"relay.local/relay/internal/recovery"
 	"relay.local/relay/internal/store"
+	"relay.local/relay/internal/tasksummary"
 	"relay.local/relay/internal/verification"
 	"relay.local/relay/internal/workspace"
 )
@@ -551,12 +553,21 @@ func (s *StageRunner) finish(taskID, attemptID, stage, provider string, count, c
 			attemptErr = errors.New("invalid structured handoff")
 		}
 		status := text(task["status"])
-		scheduledRepair, scheduledRetry := false, false
+		scheduledRepair, scheduledRetry, stopped := false, false, false
 		retrySummary := ""
 		if status != "running" || text(task["stage"]) != stage {
 			attempt["status"] = "interrupted"
 		} else if attemptErr != nil {
 			attempt["status"], attempt["error"] = "failed", attemptErr.Error()
+			stopped = stoppedRun(attemptErr)
+			if stopped {
+				// Stopped by a pause, a redirect or a shutdown: the run did not fail.
+				attempt["status"] = "interrupted"
+				delete(attempt, "error")
+				if note := tasksummary.StopNote(attemptErr.Error()); note != "" {
+					attempt["error"] = note
+				}
+			}
 			var failure *verification.ValidationError
 			if stage == "verify" && base != nil && errors.As(attemptErr, &failure) && failure.Code == "VERIFICATION_CHECK_FAILED" {
 				summary, decision := baseFailureDecision(task, attemptID, base)
@@ -615,7 +626,9 @@ func (s *StageRunner) finish(taskID, attemptID, stage, provider string, count, c
 		}
 		summary := "Stage finished."
 		eventType := "handoff"
-		if attemptErr != nil {
+		if stopped {
+			summary = "Stopped before it finished; its work is kept."
+		} else if attemptErr != nil {
 			summary = attemptErr.Error()
 		} else if handoff != nil {
 			summary = text(handoff["summary"])
@@ -648,6 +661,14 @@ func (s *StageRunner) finish(taskID, attemptID, stage, provider string, count, c
 		return attemptErr
 	}
 	return errors.Join(runErr, errors.New("task changed repeatedly while saving stage"))
+}
+
+// stoppedRun reports a run that ended because it was cancelled. A failure of the agent itself
+// that was already on its way when the stop arrived is still a failure.
+func stoppedRun(err error) bool {
+	var agent *harness.AgentError
+	var unreadable *harness.HandoffError
+	return !errors.As(err, &agent) && !errors.As(err, &unreadable) && (errors.Is(err, context.Canceled) || errors.Is(err, process.ErrCancelled))
 }
 
 func queueRepair(task map[string]any, reason string, limit int) bool {

@@ -276,3 +276,15 @@ func TestSentence(t *testing.T) {
 		}
 	}
 }
+
+func TestPausedTaskWaitsSinceItStoppedNotSinceTheLastCheck(t *testing.T) {
+	stopped := run("implement", "interrupted", "", 600, fields{"handoff": nil})
+	r := record(t, "a", fields{"status": "paused", "stage": "implement", "updatedAt": ago(1), "attempts": []any{stopped}, "publicationMonitor": fields{"finishedAt": ago(1)}})
+	if item := only(t, Build([]Record{r}, live(nil)), NeedsYou); item.Since != ago(600) {
+		t.Fatalf("waits since %s", item.Since)
+	}
+	// Markers still compare the time of the last write: what was on screen may be older than it.
+	if r.UpdatedAt != ago(1) {
+		t.Fatalf("last write %s", r.UpdatedAt)
+	}
+}

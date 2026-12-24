@@ -1,5 +1,5 @@
 import { inTaskScope, isQueued } from './board.ts';
-import type { Task, TaskView } from './types.ts';
+import { lastActivity, type Task, type TaskView } from './types.ts';
 export type Pane = { type: 'pane'; id: string; taskId: string; view: TaskView };
 export type Split = {
   type: 'split';
@@ -43,12 +43,14 @@ export const isLive = (task: Task) =>
   !isQueued(task) &&
   (task.currentRun?.status === 'running' ||
     (task.status === 'running' &&
-      !['completed', 'complete', 'failed', 'cancelled'].includes(task.currentRun?.status || '')));
+      !['completed', 'complete', 'failed', 'interrupted', 'cancelled'].includes(
+        task.currentRun?.status || '',
+      )));
 // What a live deck shows without any setup: decisions first, then running and queued work, then a
 // short tail of recent tasks so the deck is never blank while work exists.
 // With `include`, that task is shown even when it would not make the short tail.
 export function liveGroups(tasks: Task[], tail = 6, include = '') {
-  const updated = (task: Task) => Date.parse(task.updatedAt || '') || 0;
+  const updated = (task: Task) => Date.parse(lastActivity(task)) || 0;
   const recent = (a: Task, b: Task) => updated(b) - updated(a) || a.id.localeCompare(b.id);
   const needs: Task[] = [],
     running: Task[] = [],

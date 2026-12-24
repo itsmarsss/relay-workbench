@@ -314,7 +314,7 @@ func TestStageRunnerCancelsAndPreservesTaskHistory(t *testing.T) {
 		t.Fatal("cancelled stage succeeded")
 	}
 	task := readStageTask(t, db)
-	if task["status"] != "blocked" || object(array(task["attempts"])[0])["status"] != "failed" {
+	if task["status"] != "blocked" || object(array(task["attempts"])[0])["status"] != "interrupted" || object(array(task["attempts"])[0])["error"] != nil {
 		t.Fatalf("cancelled stage lost its history: %#v", task)
 	}
 }

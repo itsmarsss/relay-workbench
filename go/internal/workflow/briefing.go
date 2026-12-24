@@ -6,6 +6,7 @@ import (
 	"relay.local/relay/internal/brief"
 	"relay.local/relay/internal/direction"
 	"relay.local/relay/internal/store"
+	"relay.local/relay/internal/tasksummary"
 )
 
 // handoffExtras are the parts of a stage result that belong to the task rather than to the run:
@@ -56,6 +57,7 @@ const latestRuns = 2
 // result of the newest runs and of the newest finished run of each stage and repository, and one
 // line for each of the others. The brief carries what the older ones concluded.
 func runHistory(attempts []any) (recent, earlier []any) {
+	attempts = tasksummary.Runs(attempts)
 	recent, earlier = []any{}, []any{}
 	full := map[int]bool{}
 	seen := map[string]bool{}
@@ -219,5 +221,5 @@ func briefInstructions(stage string) string {
 	if stage == "investigate" || stage == "plan" {
 		text += "A direction that the implementation still has to carry out is partly, however well the plan covers it. "
 	}
-	return text + "The brief is the shared account of this task that the person and the next agent read instead of your transcript. Notes in it by other agents are claims to check, not facts to repeat. Update it in brief: state is where the task stands now in one to three plain sentences for someone who has not looked in days, next is the single next step. Add facts, ruledOut and decisions only when a later agent would otherwise get it wrong or redo it, with file:line or command evidence, and never what git, CI or this task's record already shows. Use questions only for what a person must answer. List in close the ids of notes that are wrong, answered or no longer matter. Leave lists empty when there is nothing to add."
+	return text + "The brief is the shared account of this task that the person and the next agent read instead of your transcript. Notes in it by other agents are claims to check, not facts to repeat. Notes with fromTask were carried over from the earlier task this one continues. Update it in brief: state is where the task stands now in one to three plain sentences for someone who has not looked in days, next is the single next step. Add facts, ruledOut and decisions only when a later agent would otherwise get it wrong or redo it, with file:line or command evidence, and never what git, CI or this task's record already shows. Use questions only for what a person must answer. List in close the ids of notes that are wrong, answered or no longer matter. Leave lists empty when there is nothing to add."
 }

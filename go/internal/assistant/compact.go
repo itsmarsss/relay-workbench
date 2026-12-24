@@ -3,6 +3,8 @@ package assistant
 import (
 	"encoding/json"
 	"strings"
+
+	"relay.local/relay/internal/tasksummary"
 )
 
 // Agent CLIs cap a tool result well below a stored task: full attempts carry transcripts and
@@ -73,7 +75,10 @@ func compactRun(run map[string]any) map[string]any {
 // compactTask is a task as an agent reads it: everything needed to explain its state, without
 // transcripts. `omitted` says what was left out and which tool reads it.
 func compactTask(value map[string]any) map[string]any {
-	out := pick(value, "id", "title", "status", "stage", "preset", "ticket", "demo", "createdAt", "updatedAt", "statusOverride", "taskRevision", "routing", "health")
+	out := pick(value, "id", "title", "status", "stage", "preset", "ticket", "demo", "createdAt", "statusOverride", "taskRevision", "routing", "health")
+	if at := tasksummary.ActivityAt(value); at != "" {
+		out["activityAt"] = at
+	}
 	out["description"] = clip(value["description"], 3000)
 	if failure := clip(value["error"], compactText); failure != "" {
 		out["error"] = failure
@@ -96,7 +101,7 @@ func compactTask(value map[string]any) map[string]any {
 		repositories = append(repositories, compactRepository(obj(item)))
 	}
 	out["repositories"] = repositories
-	attempts := array(value["attempts"])
+	attempts := tasksummary.Runs(value["attempts"])
 	runs := []any{}
 	start := 0
 	if len(attempts) > compactAttempts {
@@ -106,7 +111,7 @@ func compactTask(value map[string]any) map[string]any {
 		runs = append(runs, compactRun(obj(item)))
 	}
 	out["recentAttempts"] = runs
-	delivery := array(value["deliveryRuns"])
+	delivery := tasksummary.Runs(value["deliveryRuns"])
 	if len(delivery) > 4 {
 		delivery = delivery[len(delivery)-4:]
 	}

@@ -199,6 +199,7 @@ func (c *Coordinator) Terminal(ctx context.Context, id, operation string, body m
 				value["status"] = "paused"
 			}
 			delete(value, "manualReturn")
+			value["touchedAt"] = timestamp(time.Now())
 			return nil
 		}, map[string]any{"type": "manual", "source": "user", "summary": summary})
 		if err != nil {
@@ -605,6 +606,7 @@ func (c *Coordinator) takeover(ctx context.Context, id string, body map[string]a
 		}
 		atPlanGate := value["status"] == "awaiting_plan" && !harness.HasApprovedApproach(value)
 		value["status"], value["verifiedFingerprint"], value["reviewedFingerprint"] = "manual", nil, nil
+		value["touchedAt"] = timestamp(time.Now())
 		delete(value, "manualReturn")
 		switch {
 		case atPlanGate:

@@ -58,6 +58,7 @@ func TestSummaryMatchesLegacyRunSelection(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		delete(got, "activityAt") // Newer than the recorded output.
 		if !reflect.DeepEqual(got, expected[i]) {
 			t.Errorf("case %d got %#v want %#v", i, got, expected[i])
 		}

@@ -80,6 +80,22 @@ test('task filters preserve views in URLs and reject unknown values', () => {
   assert.equal(invalid.sort, 'priority');
 });
 
+test('tasks sort by what happened on them, not by the last write', () => {
+  const task = (id: string, activityAt: string | undefined, updatedAt: string) =>
+    ({ id, title: id, status: 'completed', activityAt, updatedAt }) as const;
+  assert.deepEqual(
+    filteredTasks(
+      [
+        task('polled', '2026-01-01', '2026-02-01'),
+        task('recent', '2026-01-20', '2026-01-20'),
+        task('undated', undefined, '2026-01-10'),
+      ],
+      boardFilters('#tasks'),
+    ).map((row) => row.id),
+    ['recent', 'undated', 'polled'],
+  );
+});
+
 test('task queue prioritizes decisions and searches every selected repository', () => {
   const tasks = [
     { id: 'done', title: 'Done', status: 'completed', updatedAt: '2026-01-04' },

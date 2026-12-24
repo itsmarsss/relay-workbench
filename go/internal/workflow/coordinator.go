@@ -1491,7 +1491,7 @@ func (c *Coordinator) finishError(id string, failure error) {
 	if cancelled && restarting {
 		kind, summary = "interrupted", "Interrupted by a Relay restart; workspace and activity retained."
 	} else if cancelled {
-		kind = "paused"
+		kind, summary = "paused", "Paused. The workspace and activity are retained."
 	}
 	_, err := c.update(id, func(value map[string]any) error {
 		if text(value["status"]) != "queued" && text(value["status"]) != "running" && text(value["status"]) != "blocked" && text(value["status"]) != "awaiting_plan" {
@@ -1509,6 +1509,7 @@ func (c *Coordinator) finishError(id string, failure error) {
 		} else {
 			value["status"], value["error"] = "blocked", failure.Error()
 		}
+		value["touchedAt"] = timestamp(time.Now())
 		return nil
 	}, map[string]any{"type": kind, "summary": summary})
 	if err != nil && !errors.Is(err, errTaskNoLongerActive) {

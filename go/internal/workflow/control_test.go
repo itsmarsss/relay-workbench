@@ -50,7 +50,7 @@ func TestControlsPreserveGatesAndRejectStaleOrPrivilegedEdits(t *testing.T) {
 	if _, err := edit("edit", map[string]any{"title": "Updated"}); err != nil {
 		t.Fatal(err)
 	}
-	if value = coordinatorTask(t, db, id); value["title"] != "Updated" || value["status"] != "draft" {
+	if value = coordinatorTask(t, db, id); value["title"] != "Updated" || text(value["touchedAt"]) == "" || value["status"] != "draft" {
 		t.Fatal("draft update failed")
 	}
 	if _, err := edit("delete", map[string]any{}); err != nil {

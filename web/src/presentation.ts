@@ -47,8 +47,9 @@ export function nextStep(task: Task): string {
     const states = pullRequestStates(task);
     if (!states.length)
       return (task as { demo?: boolean }).demo ? 'Demo finished' : 'Publish or follow up';
-    return states.every((state) => state === 'merged')
-      ? 'Pull request merged'
+    if (states.every((state) => state === 'merged')) return 'Pull request merged';
+    return states.every((state) => ['merged', 'closed'].includes(state))
+      ? 'Pull request closed'
       : 'Pull request open';
   }
   return (

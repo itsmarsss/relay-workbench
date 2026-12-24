@@ -7,9 +7,9 @@ import { projectLoad } from './switcher';
 import { taskLane, taskProjects } from './board';
 import { TaskFacts } from './AttentionList';
 import { ago, plainSummary } from './presentation';
-import { statusLabel, type Task } from './types';
+import { lastActivity, statusLabel, type Task } from './types';
 
-const newest = (a: Task, b: Task) => (b.updatedAt || '').localeCompare(a.updatedAt || '');
+const newest = (a: Task, b: Task) => lastActivity(b).localeCompare(lastActivity(a));
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 export function OverviewPage({
   projects: planning = [],
@@ -140,7 +140,7 @@ export function OverviewPage({
                       <strong>{task.title}</strong>
                       <TaskFacts task={task} lead="Not started" />
                     </span>
-                    <time>{ago(task.updatedAt)}</time>
+                    <time>{ago(lastActivity(task))}</time>
                   </button>
                 ))}
               </div>
@@ -215,7 +215,7 @@ export function OverviewPage({
                           <span className="quiet-summary">{plainSummary(task.latestSummary)}</span>
                         )}
                       </span>
-                      <time>{ago(task.updatedAt)}</time>
+                      <time>{ago(lastActivity(task))}</time>
                     </button>
                   ))}
                 </div>

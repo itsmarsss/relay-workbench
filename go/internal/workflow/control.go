@@ -553,6 +553,9 @@ func (c *Coordinator) control(ctx context.Context, id, operation string, body ma
 			handled[key] = true
 		}
 	}
+	if operation != "message" { // A message carries its own time.
+		value["touchedAt"] = timestamp(time.Now())
+	}
 	next, err := json.Marshal(value)
 	if err != nil {
 		return nil, err

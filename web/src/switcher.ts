@@ -1,5 +1,5 @@
 import { taskProjects, isQueued } from './board.ts';
-import { statusLabel, taskViews, type Task, type TaskView } from './types.ts';
+import { lastActivity, statusLabel, taskViews, type Task, type TaskView } from './types.ts';
 import { currentStage, repositoryNames, stageNames, ticketRef } from './presentation.ts';
 
 export type Visit = { id: string; tab: TaskView };
@@ -88,7 +88,7 @@ export function taskDestinations(tasks: Task[], recent: Visit[], query: string):
           icon: visit ? 'clock' : 'tasks',
           hash: '#task/' + task.id + '/' + (visit?.tab || 'overview'),
           rank,
-          at: task.updatedAt || '',
+          at: lastActivity(task),
         },
       ];
     })

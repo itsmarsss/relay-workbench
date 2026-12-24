@@ -308,9 +308,9 @@ func TestBoardLanesAndPlacement(t *testing.T) {
 		}
 	}
 	tasks := []map[string]any{
-		{"id": "a", "status": "draft", "updatedAt": "2026-01-03T00:00:00Z"},
-		{"id": "b", "status": "draft", "updatedAt": "2026-01-02T00:00:00Z", "boardRank": 1.0},
-		{"id": "c", "status": "draft", "updatedAt": "2026-01-01T00:00:00Z", "boardRank": 0.0},
+		{"id": "a", "status": "draft", "activityAt": "2026-01-03T00:00:00Z"},
+		{"id": "b", "status": "draft", "activityAt": "2026-01-02T00:00:00Z", "boardRank": 1.0},
+		{"id": "c", "status": "draft", "activityAt": "2026-01-01T00:00:00Z", "boardRank": 0.0},
 		{"id": "d", "status": "awaiting_plan", "boardRank": 2.0},
 	}
 	if got := placeInLane(tasks, "backlog", []string{"b"}); !reflect.DeepEqual(got, []string{"d", "b", "a", "c"}) {

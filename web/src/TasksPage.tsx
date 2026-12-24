@@ -5,7 +5,7 @@ import { QuickApprove } from './AttentionList';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { createPortal } from 'react-dom';
-import type { PullRequest, Task } from './types';
+import { lastActivity, type PullRequest, type Task } from './types';
 import {
   columns,
   taskLane,
@@ -585,7 +585,7 @@ export function TasksPage({
               {task.currentRun?.harness && (
                 <ProviderIcon provider={task.currentRun.harness} size={17} />
               )}
-              <time>{ago(task.updatedAt)}</time>
+              <time>{ago(lastActivity(task))}</time>
             </span>
           </>
         ) : (
@@ -626,7 +626,7 @@ export function TasksPage({
                 {task.statusOverride && 'Moved · '}
                 {nextStep(task)}
               </strong>
-              <time>{ago(task.updatedAt)}</time>
+              <time>{ago(lastActivity(task))}</time>
             </span>
           </>
         )}
