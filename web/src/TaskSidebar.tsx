@@ -1,5 +1,8 @@
 import { scopeNames, type Memory } from './memory';
+import { TaskSkills } from './TaskSkills';
+import type { GivenSkills } from './skills';
 import { useState } from 'react';
+import { taskProjects } from './board';
 import { useSession } from './Session';
 import { Modal } from './Modal';
 import { ExecutionGraph, type FullTask } from './TaskExtras';
@@ -335,6 +338,12 @@ export function TaskSidebar({ task }: { task: FullTask }) {
           Preview next stage <Icon name="arrow" size={14} />
         </a>
       </section>
+      <TaskSkills
+        taskId={task.id}
+        repositories={taskProjects(task).map((repo) => repo.id)}
+        latest={asObject(attempts.at(-1)?.givenSkills) as GivenSkills | undefined}
+        started={attempts.length > 0}
+      />
       {history && (
         <Modal
           title="Execution history"

@@ -33,6 +33,7 @@ export type Route =
   | { kind: 'storage' }
   | { kind: 'settings' }
   | { kind: 'memory' }
+  | { kind: 'skills' }
   | { kind: 'inbox' }
   | { kind: 'relay' }
   | { kind: 'task'; id: string; tab: TaskView; terminalRequest?: TerminalRequest };
@@ -61,6 +62,7 @@ export function parseRoute(hash: string, terminalRequest?: TerminalRequest): Rou
     path === 'storage' ||
     path === 'settings' ||
     path === 'memory' ||
+    path === 'skills' ||
     path === 'inbox' ||
     path === 'relay'
   )

@@ -28,15 +28,17 @@ const emptyInbox: InboxItem[] = [];
 // useInbox loads the inbox for the whole app (the nav badge, the page title and the page share
 // one list, so their counts agree) and reloads it whenever Relay reports a change.
 export function useInbox(token: string | undefined) {
-  const { data, loading, error } = useResource<{ items: InboxItem[]; memoryReview?: number }>(
-    '/api/inbox',
-    token,
-  );
+  const { data, loading, error } = useResource<{
+    items: InboxItem[];
+    memoryReview?: number;
+    skillReview?: number;
+  }>('/api/inbox', token);
   return {
     items: data?.items ?? emptyInbox,
     loading,
     error,
     memoryReview: data?.memoryReview ?? 0,
+    skillReview: data?.skillReview ?? 0,
   };
 }
 

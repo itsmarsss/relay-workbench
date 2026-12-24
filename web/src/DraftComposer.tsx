@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Project } from './projects';
 import { projectFields, projectOptions } from './project-links';
 import { Select } from './UI';
+import { SkillPicker } from './SkillPicker';
 import type { ChatDraft } from './Session';
 import { Modal } from './Modal';
 import { MarkdownEditor } from './MarkdownEditor';
@@ -73,6 +74,7 @@ export function DraftComposer({
     [ticket, setTicket] = useState(''),
     [projectId, setProjectId] = useState(initialProject),
     [demo, setDemo] = useState(false),
+    [requiredSkills, setRequiredSkills] = useState<string[]>([]),
     [projects, setProjects] = useState(() =>
       draftProjects(config, seed ? seed.repositories : initialRepositories(config)),
     ),
@@ -307,7 +309,11 @@ export function DraftComposer({
           setBusy(true);
           // A late edit must never be cleared with the submitted version.
           if (fields) fields.inert = true;
-          const task = await onCreate({ ...request, ...projectFields(workProjects, projectId) });
+          const task = await onCreate({
+            ...request,
+            ...projectFields(workProjects, projectId),
+            ...(requiredSkills.length ? { requiredSkills } : {}),
+          });
           created.current = true;
           try {
             if (slot.current) sessionStorage.removeItem(slot.current);
@@ -591,6 +597,11 @@ export function DraftComposer({
           ))}
         </div>
       </fieldset>
+      <SkillPicker
+        value={requiredSkills}
+        repositories={demo ? [] : selected}
+        onChange={setRequiredSkills}
+      />
       <div className="form-folds">
         <AgentSettings
           summary="Agents and execution"
