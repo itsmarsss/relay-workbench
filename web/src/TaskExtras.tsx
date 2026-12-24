@@ -424,10 +424,7 @@ export function PublicationPanel({ task }: { task: FullTask }) {
   return (
     <section className="surface publication-panel">
       <div className="section-heading">
-        <h2>Pull requests</h2>
-        <span className="muted">
-          {rows.length} {rows.length === 1 ? 'repository' : 'repositories'}
-        </span>
+        <h2>{rows.length === 1 ? 'Pull request' : 'Pull requests'}</h2>
       </div>
       {rows.map((row) => {
         const repo = asObject(row.repository),
@@ -492,7 +489,7 @@ export function PublicationPanel({ task }: { task: FullTask }) {
               <div className="inline pr-row-actions">
                 {publication && (
                   <span className={`task-status pr-state pr-state-${state}`}>
-                    {state || 'unknown'}
+                    {!closed && publication.draft === true ? 'draft' : state || 'unknown'}
                   </span>
                 )}
                 {task.status === 'completed' && task.preset !== 'investigate' && !publication && (
@@ -572,19 +569,27 @@ export function PublicationPanel({ task }: { task: FullTask }) {
             )}
             {publication && (
               <div className="pr-status">
-                {asText(publication.checks) && (
+                {!['', 'unknown'].includes(asText(publication.checks)) && (
                   <span>
-                    Checks <strong>{asText(publication.checks)}</strong>
+                    Checks{' '}
+                    <strong className={publication.checks === 'failing' ? 'is-failing' : undefined}>
+                      {asText(publication.checks)}
+                    </strong>
                   </span>
                 )}
-                {asText(publication.review) && (
+                {!['', 'unknown'].includes(asText(publication.review)) && (
                   <span>
-                    Review <strong>{asText(publication.review)}</strong>
+                    Review{' '}
+                    <strong
+                      className={
+                        publication.review === 'changes_requested' ? 'is-failing' : undefined
+                      }
+                    >
+                      {asText(publication.review).replaceAll('_', ' ')}
+                    </strong>
                   </span>
                 )}
-                {!closed && (
-                  <span>{publication.draft === true ? 'Draft' : 'Ready for review'}</span>
-                )}
+                {!closed && publication.draft !== true && <span>Ready for review</span>}
                 {linked && <span className="muted">Opened outside Relay</span>}
                 {linked && (
                   <span className="muted">
@@ -610,12 +615,7 @@ export function PublicationPanel({ task }: { task: FullTask }) {
             )}
             {publication && closed && (
               <div className="pr-merged" role="status">
-                <p>
-                  <strong>{state === 'merged' ? 'Merged.' : 'Closed.'}</strong>{' '}
-                  {state === 'merged'
-                    ? 'The work has landed; Relay stopped watching this pull request.'
-                    : 'Relay stopped watching this pull request.'}
-                </p>
+                <p>Relay stopped watching this pull request.</p>
                 {merged && canCleanUp(task) && (
                   <button className="primary" onClick={() => setCleaning(true)}>
                     Clean up worktree
