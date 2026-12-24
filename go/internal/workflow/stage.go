@@ -740,6 +740,11 @@ func advanceStage(task map[string]any, stage string, handoff map[string]any, cou
 	if stage == "implement" && verdict == "verification_requested" {
 		verdict = "complete"
 	}
+	// An investigator asking for code or checks has finished investigating. Neither can happen
+	// before a person approves an approach, so the findings go on to planning like any others.
+	if stage == "investigate" && (verdict == "verification_requested" || verdict == "repair_requested") {
+		verdict = "complete"
+	}
 	if stage == "review" {
 		if guard.Before.Combined == "" || guard.Before.Combined != text(task["verifiedFingerprint"]) || guard.After.Combined != guard.Before.Combined {
 			return errors.New("workspace changed after verification; rerun verification")

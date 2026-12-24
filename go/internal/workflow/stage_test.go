@@ -207,6 +207,20 @@ func TestImplementationRequestingVerificationMovesToVerify(t *testing.T) {
 	}
 }
 
+// An investigator that asks for code or checks is done: they wait for an approved approach.
+func TestInvestigationRequestingWorkMovesToPlanning(t *testing.T) {
+	for _, verdict := range []string{"verification_requested", "repair_requested"} {
+		task := map[string]any{"stage": "investigate", "status": "running", "preset": "small"}
+		if err := advanceStage(task, "investigate", map[string]any{"verdict": verdict, "summary": "Choose a limit."}, 1, 0, workspace.GuardResult{}, nil, 1); err != nil || task["stage"] != "plan" || task["status"] != "queued" {
+			t.Fatalf("%s did not reach planning: %#v %v", verdict, task, err)
+		}
+	}
+	task := map[string]any{"stage": "investigate", "status": "running"}
+	if err := advanceStage(task, "investigate", map[string]any{"verdict": "blocked", "summary": "No access."}, 1, 0, workspace.GuardResult{}, nil, 1); err != nil || task["status"] != "blocked" {
+		t.Fatalf("a blocked investigation moved on: %#v %v", task, err)
+	}
+}
+
 func TestStageTimeoutDoesNotStartDebugger(t *testing.T) {
 	runner, options, db := stageFixture(t, "investigate", 1, "sleep 5")
 	options.Timeout = 200 * time.Millisecond
