@@ -179,14 +179,17 @@ export function HandoffsPanel({ taskId }: { taskId: string }) {
       {runs.map((row, index) => (
         <article className="handoff-card" key={asText(row?.id) || index}>
           <header>
-            <span className="eyebrow">
+            <h3>
               {row?.role === 'debug'
                 ? 'Debugger'
                 : stageNames[asText(row?.stage)] || label(row?.stage)}
-            </span>
+            </h3>
             <span className="muted">
-              <ProviderName provider={asText(row?.harness)} size={22} /> · {label(row?.status)} ·{' '}
-              {stamp(row?.finishedAt)}
+              <ProviderName provider={asText(row?.harness)} size={18} />
+              <span className={row?.status === 'failed' ? 'is-failing' : undefined}>
+                {label(row?.status)}
+              </span>
+              <time dateTime={asText(row?.finishedAt)}>{stamp(row?.finishedAt)}</time>
             </span>
           </header>
           <Markdown text={asText(asObject(row?.handoff)?.summary || row?.error)} />
@@ -376,6 +379,7 @@ export function ActivityPanel({ taskId, logs = false }: { taskId: string; logs?:
           </button>
         )}
         <CopyButton
+          label={logs ? 'Copy the logs shown' : 'Copy the activity shown'}
           text={visible.map((row) => asText(row.summary || row.text || row.details)).join('\n\n')}
         />
         {historical && (

@@ -206,26 +206,31 @@ export function PublishSheet({
             </p>
           ))}
           <PublishPreviewSummary preview={preview} plan={plan} />
-          <label className="field">
-            Branch
-            <input
-              aria-label="Branch"
-              aria-describedby="publish-branch-note"
-              value={plan.branch}
-              maxLength={200}
-              spellCheck={false}
-              onChange={(event) => set('branch', event.target.value)}
-            />
-            <small className="form-note" id="publish-branch-note">
-              Drafted from the task title
-              {preview.branchPrefix ? (
-                <>
-                  {' '}
-                  with this repository's <code>{preview.branchPrefix}</code> prefix
-                </>
-              ) : null}{' '}
-              and the task's short id. The local branch <code>{preview.localBranch}</code> keeps its
-              name and tracks this one.
+          <div className="publish-branches">
+            <label className="field">
+              Branch
+              <input
+                aria-label="Branch"
+                aria-describedby="publish-branch-note"
+                value={plan.branch}
+                maxLength={200}
+                spellCheck={false}
+                onChange={(event) => set('branch', event.target.value)}
+              />
+            </label>
+            <label className="field">
+              Base branch
+              <input
+                aria-label="Base branch"
+                value={plan.base}
+                maxLength={200}
+                spellCheck={false}
+                onChange={(event) => set('base', event.target.value)}
+              />
+            </label>
+            <p className="form-note" id="publish-branch-note">
+              The local branch <code>{preview.localBranch}</code> keeps its name and tracks this
+              one.
               {plan.branch !== preview.defaults.branch && (
                 <>
                   {' '}
@@ -238,18 +243,8 @@ export function PublishSheet({
                   </button>
                 </>
               )}
-            </small>
-          </label>
-          <label className="field">
-            Base branch
-            <input
-              aria-label="Base branch"
-              value={plan.base}
-              maxLength={200}
-              spellCheck={false}
-              onChange={(event) => set('base', event.target.value)}
-            />
-          </label>
+            </p>
+          </div>
           {preview.uncommitted && (
             <label className="field">
               Commit message

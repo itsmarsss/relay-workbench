@@ -771,7 +771,8 @@ export function TerminalPanel({
   );
   return (
     <div className="terminal-panel">
-      <div className="section-heading">
+      {/* With nothing open the tab and the message below say it; the row returns with a terminal. */}
+      <div className={terminal || task?.status === 'manual' ? 'section-heading' : 'sr-only'}>
         <div>
           <h3>Terminals</h3>
           <small className="muted">
@@ -783,9 +784,7 @@ export function TerminalPanel({
                   : 'Your terminal · Relay runs no stage on this task while it is open'
                 : terminal
                   ? 'Watching the agent · open a terminal to take control'
-                  : draft
-                    ? 'Talk directly to your coding CLI or open a shell'
-                    : 'Open a shell or an agent in this task’s workspace'}
+                  : ''}
           </small>
         </div>
         <div className="inline">

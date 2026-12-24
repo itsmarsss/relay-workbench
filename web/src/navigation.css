@@ -388,9 +388,6 @@
 .quiet-row {
   border-radius: var(--radius);
 }
-.task-page-heading {
-  gap: 12px;
-}
 .task-page-heading h1 {
   overflow-wrap: anywhere;
   letter-spacing: -0.01em;
@@ -520,51 +517,42 @@
     padding: 8px 12px;
   }
 }
-.expand-task-title,
-.return-overview {
+.expand-task-title {
   display: none;
 }
 .shortcut-primary:not(:has(kbd)) > button {
   padding-right: 12px;
 }
-.task-main .status-banner {
-  border-radius: var(--radius);
-}
 @media (max-width: 800px) {
   .sidebar .sidebar-bottom {
     display: none;
   }
-  .task-page-heading {
-    gap: 8px;
-    padding-bottom: 12px;
-    margin-bottom: 12px;
-  }
-  .task-page-heading h1 {
-    font-size: var(--text-xl);
-  }
   .task-page-heading .task-meta {
     gap: 4px 8px;
-    margin-top: 6px;
-    font-size: var(--text-sm);
     overflow-wrap: anywhere;
   }
   .task-page-heading > .task-page-actions {
     width: 100%;
+    flex-wrap: wrap;
     justify-content: flex-start;
-    gap: 6px;
+    gap: 4px;
   }
   .task-page-heading > .task-page-actions > button {
-    padding: 6px 8px;
+    padding: 4px 6px;
     gap: 4px;
-    min-height: 36px;
     font-size: var(--text-sm);
+    white-space: nowrap;
+  }
+  /* Without their icons the actions fit on one row. */
+  .task-page-heading > .task-page-actions > button > .icon {
+    display: none;
   }
   .task-page-heading .task-more {
     margin-left: auto;
   }
   .task-page-heading h1[data-clipped='true'] {
     display: -webkit-box;
-    -webkit-line-clamp: 2;
+    -webkit-line-clamp: 3;
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
@@ -572,22 +560,6 @@
     display: inline-flex;
     min-height: 28px;
     font-size: var(--text-sm);
-  }
-  .task-page:not([data-view='overview']) .status-banner:not(:has(.request-changes)) {
-    padding: 8px 12px;
-  }
-  .task-page:not([data-view='overview'])
-    .status-banner:not(:has(.request-changes))
-    > :not(.return-overview) {
-    display: none;
-  }
-  .task-page:not([data-view='overview'])
-    .status-banner:not(:has(.request-changes))
-    > .return-overview {
-    display: inline-flex;
-    min-height: 32px;
-    white-space: normal;
-    text-align: left;
   }
 }
 .answer-tools {

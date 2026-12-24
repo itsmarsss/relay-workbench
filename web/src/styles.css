@@ -499,16 +499,6 @@ button:disabled {
   margin-bottom: 12px;
   color: var(--muted);
 }
-.task-page-heading {
-  flex-wrap: wrap;
-  display: flex;
-  justify-content: space-between;
-  align-items: start;
-  gap: 12px;
-}
-.task-page-heading h1 {
-  overflow-wrap: anywhere;
-}
 .task-page-actions {
   display: flex;
   flex-wrap: wrap;
@@ -523,36 +513,12 @@ button:disabled {
   color: var(--muted);
   font-size: var(--text-sm);
 }
-.task-page-heading a {
-  display: block;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  color: var(--accent);
-  font-size: var(--text-md);
-}
 .migration-note {
   border: 1px solid var(--line);
   padding: 8px 12px;
   margin: 12px 0;
   color: var(--muted);
   font-size: var(--text-md);
-}
-.plan-preview,
-.blocker-panel {
-  border: 1px solid var(--line);
-  border-radius: 0;
-  padding: 12px;
-  margin: 12px 0;
-  background: var(--surface);
-}
-.blocker-actions {
-  display: grid;
-  gap: 8px;
-  margin-top: 12px;
-}
-.blocker-actions label {
-  display: grid;
-  gap: 4px;
 }
 .blocker-actions textarea {
   width: 100%;
@@ -572,40 +538,8 @@ button:disabled {
   flex-basis: 100%;
   margin: 0;
 }
-.plan-options {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-  gap: 12px;
-}
-.plan-options article {
-  border: 1px solid var(--line);
-  border-radius: 0;
-  padding: 12px;
-}
-.plan-options article.selected {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
 .plan-options article.selectable {
   cursor: pointer;
-}
-.plan-options input[type='radio'] {
-  margin-right: 8px;
-}
-.plan-decision,
-.final-decision {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 12px;
-}
-.plan-decision label {
-  display: grid;
-  gap: 4px;
-  flex: 1;
-  min-width: 180px;
 }
 .final-decision {
   border: 1px solid #aabdb0;
@@ -634,47 +568,12 @@ button:disabled {
   padding: 10px;
   max-height: 600px;
 }
-.plan-options h3,
-.plan-options h4 {
-  margin: 0 0 8px;
-}
-.plan-options h3 small {
-  color: #235d3e;
-  font-size: var(--text-sm);
-}
-.detail-nav {
-  display: flex;
-  overflow-x: auto;
-  gap: 4px;
-  border-bottom: 1px solid var(--line);
-  margin-bottom: 12px;
-}
-.detail-nav button {
-  flex: 0 0 auto;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: transparent;
-}
-.detail-nav button[aria-current='page'] {
-  border-bottom-color: var(--accent);
-  color: var(--accent);
-  font-weight: 650;
-}
 .description-card,
 .task-detail-panel {
   border: 1px solid var(--line);
-  border-radius: 0;
+  border-radius: var(--radius);
   background: var(--surface);
   padding: 12px;
-}
-.description-card h2 {
-  font-size: var(--text-lg);
-  margin: 0 0 12px;
-}
-.task-overview > .pane-content {
-  margin-bottom: 12px;
-  padding: 0;
 }
 .task-detail-panel > .pane-content {
   padding: 0;
@@ -981,9 +880,6 @@ html:has(dialog[open]) {
   }
   .repository-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .task-page-heading {
-    flex-wrap: wrap;
   }
   .editor-modal header,
   .editor-modal footer {
@@ -1980,14 +1876,6 @@ main {
   color: var(--muted);
   font-weight: 400;
 }
-.detail-nav {
-  display: flex;
-  gap: 12px;
-  border-bottom: 1px solid var(--line);
-  margin-top: 16px;
-  padding-bottom: 0;
-  overflow-x: auto;
-}
 .detail-nav > button {
   font-size: var(--text-md);
   min-height: var(--control);
@@ -2006,15 +1894,6 @@ main {
 .task-overview {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0;
-  margin-top: 16px;
-}
-.task-overview > .pane-content {
-  display: none;
-}
-.description-card {
-  padding: 16px;
-  margin-bottom: 12px;
 }
 .prose {
   font-size: var(--text-md);
@@ -2130,21 +2009,20 @@ details[open] > :last-child {
   }
 }
 .pr-row {
-  padding: 12px 0;
+  padding: 6px 0;
   border-top: 1px solid var(--line);
 }
 .pr-row:first-of-type {
   border: 0;
 }
 .pr-row a {
-  display: block;
-  margin-top: 4px;
   font-size: var(--text-md);
   overflow-wrap: anywhere;
 }
 .pr-status {
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 2px 16px;
   color: var(--muted);
   font-size: var(--text-sm);
 }
@@ -2152,6 +2030,9 @@ details[open] > :last-child {
   font-weight: 550;
   color: var(--text);
   margin-left: 4px;
+}
+.pr-status strong.is-failing {
+  color: var(--status-blocked-ink);
 }
 .feedback-item {
   margin-top: 12px;
@@ -2224,8 +2105,13 @@ details[open] > :last-child {
 }
 .execution-detail {
   border-top: 1px solid var(--line);
-  padding-top: 16px;
-  margin-top: 16px;
+  padding-top: 8px;
+  margin-top: 10px;
+}
+.execution-detail > .section-heading > small {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 .execution-detail .prose {
   font-size: 13px;
@@ -2375,10 +2261,6 @@ body:has(dialog[open]) .main-shell > main {
   }
   .section-heading {
     gap: 8px;
-  }
-  .pr-status {
-    gap: 8px;
-    flex-wrap: wrap;
   }
   .surface {
     padding: 12px;
@@ -3155,9 +3037,13 @@ body:has(dialog[open]) .main-shell > main {
 .terminal-panel {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   padding: 12px;
   min-width: 0;
+}
+/* The tab panel around it already has the padding; a deck pane has none. */
+.task-detail-panel > .terminal-panel {
+  padding: 0;
 }
 .live-terminal-screen {
   height: clamp(260px, 55vh, 650px);
@@ -3178,15 +3064,14 @@ body:has(dialog[open]) .main-shell > main {
   display: grid;
   align-content: center;
   justify-items: center;
-  min-height: 230px;
-  padding: 16px;
+  gap: 4px;
+  padding: 20px 16px;
   text-align: center;
-  background: var(--surface);
-  border: 1px dashed var(--border);
-  border-radius: 0;
 }
 .terminal-empty p {
-  max-width: 48ch;
+  max-width: 60ch;
+  margin: 0 0 6px;
+  font-size: var(--text-md);
   color: var(--muted);
 }
 .fork-links {
@@ -3346,7 +3231,8 @@ body:has(dialog[open]) .main-shell > main {
   flex-wrap: wrap;
 }
 .activity-toolbar > :first-child {
-  min-width: 170px;
+  flex: 1 1 120px;
+  max-width: 170px;
 }
 .activity-scroll {
   max-height: min(68vh, 900px);
@@ -3384,9 +3270,9 @@ body:has(dialog[open]) .main-shell > main {
 .activity-entry-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 8px;
+  gap: 2px 8px;
   overflow-wrap: anywhere;
-  align-items: baseline;
+  align-items: center;
   font-size: var(--text-sm);
   color: var(--muted);
   margin-bottom: 4px;
@@ -3412,7 +3298,7 @@ body:has(dialog[open]) .main-shell > main {
   font-size: var(--text-sm);
 }
 .handoff-card {
-  padding: 12px 0;
+  padding: 6px 0;
 }
 .handoff-card + .handoff-card {
   border-top: 1px solid var(--border);
@@ -3425,9 +3311,33 @@ body:has(dialog[open]) .main-shell > main {
 }
 .handoff-card > header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 12px;
+  gap: 0 12px;
   align-items: center;
+  font-size: var(--text-sm);
+}
+.handoff-card > header > h3 {
+  margin: 0;
+  font-size: var(--text-md);
+}
+.handoff-card > header > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.handoff-card .is-failing {
+  color: var(--status-blocked-ink);
+}
+.handoff-card > .prose > p {
+  margin: 2px 0;
+}
+.handoff-card > details {
+  margin-top: 0;
+}
+.handoff-card > details > summary {
+  min-height: var(--control-sm);
+  font-size: var(--text-sm);
 }
 .handoff-details section {
   margin: 12px 0;
@@ -3502,20 +3412,6 @@ body:has(dialog[open]) .main-shell > main {
   height: 340px;
   max-height: 60vh;
   overscroll-behavior: contain;
-}
-.graph-legend {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  font-size: 12px;
-  color: var(--muted);
-  margin: 0 0 12px;
-  flex-wrap: wrap;
-}
-.graph-legend strong {
-  margin-left: auto;
-  color: var(--accent);
-  font-size: 12px;
 }
 .graph-edges text {
   font-size: 10px;

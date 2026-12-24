@@ -1,6 +1,7 @@
 import { NotebookButton } from './Notebook';
 import { WorkflowStatus, TaskResult } from './WorkflowInsights';
 import { TaskSidebar } from './TaskSidebar';
+import { TaskID } from './TaskMeta';
 import {
   ago,
   currentStage,
@@ -209,22 +210,14 @@ function TailOutput({ label, text }: { label: string; text: string }) {
   );
 }
 
-function bannerTone(task: Task): { tone: string; kicker: string } {
+function bannerTone(task: Task): string {
   const lane = taskLane({ ...task, statusOverride: null });
-  if (lane === 'investigated') return { tone: 'done', kicker: 'Investigation complete' };
-  if (['approach', 'final'].includes(lane)) return { tone: 'decision', kicker: 'Needs you' };
+  if (['approach', 'final'].includes(lane)) return 'decision';
   // A pause someone asked for is not a failure.
-  if (task.status === 'paused') return { tone: 'neutral', kicker: 'Paused' };
-  if (task.status === 'manual') return { tone: 'neutral', kicker: 'Manual control' };
-  if (lane === 'attention') return { tone: 'blocked', kicker: 'Needs you' };
-  if (['discovery', 'progress', 'review'].includes(lane))
-    return task.status === 'queued'
-      ? { tone: 'running', kicker: 'Queued' }
-      : { tone: 'running', kicker: 'Relay is working' };
-  if (['done', 'finished'].includes(lane))
-    return { tone: 'done', kicker: statusLabel(task.status) };
-  if (lane === 'parked') return { tone: 'neutral', kicker: 'Parked' };
-  return { tone: 'neutral', kicker: lane === 'backlog' ? 'Not started' : statusLabel(task.status) };
+  if (['paused', 'manual'].includes(task.status)) return 'neutral';
+  if (lane === 'attention') return 'blocked';
+  if (['discovery', 'progress', 'review'].includes(lane)) return 'running';
+  return ['investigated', 'done', 'finished'].includes(lane) ? 'done' : 'neutral';
 }
 export function TaskPage({
   id,
@@ -517,7 +510,6 @@ export function TaskPage({
   const url = task.ticket ? ticketURL(task.ticket) : null;
   const plan = task.status === 'awaiting_plan' && tab === 'overview' ? latestPlan(task) : null;
   const blocker = currentBlocker(task);
-  const banner = bannerTone(task);
   // A finished task's last stage is history, not where it is now.
   const stage = ['completed', 'finished', 'cancelled', 'draft'].includes(task.status)
     ? ''
@@ -596,20 +588,25 @@ export function TaskPage({
           : 'Resume'}
     </button>
   ) : null;
-  const kicker = (
-    <div className="status-kicker">
-      <span>{banner.kicker}</span>
-      {stage && <span>{stage}</span>}
-    </div>
+  const running = task.currentRun?.status === 'running';
+  // With nothing to do, the badge and the pull request card already say all the banner would.
+  const settled =
+    task.status === 'completed' && !primaryAction && nextStep(task).startsWith('Pull request ');
+  // The status badge above says whose turn it is; this says what to do, and at which stage.
+  const ask = (text: string) => (
+    <h2>
+      {text}
+      {stage && stage !== text && <small>{stage}</small>}
+    </h2>
   );
   return (
     <section className="task-page" data-view={tab}>
       <div className="task-page-heading">
         <div className="task-page-title">
-          <h1 ref={heading} tabIndex={-1} data-clipped={task.title.length > 60 && !expandedTitle}>
+          <h1 ref={heading} tabIndex={-1} data-clipped={task.title.length > 90 && !expandedTitle}>
             {task.title}
           </h1>
-          {task.title.length > 60 && (
+          {task.title.length > 90 && (
             <button
               className="text-button expand-task-title"
               aria-expanded={expandedTitle}
@@ -633,7 +630,7 @@ export function TaskPage({
               ) : (
                 <span>{task.ticket}</span>
               ))}
-            <span className="task-id">{task.id.slice(0, 8)}</span>
+            <TaskID id={task.id} />
             {lastActivity(task) && <span>Updated {ago(lastActivity(task)).toLowerCase()}</span>}
             {task.currentRun?.role === 'debug' && task.currentRun.status === 'running' && (
               <span>
@@ -680,18 +677,19 @@ export function TaskPage({
       <div className="task-layout">
         <div className="task-main">
           {/* The decision panels below state the same thing with the controls attached. */}
-          {!blocker && !plan && (
-            <section className={`status-banner tone-${banner.tone}`} aria-label="Current status">
-              {tab !== 'overview' && (
-                <button className="text-button return-overview" onClick={() => onTab('overview')}>
-                  Back to overview
-                  <Icon name="arrow" size={14} />
-                </button>
-              )}
+          {!blocker && !plan && !settled && (
+            <section
+              className={`status-banner tone-${bannerTone(task)}`}
+              aria-label="Current status"
+            >
               <div className="status-banner-body">
-                {kicker}
-                <h2>{awaitingReview ? 'Ready for your review' : nextStep(task)}</h2>
-                {['queued', 'running'].includes(task.status) && <NotifyOffer />}
+                {ask(
+                  awaitingReview
+                    ? 'Ready for your review'
+                    : task.status === 'draft'
+                      ? 'Not started'
+                      : nextStep(task),
+                )}
                 {/* The Result and Latest handoff cards below carry a finished run's summary. */}
                 {/* After a restart the details below say when and why, instead of the summary. */}
                 {/* A working task's previous result is history; its brief says where it is now. */}
@@ -715,9 +713,14 @@ export function TaskPage({
                   )}
                 {['blocked', 'interrupted'].includes(task.status) && <FailureDetails task={task} />}
               </div>
+              {['queued', 'running'].includes(task.status) && <NotifyOffer />}
               {awaitingReview && changes === null && (
                 <div className="task-page-actions">
-                  <button onClick={() => onTab('diff')}>View changes</button>
+                  {tab !== 'diff' && (
+                    <button className="view-changes" onClick={() => onTab('diff')}>
+                      View changes
+                    </button>
+                  )}
                   <button disabled={busy || !task.taskRevision} onClick={() => setChanges('')}>
                     Request changes
                   </button>
@@ -768,7 +771,7 @@ export function TaskPage({
                 <div className="task-page-actions">{primaryAction}</div>
               )}
               {/* The live run spans the banner, under its text and actions. */}
-              {task.currentRun?.status === 'running' && <WorkflowStatus task={task as FullTask} />}
+              {running && <WorkflowStatus task={task as FullTask} />}
             </section>
           )}
           {asObject(task.migration)?.readOnly === true && (
@@ -815,18 +818,19 @@ export function TaskPage({
           )}
           {blocker && (
             <section className="blocker-panel" aria-label="Blocker decision">
-              {kicker}
-              <h2>
-                {blocker.kind === 'repair_limit'
+              {ask(
+                blocker.kind === 'repair_limit'
                   ? 'Repair rounds used up'
                   : blocker.kind === 'base_failure'
                     ? 'Fails without this change too'
                     : blocker.kind === 'configured_check'
                       ? 'Configured check not run'
-                      : 'Needs your decision'}
-              </h2>
+                      : 'Needs your decision',
+              )}
               {blocker.diagnosed && <p className="blocker-source">Debugger diagnosis</p>}
-              <ClampedText text={blocker.summary || 'The debugger needs direction.'} />
+              <ClampedText
+                text={plainSummary(blocker.summary) || 'The debugger needs direction.'}
+              />
               {blocker.reported && (
                 <p className="blocker-reported">
                   <span>
@@ -876,6 +880,23 @@ export function TaskPage({
                   onSelect={setBlockerOption}
                 />
               )}
+              {(blocker.explanation || blocker.evidence.length > 0) && (
+                <details className="decision-reference">
+                  <summary>
+                    Full explanation
+                    {blocker.evidence.length > 0 && ` and evidence · ${blocker.evidence.length}`}
+                  </summary>
+                  {blocker.explanation && <Markdown text={blocker.explanation} />}
+                  {blocker.evidence.length > 0 && <h4>Evidence</h4>}
+                  {blocker.evidence.length > 0 && (
+                    <ul>
+                      {blocker.evidence.map((item, index) => (
+                        <li key={index}>{item}</li>
+                      ))}
+                    </ul>
+                  )}
+                </details>
+              )}
               {debugRecoveryPreview ? (
                 <div className="blocker-actions">
                   <label>
@@ -888,12 +909,6 @@ export function TaskPage({
                       maxLength={10000}
                       rows={2}
                     />
-                    {blocker.waiver && blockerNote.trim().length < 10 && (
-                      <small className="form-note">
-                        To waive a failed check as environmental, say why here (for example, it
-                        fails on main too).
-                      </small>
-                    )}
                   </label>
                   <div className="task-page-actions">
                     {blocker.kind === 'base_failure' && (
@@ -969,30 +984,12 @@ export function TaskPage({
               ) : (
                 <p>Debugger actions are not available in this preview yet.</p>
               )}
-              {(blocker.explanation || blocker.evidence.length > 0) && (
-                <details className="decision-reference">
-                  <summary>
-                    Full explanation
-                    {blocker.evidence.length > 0 && ` and evidence · ${blocker.evidence.length}`}
-                  </summary>
-                  {blocker.explanation && <Markdown text={blocker.explanation} />}
-                  {blocker.evidence.length > 0 && <h4>Evidence</h4>}
-                  {blocker.evidence.length > 0 && (
-                    <ul>
-                      {blocker.evidence.map((item, index) => (
-                        <li key={index}>{item}</li>
-                      ))}
-                    </ul>
-                  )}
-                </details>
-              )}
             </section>
           )}
           {plan && (
             <section className="plan-preview" aria-label="Proposed approaches">
-              {kicker}
-              <h2>Proposed approaches</h2>
-              {plan.summary && <ClampedText text={plan.summary} />}
+              {ask('Proposed approaches')}
+              {plan.summary && <ClampedText text={plainSummary(plan.summary)} />}
               <DecisionOptions
                 key={plan.attemptId}
                 name="approach"
@@ -1002,10 +999,16 @@ export function TaskPage({
                 recommendedId={plan.recommendedId}
                 reason={plan.reason}
               />
+              {plan.details && (
+                <details className="decision-reference">
+                  <summary>Full proposal</summary>
+                  <Markdown text={plan.details} />
+                </details>
+              )}
               {implementationPreview ? (
                 <div className="plan-decision">
                   <label>
-                    Approval note{' '}
+                    <span className="sr-only">Approval note</span>
                     <input
                       value={approvalNote}
                       onChange={(event) => setApprovalNote(event.target.value)}
@@ -1020,7 +1023,7 @@ export function TaskPage({
                           void decide('approve');
                         }
                       }}
-                      placeholder="Optional direction, or what you want instead"
+                      placeholder="Note for the agent, or what you want instead"
                       maxLength={10000}
                     />
                   </label>
@@ -1047,12 +1050,6 @@ export function TaskPage({
                 <p className="form-note">
                   Approach approval and implementation are not available in this preview yet.
                 </p>
-              )}
-              {plan.details && (
-                <details className="decision-reference">
-                  <summary>Full proposal</summary>
-                  <Markdown text={plan.details} />
-                </details>
               )}
             </section>
           )}
@@ -1090,14 +1087,13 @@ export function TaskPage({
             {tab === 'overview' ? (
               <div className="task-overview">
                 <ForkLinks task={task as FullTask} />
-                {brief && <BriefPanel task={task as FullTask} brief={brief} />}
-                <Steer task={task as FullTask} brief={brief} />
+                {/* Until an agent writes a brief, it would only repeat the plan above. */}
+                {brief && !(plan && brief.derived && brief.stage === 'plan') && (
+                  <BriefPanel task={task as FullTask} brief={brief} />
+                )}
                 <PublicationPanel task={task as FullTask} />
-                <TaskResult
-                  task={task as FullTask}
-                  onTab={onTab}
-                  summarized={brief?.derived === true}
-                />
+                <TaskResult task={task as FullTask} summarized={brief?.derived === true} />
+                <Steer task={task as FullTask} brief={brief} folded={!!plan} />
                 <Description task={task} />
               </div>
             ) : (

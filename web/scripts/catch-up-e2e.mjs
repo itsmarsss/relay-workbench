@@ -577,6 +577,8 @@ try {
   // The brief and the ledger.
   const brief = page.getByRole('region', { name: 'Where it stands' });
   await brief.getByText('The query dropped from 840 ms', { exact: false }).waitFor();
+  // Why, and what was turned down, open under the approach.
+  await brief.getByText('Reason and tradeoffs', { exact: true }).click();
   await brief.getByText('Instead of: Cache the summary; Precompute totals nightly').waitFor();
   await brief.getByRole('button', { name: 'Show 2 more' }).click();
   await brief.getByText('The summary ran one extra query per line item.').waitFor();
@@ -646,7 +648,7 @@ try {
 
   // A brief made from the last result says so, and is not repeated below.
   await taskPage(finished);
-  await page.getByText('This comes from the last result.', { exact: false }).waitFor();
+  await page.getByText('From the last result', { exact: false }).waitFor();
   assert.equal(await page.getByText('The second read is only used for a count.').count(), 1);
 
   // A Relay without briefs still shows directions and offers only what it can do.

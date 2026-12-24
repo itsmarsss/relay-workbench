@@ -21,21 +21,19 @@ function Fact({ label, value, copy }: { label: string; value: string; copy?: str
       <dt>{label}</dt>
       <dd>
         <span title={copy || value}>{value}</span>
-        {copy && <CopyButton text={copy} />}
+        {copy && <CopyButton label={`Copy ${label.toLowerCase()}`} text={copy} />}
       </dd>
     </div>
   );
 }
-function WorkspaceCard({ task }: { task: FullTask }) {
+function WorkspaceFacts({ task }: { task: FullTask }) {
   const rows = (
     Array.isArray(task.repositories) && task.repositories.length > 1 ? task.repositories : [task]
   ).map(asObject);
   const imported = asText(asObject(task.migration)?.originalWorkspace);
+  const removed = asObject(task.workspaceCleanup)?.status === 'removed';
   return (
-    <section className="surface task-facts" aria-label="Workspace">
-      <div className="section-heading">
-        <h2>Workspace</h2>
-      </div>
+    <>
       {rows.map((row, index) => {
         const repository = asObject(row?.repository),
           strategy = asText(repository?.strategy),
@@ -71,7 +69,7 @@ function WorkspaceCard({ task }: { task: FullTask }) {
             />
             <Fact
               label={directory && directory === imported ? 'Original directory' : 'Directory'}
-              value={directory || 'Created when started'}
+              value={directory || (removed ? 'Removed' : 'Created when started')}
               copy={directory || undefined}
             />
             {base && <Fact label="Base commit" value={base.slice(0, 10)} copy={base} />}
@@ -79,7 +77,7 @@ function WorkspaceCard({ task }: { task: FullTask }) {
           </dl>
         );
       })}
-    </section>
+    </>
   );
 }
 export function TaskSidebar({ task }: { task: FullTask }) {
@@ -128,10 +126,10 @@ export function TaskSidebar({ task }: { task: FullTask }) {
           <h2>Workflow</h2>
           <button
             className="text-button"
-            aria-label="Execution history"
+            title="Every run as a graph, with checkpoints to continue from"
             onClick={() => setHistory(true)}
           >
-            History
+            Execution history
           </button>
         </div>
         <ol>
@@ -177,12 +175,28 @@ export function TaskSidebar({ task }: { task: FullTask }) {
                   : 0)
               );
             }, 0);
+            const minutes = Math.floor(seconds / 60);
             const duration =
-              seconds >= 60
-                ? `${Math.floor(seconds / 60)}m ${Math.floor(seconds % 60)}s`
-                : seconds > 0
-                  ? `${Math.floor(seconds)}s`
-                  : '';
+              minutes >= 60
+                ? `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+                : minutes > 0
+                  ? `${minutes}m`
+                  : seconds > 0
+                    ? `${Math.floor(seconds)}s`
+                    : '';
+            const who = run?.harness
+              ? [
+                  providerName(asText(run.harness)),
+                  duration,
+                  runs.length > 1 && `${runs.length} runs`,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
+              : linked?.url
+                ? `Outside Relay · #${asText(linked.number)}`
+                : '';
+            // The dot already says complete or not started; any other state is worth the words.
+            const quiet = ['complete', 'pending'].includes(state.key) && !linked?.url;
             return (
               <li key={stage} className={`workflow-step step-${state.key}`}>
                 <span className="workflow-step-dot">
@@ -198,30 +212,16 @@ export function TaskSidebar({ task }: { task: FullTask }) {
                     index + 1
                   )}
                 </span>
-                <button onClick={() => setHistory(true)}>
-                  <span>
-                    <strong>{stageNames[stage]}</strong>
-                    <small>{state.label}</small>
-                  </span>
-                  {run?.harness ? (
+                <button
+                  title={[stageNames[stage], state.label, who].filter(Boolean).join(' · ')}
+                  onClick={() => setHistory(true)}
+                >
+                  <strong>{stageNames[stage]}</strong>
+                  <small className={quiet ? 'sr-only' : undefined}>{state.label}</small>
+                  {who && quiet && (
                     <span className="workflow-step-agent">
-                      <span>
-                        {providerName(asText(run.harness))}
-                        {duration && ` · ${duration}`}
-                      </span>
-                      {runs.length > 1 && <small>{runs.length} runs</small>}
-                    </span>
-                  ) : (
-                    <span className="workflow-step-agent">
-                      {unused
-                        ? 'Configured routing'
-                        : stage === 'verify'
-                          ? 'Required checks'
-                          : stage === 'publish'
-                            ? linked?.url
-                              ? `Outside Relay · #${asText(linked.number)}`
-                              : 'After acceptance'
-                            : 'Not started'}
+                      {providerName(asText(run?.harness))}
+                      {duration && ` · ${duration}`}
                     </span>
                   )}
                 </button>
@@ -259,13 +259,49 @@ export function TaskSidebar({ task }: { task: FullTask }) {
             </ul>
           </details>
         )}
-        <button className="text-button diagnostic-history" onClick={() => setHistory(true)}>
-          Execution graph and checkpoints
-          <Icon name="arrow" size={14} />
-        </button>
       </section>
-      {/* A simulated task never gets a workspace, so there is nothing to show. */}
-      {!task.demo && <WorkspaceCard task={task} />}
+      <section className="surface task-facts" aria-label="Task details">
+        <div className="section-heading">
+          <h2>Details</h2>
+        </div>
+        {/* A simulated task never gets a workspace, so there is nothing to show. */}
+        {!task.demo && <WorkspaceFacts task={task} />}
+        <dl>
+          {shortDate(asText(task.createdAt)) && (
+            <Fact label="Created" value={shortDate(asText(task.createdAt))} />
+          )}
+          {asText(task.preset) && (
+            <Fact
+              label="Workflow"
+              value={
+                (
+                  {
+                    bugfix: 'Bug fix',
+                    small: 'Small change',
+                    investigate: 'Investigate only',
+                    'cross-repo': 'Cross-repo feature',
+                  } as Record<string, string>
+                )[asText(task.preset)] || asText(task.preset)
+              }
+            />
+          )}
+          {execution && (
+            <Fact
+              label="Limits"
+              value={[
+                execution.timeoutMinutes != null &&
+                  `${Number(execution.timeoutMinutes)} min per stage`,
+                execution.maxRepairRounds != null &&
+                  `${Number(execution.maxRepairRounds)} repair rounds`,
+                execution.maxRecoveryAttempts != null &&
+                  `${Number(execution.maxRecoveryAttempts)} recovery attempts`,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            />
+          )}
+        </dl>
+      </section>
       <section className="surface task-memory-summary">
         <div className="section-heading">
           <h2>Memory</h2>
@@ -298,47 +334,6 @@ export function TaskSidebar({ task }: { task: FullTask }) {
         <a href={'#memory?task=' + task.id}>
           Preview next stage <Icon name="arrow" size={14} />
         </a>
-      </section>
-      <section className="surface task-facts" aria-label="Task details">
-        <div className="section-heading">
-          <h2>Details</h2>
-        </div>
-        <dl>
-          {shortDate(asText(task.createdAt)) && (
-            <Fact label="Created" value={shortDate(asText(task.createdAt))} />
-          )}
-          {asText(task.preset) && (
-            <Fact
-              label="Workflow"
-              value={
-                (
-                  {
-                    bugfix: 'Bug fix',
-                    small: 'Small change',
-                    investigate: 'Investigate only',
-                    'cross-repo': 'Cross-repo feature',
-                  } as Record<string, string>
-                )[asText(task.preset)] || asText(task.preset)
-              }
-            />
-          )}
-          <Fact label="Task ID" value={task.id.slice(0, 8)} copy={task.id} />
-          {execution && (
-            <Fact
-              label="Limits"
-              value={[
-                execution.timeoutMinutes != null &&
-                  `${Number(execution.timeoutMinutes)} min per stage`,
-                execution.maxRepairRounds != null &&
-                  `${Number(execution.maxRepairRounds)} repair rounds`,
-                execution.maxRecoveryAttempts != null &&
-                  `${Number(execution.maxRecoveryAttempts)} recovery attempts`,
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            />
-          )}
-        </dl>
       </section>
       {history && (
         <Modal

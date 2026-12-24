@@ -28,9 +28,6 @@
   height: var(--terminal-full-height, 100dvh);
 }
 @media (max-width: 600px) {
-  .task-detail-panel .terminal-panel {
-    padding-inline: 4px;
-  }
   .live-terminal-screen .terminal.xterm {
     padding: 7px 5px;
   }
