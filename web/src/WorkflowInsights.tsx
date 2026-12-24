@@ -5,7 +5,7 @@ import { Notice, useResource } from './Session';
 import { asObject, asText, currentWaiver, externalURL } from './task-data';
 import type { FullTask } from './TaskExtras';
 import { ago, stageNames } from './presentation';
-import type { RelayConfig, TaskView } from './types';
+import type { RelayConfig } from './types';
 function duration(ms: number) {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   return seconds >= 3600
@@ -36,13 +36,16 @@ export function WorkflowStatus({ task }: { task: FullTask }) {
     <div className={`workflow-status ${health?.quiet ? 'is-quiet' : ''}`} role="status">
       {active && <span className="workflow-live" aria-hidden="true" />}
       <div className="workflow-who">
-        <strong>
-          {active
-            ? run?.role === 'debug'
-              ? 'Debugger'
-              : stageNames[asText(run?.stage)] || asText(run?.stage).replaceAll('_', ' ')
-            : asText(health?.summary)}
-        </strong>
+        {/* The banner's heading already names the task's own stage. */}
+        {(!active || run?.role === 'debug' || run?.stage !== task.stage) && (
+          <strong>
+            {active
+              ? run?.role === 'debug'
+                ? 'Debugger'
+                : stageNames[asText(run?.stage)] || asText(run?.stage).replaceAll('_', ' ')
+              : asText(health?.summary)}
+          </strong>
+        )}
         {active && (
           <span>
             <ProviderName provider={run?.harness || ''} size={18} />
@@ -69,15 +72,7 @@ export function WorkflowStatus({ task }: { task: FullTask }) {
   );
 }
 // summarized: the brief above already shows this run's summary, so only its evidence is left to add.
-export function TaskResult({
-  task,
-  onTab,
-  summarized,
-}: {
-  task: FullTask;
-  onTab?: (tab: TaskView) => void;
-  summarized?: boolean;
-}) {
+export function TaskResult({ task, summarized }: { task: FullTask; summarized?: boolean }) {
   const attempts = (Array.isArray(task.attempts) ? task.attempts : []).map(asObject);
   const latest = attempts.findLast((run) => run?.handoff);
   const handoff = asObject(latest?.handoff);
@@ -111,12 +106,16 @@ export function TaskResult({
         <section className="surface result-brief">
           <div className="section-heading">
             <h2>{summarized ? 'Evidence' : delivered ? 'Result' : 'Latest result'}</h2>
-            <span className="muted">
-              {latest?.role === 'debug'
-                ? 'Debugger'
-                : stageNames[asText(latest?.stage)] || asText(latest?.stage)}
-              {asText(latest?.finishedAt) && ` · ${ago(asText(latest?.finishedAt)).toLowerCase()}`}
-            </span>
+            {/* The brief above says which run this is. */}
+            {!summarized && (
+              <span className="muted">
+                {latest?.role === 'debug'
+                  ? 'Debugger'
+                  : stageNames[asText(latest?.stage)] || asText(latest?.stage)}
+                {asText(latest?.finishedAt) &&
+                  ` · ${ago(asText(latest?.finishedAt)).toLowerCase()}`}
+              </span>
+            )}
           </div>
           {!summarized && <Markdown text={asText(handoff.summary)} />}
           {(!!verify || !!review || delivered) && (
@@ -149,18 +148,15 @@ export function TaskResult({
                   </span>
                 ),
               )}
-              {!!checks.length && (
-                <span className={failing ? 'gate is-failing' : 'gate is-met'}>
-                  {failing
-                    ? `${failing} of ${checks.length} checks failing`
-                    : `${checks.length} ${checks.length === 1 ? 'check' : 'checks'} passed`}
-                </span>
-              )}
             </div>
           )}
           {!!checks.length && (
             <details>
-              <summary>Checks · {checks.length}</summary>
+              <summary className={failing ? 'is-failing' : undefined}>
+                {failing
+                  ? `${failing} of ${checks.length} checks failing`
+                  : `${checks.length} ${checks.length === 1 ? 'check' : 'checks'} passed`}
+              </summary>
               <ul className="result-checks">
                 {checks.map((check, index) => (
                   <li key={index}>
@@ -192,19 +188,10 @@ export function TaskResult({
               </ul>
             </details>
           )}
-          {onTab && (
-            <div className="result-actions">
-              {/* The review banner above already carries this next to Accept. */}
-              {task.status !== 'awaiting_final' &&
-                (task as { attempts?: { stage?: string }[] }).attempts?.some(
-                  (attempt) => attempt.stage === 'implement',
-                ) && <button onClick={() => onTab('diff')}>View changes</button>}
-              <button onClick={() => onTab('handoffs')}>Full reports</button>
-            </div>
-          )}
         </section>
       )}
-      {entries.length > 1 && (
+      {/* Without prerequisites there is no order to explain. */}
+      {entries.length > 1 && Array.isArray(task.dependencies) && !!task.dependencies.length && (
         <section className="surface">
           <h2>Repository coordination</h2>
           <div className="table-scroll">

@@ -36,6 +36,29 @@ function describe(link: PullRequest) {
     .filter(Boolean)
     .join(' · ');
 }
+// The short id, which copies the whole one.
+export function TaskID({ id }: { id: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      className="task-id"
+      title={copied ? 'Copied' : `Copy task ID ${id}`}
+      aria-label={`Copy task ID ${id}`}
+      onClick={() =>
+        void navigator.clipboard
+          .writeText(id)
+          .then(() => {
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1500);
+          })
+          .catch(() => {})
+      }
+    >
+      {copied ? 'Copied' : id.slice(0, 8)}
+    </button>
+  );
+}
 // The facts a card carries below its summary: linked issue, pull request, task id and disk use.
 export function TaskMeta({
   task,
@@ -48,7 +71,6 @@ export function TaskMeta({
   size?: WorkspaceSize;
   measuring: boolean;
 }) {
-  const [copied, setCopied] = useState(false);
   const links = task.pullRequests || [];
   return (
     <div className="task-card-meta">
@@ -75,23 +97,7 @@ export function TaskMeta({
           </a>
         );
       })}
-      <button
-        type="button"
-        className="task-id"
-        title={copied ? 'Copied' : `Copy task ID ${task.id}`}
-        aria-label={`Copy task ID ${task.id}`}
-        onClick={() =>
-          void navigator.clipboard
-            .writeText(task.id)
-            .then(() => {
-              setCopied(true);
-              window.setTimeout(() => setCopied(false), 1500);
-            })
-            .catch(() => {})
-        }
-      >
-        {copied ? 'Copied' : task.id.slice(0, 8)}
-      </button>
+      <TaskID id={task.id} />
       {size ? (
         <span
           className="task-size"

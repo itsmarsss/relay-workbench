@@ -25,8 +25,9 @@ export function ClampedText({ text }: { text: string }) {
   );
 }
 
-// One layout for every choice an agent hands back. The idea, the reason it is recommended and the
-// tradeoffs stay in view; the steps open on request. The recommended option leads.
+// One layout for every choice an agent hands back. The recommended option leads. The chosen one
+// shows why it is recommended and its tradeoffs; the others fold to their idea, so every option and
+// the buttons fit on screen. With nothing chosen yet, all of them show their tradeoffs.
 export function DecisionOptions({
   name,
   options,
@@ -51,8 +52,9 @@ export function DecisionOptions({
       {ordered.map((option) => {
         const { lead, rest } = optionLead(option.description);
         const points = tradeoffPoints(option.tradeoffs);
-        const more = !!rest || lead.length > 360;
         const shown = !!open[option.id];
+        const folded = !shown && !!selected && selected !== option.id;
+        const more = folded || !!rest || lead.length > 360;
         return (
           <article
             key={option.id}
@@ -71,48 +73,53 @@ export function DecisionOptions({
                   onChange={() => onSelect(option.id)}
                 />
               )}
-              <span>{option.title}</span>
-              {option.id === recommendedId && <small>Recommended</small>}
+              <span>
+                {option.title} {option.id === recommendedId && <small>Recommended</small>}
+              </span>
+              {(more || shown) && (
+                <button
+                  type="button"
+                  className="text-button"
+                  aria-expanded={shown}
+                  aria-label={`${shown ? 'Hide' : 'Show'} details of ${option.title}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setOpen({ ...open, [option.id]: !shown });
+                  }}
+                >
+                  {shown ? 'Hide details' : 'Show details'}
+                </button>
+              )}
             </h3>
             {(lead || shown) && (
               <div className={shown ? 'option-lead' : 'option-lead clamped'}>
                 <Markdown text={shown ? option.description : lead} />
               </div>
             )}
-            {more && (
-              <button
-                type="button"
-                className="text-button"
-                aria-expanded={shown}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setOpen({ ...open, [option.id]: !shown });
-                }}
-              >
-                {shown ? 'Hide details' : 'Show details'}
-              </button>
-            )}
-            {option.id === recommendedId && reason && (
+            {!folded && option.id === recommendedId && reason && (
               <div className="option-note">
                 <h4>Why this one</h4>
                 <Markdown text={reason} />
               </div>
             )}
-            <div className="option-note">
-              <h4>Tradeoffs</h4>
-              {points ? (
-                <ul className="tradeoff-points">
-                  {points.map((point, index) => (
-                    <li key={index} className={point.kind}>
-                      <span>{point.kind === 'pro' ? 'Pro' : 'Con'}</span>
-                      <Markdown text={point.text} />
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <Markdown text={option.tradeoffs} />
-              )}
-            </div>
+            {!folded && (
+              <div className="option-note">
+                <h4>Tradeoffs</h4>
+                {points ? (
+                  <ul className="tradeoff-points">
+                    {points.map((point, index) => (
+                      <li key={index} className={point.kind}>
+                        <span aria-hidden="true">{point.kind === 'pro' ? '+' : '−'}</span>
+                        <span className="sr-only">{point.kind === 'pro' ? 'Pro: ' : 'Con: '}</span>
+                        <Markdown text={point.text} />
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <Markdown text={option.tradeoffs} />
+                )}
+              </div>
+            )}
           </article>
         );
       })}

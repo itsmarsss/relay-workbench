@@ -12,7 +12,8 @@ h1:focus-visible {
 /* Shell */
 main.page-main {
   --page-pad-top: 14px;
-  padding: var(--page-pad-top) 20px 20px;
+  --page-pad-bottom: 20px;
+  padding: var(--page-pad-top) 20px var(--page-pad-bottom);
 }
 @media (min-width: 801px) {
   .app-topbar {
