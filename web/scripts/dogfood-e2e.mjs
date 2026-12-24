@@ -215,7 +215,10 @@ function fixture(testSource) {
     routing: { investigate: 'codex', plan: 'codex', implement: 'codex', review: 'codex' },
     memorySuggestions: [],
   };
-  if (input.includes('Investigate the issue') && input.includes('"title":"Cover queued work"')) {
+  if (
+    input.includes('Find out what is true before anyone plans this task') &&
+    input.includes('"title":"Cover queued work"')
+  ) {
     handoff.memorySuggestions.push({
       scope: 'project',
       repositoryId: 'relay',
