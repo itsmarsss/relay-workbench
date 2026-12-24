@@ -286,6 +286,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					body[key], _ = json.Marshal(value)
 				}
 			}
+			for _, key := range []string{"attempts", "deliveryRuns"} {
+				var runs []any
+				if json.Unmarshal(body[key], &runs) == nil && runs != nil {
+					body[key], _ = json.Marshal(tasksummary.Runs(runs))
+				}
+			}
 			health, healthErr := insights.ReadHealth(summary, s.store.RecentActivity, time.Now())
 			if healthErr != nil {
 				respond(w, 500, map[string]string{"error": "Could not read workflow health"})

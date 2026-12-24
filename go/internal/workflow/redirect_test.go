@@ -62,7 +62,7 @@ func TestRedirectRestartsTheStageWithTheDirection(t *testing.T) {
 	waitFile(t, filepath.Join(dir, "started"))
 	value := coordinatorTask(t, db, id)
 	attempts := array(value["attempts"])
-	if value["stage"] != stage || len(attempts) != 2 || object(attempts[0])["status"] == "running" || object(attempts[1])["stage"] != stage {
+	if value["stage"] != stage || len(attempts) != 2 || object(attempts[0])["status"] != "interrupted" || object(attempts[1])["stage"] != stage {
 		t.Fatalf("attempts after redirect: %#v", attempts)
 	}
 	prompt, _ := os.ReadFile(filepath.Join(dir, "prompt"))

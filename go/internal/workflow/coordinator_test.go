@@ -279,6 +279,9 @@ func TestCoordinatorPauseStopsAgentAndKeepsWorkspace(t *testing.T) {
 	if value["status"] != "paused" || text(value["workspaceRoot"]) == "" || c.Running() != 0 {
 		t.Fatalf("pause did not preserve work: %#v", value)
 	}
+	if run := object(array(value["attempts"])[0]); run["status"] != "interrupted" || run["error"] != nil {
+		t.Fatalf("a paused run reads as %v: %v", run["status"], run["error"])
+	}
 	if data, err := os.ReadFile(filepath.Join(source, "file.txt")); err != nil || string(data) != "local changes\n" {
 		t.Fatal("pause changed the source checkout")
 	}

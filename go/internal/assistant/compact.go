@@ -3,6 +3,8 @@ package assistant
 import (
 	"encoding/json"
 	"strings"
+
+	"relay.local/relay/internal/tasksummary"
 )
 
 // Agent CLIs cap a tool result well below a stored task: full attempts carry transcripts and
@@ -96,7 +98,7 @@ func compactTask(value map[string]any) map[string]any {
 		repositories = append(repositories, compactRepository(obj(item)))
 	}
 	out["repositories"] = repositories
-	attempts := array(value["attempts"])
+	attempts := tasksummary.Runs(value["attempts"])
 	runs := []any{}
 	start := 0
 	if len(attempts) > compactAttempts {
@@ -106,7 +108,7 @@ func compactTask(value map[string]any) map[string]any {
 		runs = append(runs, compactRun(obj(item)))
 	}
 	out["recentAttempts"] = runs
-	delivery := array(value["deliveryRuns"])
+	delivery := tasksummary.Runs(value["deliveryRuns"])
 	if len(delivery) > 4 {
 		delivery = delivery[len(delivery)-4:]
 	}

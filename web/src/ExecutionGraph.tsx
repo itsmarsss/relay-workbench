@@ -422,7 +422,7 @@ export function ExecutionGraph({ task }: { task: FullTask }) {
                     </strong>
                     <small>
                       <span className={`graph-status ${asText(node.row.status)}`} />
-                      {asText(node.row.status)}
+                      {node.row.status === 'interrupted' ? 'stopped' : asText(node.row.status)}
                       {node.row.inherited ? ' · inherited' : ''}
                       {node.kind === 'run' && seconds(node.row) > 0 && (
                         <span className="graph-duration">{duration(seconds(node.row))}</span>
@@ -469,7 +469,9 @@ export function ExecutionGraph({ task }: { task: FullTask }) {
                         active.row.summary ||
                         (active.row.status === 'running'
                           ? 'Agent is working…'
-                          : 'No handoff recorded.'),
+                          : active.row.status === 'interrupted'
+                            ? 'Stopped before it finished.'
+                            : 'No handoff recorded.'),
                     )}
                   />
                   {!!asObject(active.row.handoff)?.details && (

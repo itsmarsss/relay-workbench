@@ -4,25 +4,11 @@ import { useSession } from './Session';
 import { Modal } from './Modal';
 import { ExecutionGraph, type FullTask } from './TaskExtras';
 import { CopyButton, Icon, providerName } from './UI';
-import { asObject, asText, type ObjectValue } from './task-data';
+import { failureNote, runState } from './run-state';
+import { asObject, asText } from './task-data';
 import { shortDate, stageNames } from './presentation';
 
 const stages = ['triage', 'investigate', 'plan', 'implement', 'verify', 'review', 'publish'];
-type Run = ObjectValue | null;
-// A run that finished without doing its job is not "complete" to the person reading the list.
-function runState(run: Run): { key: string; label: string } {
-  const verdict = asText(asObject(run?.handoff)?.verdict),
-    status = asText(run?.status);
-  if (status === 'running') return { key: 'running', label: 'Running' };
-  if (status === 'queued') return { key: 'pending', label: 'Queued' };
-  if (status === 'failed' || run?.error) return { key: 'failed', label: 'Failed' };
-  if (verdict === 'blocked' || status === 'blocked') return { key: 'failed', label: 'Blocked' };
-  if (['changes_requested', 'repair_requested'].includes(verdict))
-    return { key: 'failed', label: 'Changes requested' };
-  if (['interrupted', 'paused'].includes(status)) return { key: 'paused', label: 'Paused' };
-  if (status === 'complete') return { key: 'complete', label: 'Complete' };
-  return { key: 'pending', label: 'Pending' };
-}
 const memoryEntries = (value: unknown): unknown[] =>
   Array.isArray(value)
     ? value
@@ -113,7 +99,6 @@ export function TaskSidebar({ task }: { task: FullTask }) {
     : memoryEntries(attempts.findLast((run) => run?.memorySnapshot)?.memorySnapshot);
   const failed = attempts.filter((run) => runState(run).key === 'failed'),
     debugging = attempts.filter((run) => run?.role === 'debug');
-  const settled = ['completed', 'finished', 'awaiting_final'].includes(task.status);
   const execution = asObject(task.execution);
   return (
     <aside className="task-sidebar" aria-label="Task context">
@@ -256,9 +241,7 @@ export function TaskSidebar({ task }: { task: FullTask }) {
                   .filter(Boolean)
                   .join(' · ')}
               </span>
-              <small>
-                {settled ? 'Recovered' : task.status === 'running' ? 'Recovering' : 'Needs you'}
-              </small>
+              <small>{failureNote(task.status)}</small>
             </summary>
             <ul>
               {failed.slice(-3).map((run, index) => (

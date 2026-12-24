@@ -6,6 +6,7 @@ import (
 	"relay.local/relay/internal/brief"
 	"relay.local/relay/internal/direction"
 	"relay.local/relay/internal/store"
+	"relay.local/relay/internal/tasksummary"
 )
 
 // handoffExtras are the parts of a stage result that belong to the task rather than to the run:
@@ -56,6 +57,7 @@ const latestRuns = 2
 // result of the newest runs and of the newest finished run of each stage and repository, and one
 // line for each of the others. The brief carries what the older ones concluded.
 func runHistory(attempts []any) (recent, earlier []any) {
+	attempts = tasksummary.Runs(attempts)
 	recent, earlier = []any{}, []any{}
 	full := map[int]bool{}
 	seen := map[string]bool{}

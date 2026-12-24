@@ -43,7 +43,9 @@ export const isLive = (task: Task) =>
   !isQueued(task) &&
   (task.currentRun?.status === 'running' ||
     (task.status === 'running' &&
-      !['completed', 'complete', 'failed', 'cancelled'].includes(task.currentRun?.status || '')));
+      !['completed', 'complete', 'failed', 'interrupted', 'cancelled'].includes(
+        task.currentRun?.status || '',
+      )));
 // What a live deck shows without any setup: decisions first, then running and queued work, then a
 // short tail of recent tasks so the deck is never blank while work exists.
 // With `include`, that task is shown even when it would not make the short tail.

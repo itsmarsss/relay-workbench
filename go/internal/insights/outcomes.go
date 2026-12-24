@@ -6,6 +6,8 @@ import (
 	"math"
 	"sort"
 	"time"
+
+	"relay.local/relay/internal/tasksummary"
 )
 
 func obj(v any) map[string]any { m, _ := v.(map[string]any); return m }
@@ -76,7 +78,7 @@ func Outcomes(tasks []map[string]any, config map[string]any, repositoryID string
 				continue
 			}
 		}
-		attempts := arr(task["attempts"])
+		attempts := tasksummary.Runs(task["attempts"])
 		for index, item := range attempts {
 			attempt := obj(item)
 			stage, provider := str(attempt["stage"]), str(attempt["harness"])
@@ -132,6 +134,9 @@ func Outcomes(tasks []map[string]any, config map[string]any, repositoryID string
 				var verification, review map[string]any
 				for _, nextItem := range attempts[index+1:] {
 					next := obj(nextItem)
+					if next["status"] == "interrupted" {
+						continue // Stopped before it could judge the implementation.
+					}
 					if next["stage"] == "implement" && next["repositoryId"] == attempt["repositoryId"] {
 						break
 					}

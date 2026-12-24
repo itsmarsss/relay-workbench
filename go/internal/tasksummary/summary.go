@@ -101,14 +101,14 @@ func FromTask(task map[string]any) (map[string]any, error) {
 		}
 		runs = append(runs, run)
 	}
-	for _, value := range array(task["attempts"]) {
+	for _, value := range Runs(task["attempts"]) {
 		add(object(value))
 	}
-	for _, value := range array(task["deliveryRuns"]) {
+	for _, value := range Runs(task["deliveryRuns"]) {
 		add(object(value))
 	}
 	if current := object(task["currentRun"]); current != nil && stringValue(current["id"]) != "" {
-		add(current)
+		add(Run(current))
 	}
 	entries := array(task["repositories"])
 	if len(entries) <= 1 {

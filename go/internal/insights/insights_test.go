@@ -139,3 +139,28 @@ func TestReadHealthFetchesOnceForActiveAndAuxiliaryRuns(t *testing.T) {
 		}
 	}
 }
+
+func TestStoppedRunsSayNothingAboutTheAgent(t *testing.T) {
+	run := func(stage, status, verdict, failure string) map[string]any {
+		return map[string]any{"stage": stage, "status": status, "error": failure, "model": "m", "harness": "codex", "handoff": map[string]any{"verdict": verdict}}
+	}
+	stopped := func(stage string) map[string]any {
+		return run(stage, "failed", "", "execution cancelled\ncontext canceled")
+	}
+	done := run("implement", "complete", "complete", "")
+	first := func(runs ...any) *Outcome {
+		return Outcomes([]map[string]any{{"id": "a", "attempts": runs}}, nil, "")["rows"].([]*Outcome)[0]
+	}
+	if row := first(stopped("implement")); row.Failed != 0 || row.Interrupted != 1 {
+		t.Fatalf("a stopped run counts as failed: %+v", row)
+	}
+	if row := first(done, stopped("verify")); row.Failed != 0 || row.Pending != 1 {
+		t.Fatalf("a stopped check counts against the work: %+v", row)
+	}
+	if row := first(done, stopped("verify"), run("verify", "complete", "complete", ""), run("review", "complete", "complete", "")); row.Successful != 1 {
+		t.Fatalf("the check that finished was not used: %+v", row)
+	}
+	if row := first(done, run("verify", "failed", "", "a check failed")); row.Failed != 1 {
+		t.Fatalf("a real failure is gone: %+v", row)
+	}
+}
