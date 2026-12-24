@@ -93,6 +93,27 @@ func writeNew(path string, data []byte) error {
 	closeErr := file.Close()
 	return errors.Join(err, closeErr)
 }
+
+// ContextMark separates the rules of a prompt from the task context that follows them.
+const ContextMark = "\n\nTASK CONTEXT:\n"
+
+// addToRules puts text that belongs to one run after a prompt's rules and before its context, so
+// the rules stay the same from run to run.
+func addToRules(prompt, text string) string {
+	if rules, context, found := strings.Cut(prompt, ContextMark); found {
+		return rules + "\n\n" + text + ContextMark + context
+	}
+	return strings.Replace(prompt, NoSelfCredit, NoSelfCredit+"\n"+text, 1)
+}
+
+// withSchema adds the result schema to a prompt for pi, which has no option to pass one.
+func withSchema(provider, stage, prompt string) string {
+	if provider != "pi" {
+		return prompt
+	}
+	return prompt + "\n\nRESULT SCHEMA\nEnd with one message that holds only JSON matching this schema:\n" + schemaFor(stage)
+}
+
 func storageError(err error) error {
 	if errors.Is(err, syscall.ENOSPC) {
 		return errors.Join(storage.ErrLowSpace, err)
@@ -298,7 +319,7 @@ func Execute(ctx context.Context, request RunRequest) (RunResult, error) {
 	if request.Prompt == "" || len(request.Prompt) > 8*1024*1024 {
 		return RunResult{}, errors.New("invalid harness prompt")
 	}
-	request.Prompt = NoSelfCredit + "\n" + request.Prompt
+	request.Prompt = NoSelfCredit + "\n\n" + request.Prompt
 	switch request.Stage {
 	case "triage", "investigate", "plan", "implement", "verify", "review", "publish", "monitor", "monitor-script", "followup", "update":
 	default:
@@ -440,8 +461,9 @@ func Execute(ctx context.Context, request RunRequest) (RunResult, error) {
 			bridge := startSteering(runCtx, request)
 			if bridge != nil {
 				defer bridge.Close()
-				request.Prompt = strings.Replace(request.Prompt, NoSelfCredit+"\n", NoSelfCredit+"\n"+bridge.Briefing()+"\n", 1)
+				request.Prompt = addToRules(request.Prompt, bridge.Briefing())
 			}
+			request.Prompt = withSchema(request.Provider, executionStage, request.Prompt)
 			if err = writeNew(filepath.Join(attemptDir, "prompt.txt"), []byte(request.Prompt)); err != nil {
 				return storageError(err)
 			}
@@ -574,7 +596,7 @@ func Execute(ctx context.Context, request RunRequest) (RunResult, error) {
 				if buildErr != nil {
 					return buildErr
 				}
-				prompt := NoSelfCredit + "\n" + restatePrompt(executionStage, reason, previous, session != "")
+				prompt := withSchema(request.Provider, executionStage, NoSelfCredit+"\n"+restatePrompt(executionStage, reason, previous, session != ""))
 				final, harnessError = nil, ""
 				second, runErr := process.Run(runCtx, process.Options{WorkerExecutable: request.WorkerExecutable, WorkerArgs: request.WorkerArgs, Command: restate.Command, Args: restate.Args, Directory: cwd, Input: []byte(prompt), Environment: request.Environment, Timeout: request.Timeout, Progress: &process.ProgressPolicy{LastProgressUnixMillis: &progress}, MaxOutputBytes: 8 * 1024 * 1024, OnLine: onLine})
 				if ownershipErr := verifyArtifacts(); ownershipErr != nil {

@@ -102,7 +102,8 @@ func StartRunner(ctx context.Context, options RunnerOptions) (*Runner, error) {
 		_ = os.RemoveAll(directory)
 		return nil, err
 	}
-	tokenBytes := make([]byte, 32)
+	// 128 bits, and short: an agent copies it into every command, and slipped a digit on longer ones.
+	tokenBytes := make([]byte, 16)
 	if _, err = rand.Read(tokenBytes); err != nil {
 		_ = os.RemoveAll(directory)
 		return nil, err

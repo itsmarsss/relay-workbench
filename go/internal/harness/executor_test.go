@@ -244,3 +244,23 @@ func TestFinalHandoffAcceptsFencesAndRejectsMalformedData(t *testing.T) {
 		t.Fatal("invalid JSON accepted")
 	}
 }
+
+func TestRunTextFollowsTheRules(t *testing.T) {
+	if got := addToRules("credit\n\nrules"+ContextMark+"{}", "code"); got != "credit\n\nrules\n\ncode"+ContextMark+"{}" {
+		t.Fatalf("got %q", got)
+	}
+	if got := addToRules(NoSelfCredit+"\n\nrules", "code"); got != NoSelfCredit+"\ncode\n\nrules" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestOnlyPiReadsTheSchemaInItsPrompt(t *testing.T) {
+	if got := withSchema("pi", "plan", "prompt"); !strings.HasPrefix(got, "prompt\n") || !strings.HasSuffix(got, schemaFor("plan")) {
+		t.Fatalf("pi was not given the schema: %.80s", got)
+	}
+	for _, provider := range []string{"claude", "codex"} {
+		if withSchema(provider, "plan", "prompt") != "prompt" {
+			t.Fatalf("%s gets the schema twice", provider)
+		}
+	}
+}
