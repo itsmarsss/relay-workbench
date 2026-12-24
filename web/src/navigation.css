@@ -291,9 +291,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#jump-results [aria-selected='true'] strong {
+#jump-results strong {
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   white-space: normal;
   overflow-wrap: anywhere;

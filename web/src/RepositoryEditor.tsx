@@ -566,7 +566,7 @@ export function RepositoryEditor({
               <textarea
                 rows={3}
                 value={artifacts}
-                placeholder={defaultArtifactPatterns.join('\n')}
+                placeholder={defaultArtifactPatterns.slice(0, 3).join('\n')}
                 onChange={(event) => setArtifacts(event.target.value)}
               />
               <small className="form-note">

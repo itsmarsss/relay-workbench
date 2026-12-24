@@ -1026,6 +1026,10 @@ input + .repository-choices {
   margin: 0;
   font-size: var(--text-lg);
 }
+.storage-page .page-title > div {
+  flex: 1;
+  min-width: 0;
+}
 .storage-card :is(dl, dd) {
   margin: 0;
 }
@@ -1807,7 +1811,7 @@ main {
   .setting[data-wide] {
     grid-template-columns: minmax(0, 1fr);
   }
-  .setting > small {
+  .setting > :is(small, dd + dd) {
     grid-column: 1 / -1;
   }
 }
@@ -1866,6 +1870,11 @@ main {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.select-value > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .rotate-down {
   transform: rotate(90deg);
@@ -2679,16 +2688,12 @@ body:has(dialog[open]) .main-shell > main {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.profile-suggestions {
-  margin: 0 0 12px;
-}
 .suggestion-list {
   margin-top: 12px;
   display: grid;
   gap: 6px;
 }
-.suggestion-list > button,
-.repository-discovery-row {
+.suggestion-list > button {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2696,8 +2701,7 @@ body:has(dialog[open]) .main-shell > main {
   text-align: left;
   padding: 12px;
 }
-.suggestion-list small,
-.repository-discovery-row small {
+.suggestion-list small {
   display: block;
   color: var(--muted);
   margin-top: 4px;

@@ -537,7 +537,7 @@ export function DraftComposer({
             {issueImportPreview && !demo && (
               <button
                 type="button"
-                aria-label="Import issue context"
+                aria-label={importing ? 'Importing…' : 'Import issue context'}
                 title="Imports the issue and its discussion into the description"
                 disabled={!primary || !hasImporter || !ticket.trim() || importing || busy}
                 onClick={() => void importContext()}

@@ -406,6 +406,7 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
     'Paragraph',
     'emphasis',
   ]);
+  await dialog.getByText('More options', { exact: true }).click();
   await dialog.getByRole('checkbox', { name: /Demo/ }).check();
   await audit('new-task-dialog');
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -493,7 +494,7 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   const addedProfile = page
     .locator('.repository-card')
     .filter({ has: page.getByRole('heading', { name: 'detected-service', exact: true }) });
-  await addedProfile.getByText('1 configured command', { exact: true }).waitFor();
+  await addedProfile.getByText(/1 required check/).waitFor();
   await addedProfile.getByRole('button', { name: 'Edit detected-service', exact: true }).click();
   dialog = page.getByRole('dialog', { name: 'Edit repository', exact: true });
   await dialog.getByRole('tab', { name: 'Guidance', exact: true }).click();

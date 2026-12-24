@@ -154,7 +154,7 @@ export function Select({
       >
         <span className="select-value">
           {selected?.icon}
-          {displayLabel}
+          <span>{displayLabel}</span>
         </span>
         <span className={`select-caret ${open ? 'is-open' : ''}`}>
           <Icon name="chevron" size={14} />

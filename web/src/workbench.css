@@ -440,17 +440,8 @@ main.page-main:has(> .tasks-page > .task-board-workspace) {
 .task-filters {
   margin-bottom: 12px;
 }
-.repo-icon {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  flex: none;
-  border-radius: var(--radius);
-  background: var(--soft);
-  color: var(--muted);
-}
 .repository-card h2 {
+  display: inline;
   margin: 0;
   font-size: var(--text-md);
   font-weight: 550;
@@ -493,8 +484,13 @@ main.page-main:has(> .tasks-page > .task-board-workspace) {
     gap: 6px 12px;
     padding-block: 8px;
   }
-  .agent-profile-heading {
-    grid-column: 1 / -1;
+  .agent-profile > .agent-enabled {
+    grid-area: 1 / 2;
+    flex-direction: row;
+    justify-content: flex-end;
+  }
+  .agent-profile > .field:has(.model-control) {
+    grid-area: 3 / 1 / auto / -1;
   }
   .agent-profile + .agent-profile {
     border-top: 1px solid var(--line);
@@ -3916,6 +3912,15 @@ a.pr-chip:hover > span {
   white-space: nowrap;
   color: var(--text);
   text-decoration: none;
+}
+@media (max-width: 700px) {
+  .workspace-sizes > li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 12px;
+  }
+  .workspace-sizes small {
+    grid-row: 2;
+  }
 }
 .workspace-sizes a:hover {
   text-decoration: underline;

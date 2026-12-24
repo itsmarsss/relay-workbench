@@ -104,9 +104,10 @@ export function RepositoriesPage({
             <article className="quiet-row repository-card" key={repo.id}>
               <Icon name="repository" size={16} />
               <div className="quiet-copy">
-                <h2>
-                  {repo.name} <code title={repo.path}>{shortPath(repo.path)}</code>
-                </h2>
+                <div>
+                  <h2>{repo.name}</h2>
+                  <code title={repo.path}>{shortPath(repo.path)}</code>
+                </div>
                 <small className="overview-facts">{repositoryFacts(repo)}</small>
               </div>
               <span className="repository-card-actions">

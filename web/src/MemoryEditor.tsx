@@ -231,11 +231,15 @@ export function MemoryEditor({
         Evidence
         <textarea
           rows={2}
+          aria-label="Evidence"
+          aria-describedby="memory-evidence-hint"
           placeholder="Optional source or reason, such as docs/setup.md:12"
           value={draft.evidence}
           onChange={(e) => update({ evidence: e.target.value })}
         />
-        <small>Name repository files by path. Relay flags the memory when one changes.</small>
+        <small id="memory-evidence-hint">
+          Name repository files by path. Relay flags the memory when one changes.
+        </small>
       </label>
       {moving && (
         <p className="memory-move">
