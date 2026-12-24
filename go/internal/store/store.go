@@ -12,6 +12,7 @@ static int relay_bind_text(sqlite3_stmt *stmt, int idx, const char *value, int l
 import "C"
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,6 +41,9 @@ type Store struct {
 	listeners                                       map[chan struct{}]struct{}
 	memoryReviews                                   *memoryReviewIndex
 	projectsVersion                                 string
+	activity                                        map[string]*activityLog
+	notifiedAt                                      time.Time
+	notifyLater                                     *time.Timer
 }
 
 func Open(dir string) (*Store, error) {
@@ -126,7 +130,7 @@ func Open(dir string) (*Store, error) {
 CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, body TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS events_task ON events(task_id, seq);
-CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);` + trackTaskChanges); err != nil {
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);` + eventBlocks + trackTaskChanges); err != nil {
 		_ = s.Close()
 		return nil, err
 	}
@@ -324,43 +328,20 @@ func (s *Store) events(id string, after int64, limit int, backwards bool) ([]jso
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
-	query := "SELECT seq,body FROM events WHERE task_id=? AND seq>? ORDER BY seq LIMIT ?"
-	if backwards {
-		if after == 0 {
-			after = 1<<63 - 1
-		}
-		query = "SELECT seq,body FROM events WHERE task_id=? AND seq<? ORDER BY seq DESC LIMIT ?"
-	}
-	stmt, err := s.prepare(query)
-	if err != nil {
-		return nil, err
-	}
-	defer C.sqlite3_finalize(stmt)
-	if err = s.bind(stmt, 1, id); err != nil {
-		return nil, err
-	}
-	if C.sqlite3_bind_int64(stmt, 2, C.sqlite3_int64(after)) != C.SQLITE_OK || C.sqlite3_bind_int(stmt, 3, C.int(limit)) != C.SQLITE_OK {
-		return nil, s.err()
+	if backwards && after == 0 {
+		after = 1<<63 - 1
 	}
 	events := []json.RawMessage{}
-	for {
-		code := C.sqlite3_step(stmt)
-		if code == C.SQLITE_DONE {
-			break
-		}
-		if code != C.SQLITE_ROW {
-			return nil, s.err()
-		}
-		var entry map[string]json.RawMessage
-		if err = json.Unmarshal([]byte(textColumn(stmt, 1)), &entry); err != nil || entry == nil {
-			return nil, errors.New("invalid stored event JSON")
-		}
-		entry["seq"] = json.RawMessage(strconv.FormatInt(int64(C.sqlite3_column_int64(stmt, 0)), 10))
-		b, err := json.Marshal(entry)
+	err := s.visitEvents(id, after, backwards, func(seq int64, body []byte) (bool, error) {
+		event, err := withSequence(body, seq)
 		if err != nil {
-			return nil, err
+			return false, err
 		}
-		events = append(events, b)
+		events = append(events, event)
+		return len(events) < limit, nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	if backwards {
 		for left, right := 0, len(events)-1; left < right; left, right = left+1, right-1 {
@@ -368,6 +349,22 @@ func (s *Store) events(id string, after int64, limit int, backwards bool) ([]jso
 		}
 	}
 	return events, nil
+}
+
+// withSequence adds an event's position to its stored object. A later key wins over an earlier one.
+func withSequence(body []byte, seq int64) (json.RawMessage, error) {
+	body = bytes.TrimSpace(body)
+	if !json.Valid(body) || body[0] != '{' {
+		return nil, errors.New("invalid stored event JSON")
+	}
+	fields := bytes.TrimSpace(body[1 : len(body)-1])
+	event := make([]byte, 0, len(fields)+32)
+	event = append(append(event, '{'), fields...)
+	if len(fields) > 0 {
+		event = append(event, ',')
+	}
+	event = strconv.AppendInt(append(event, `"seq":`...), seq, 10)
+	return append(event, '}'), nil
 }
 
 var ErrTaskExists = errors.New("task already exists")
@@ -507,12 +504,7 @@ func (s *Store) save(task json.RawMessage, event json.RawMessage, createOnly boo
 		return nil, err
 	}
 	committed = true
-	for ch := range s.listeners {
-		select {
-		case ch <- struct{}{}:
-		default:
-		}
-	}
+	s.notify()
 	return task, nil
 }
 func (s *Store) Subscribe() (<-chan struct{}, func()) {
@@ -596,6 +588,10 @@ func (s *Store) Close() error {
 	defer s.lifecycle.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.notifyLater != nil {
+		s.notifyLater.Stop()
+		s.notifyLater = nil
+	}
 	for ch := range s.listeners {
 		close(ch)
 		delete(s.listeners, ch)

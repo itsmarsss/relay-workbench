@@ -410,3 +410,27 @@ func TestInboxInvalidatesScansAcrossTaskRevisions(t *testing.T) {
 		t.Fatal("the latest decision did not get its own summary")
 	}
 }
+
+func TestInboxNoticesATaskThatStartsWaiting(t *testing.T) {
+	app, db := setup(t)
+	save := func(status string) {
+		raw, _ := json.Marshal(map[string]any{"id": id, "title": "Task", "status": status})
+		if err := db.Save(raw, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		save("running")
+		for range 2 {
+			if items := readInbox(t, app); len(items) != 0 {
+				t.Fatalf("a running task waits on the person: %v", items)
+			}
+		}
+		save("awaiting_final")
+		for range 2 {
+			if items := readInbox(t, app); len(items) != 1 || items[0]["kind"] != "final" {
+				t.Fatalf("missed a task that started waiting: %v", items)
+			}
+		}
+	}
+}

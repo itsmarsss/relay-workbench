@@ -25,6 +25,7 @@ import (
 	"relay.local/relay/internal/steering"
 	"relay.local/relay/internal/store"
 	"relay.local/relay/internal/terminal"
+	"relay.local/relay/internal/upkeep"
 	"relay.local/relay/internal/verification"
 	"relay.local/relay/internal/workflow"
 )
@@ -155,6 +156,7 @@ func run(args []string) (result error) {
 	updates, stopUpdates := context.WithCancel(context.Background())
 	defer stopUpdates()
 	go updater.Loop(updates)
+	go (&upkeep.Upkeep{Store: db, Busy: updater.Busy}).Loop(updates)
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)

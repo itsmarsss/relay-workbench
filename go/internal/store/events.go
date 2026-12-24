@@ -11,13 +11,44 @@ import (
 	"time"
 )
 
+// An agent can print many lines a second, and every open page reads again after a notice.
+const eventNoticeInterval = time.Second
+
 func (s *Store) notify() {
+	s.notifiedAt = time.Now()
+	if s.notifyLater != nil {
+		s.notifyLater.Stop()
+		s.notifyLater = nil
+	}
 	for ch := range s.listeners {
 		select {
 		case ch <- struct{}{}:
 		default:
 		}
 	}
+}
+
+// notifyEvent wakes subscribers for a new event alone. The first is immediate and those close
+// behind share one notice, while a change to a task always goes out at once.
+func (s *Store) notifyEvent() {
+	wait := eventNoticeInterval - time.Since(s.notifiedAt)
+	if wait <= 0 {
+		s.notify()
+		return
+	}
+	if s.notifyLater != nil {
+		return
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(wait, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		// A notice sent meanwhile already covered this event.
+		if s.notifyLater == timer {
+			s.notify()
+		}
+	})
+	s.notifyLater = timer
 }
 
 // NotifyChange wakes subscribers after non-task state changes.
@@ -67,7 +98,7 @@ func (s *Store) Event(id string, raw json.RawMessage) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.notify()
+	s.notifyEvent()
 	return result, nil
 }
 func (s *Store) DeleteTask(id string) error {
@@ -87,6 +118,7 @@ func (s *Store) DeleteTask(id string) error {
 	}()
 	for _, query := range []string{
 		"DELETE FROM events WHERE task_id=?",
+		"DELETE FROM event_blocks WHERE task_id=?",
 		"DELETE FROM tasks WHERE id=?",
 		`DELETE FROM meta WHERE key IN ('notebook:task:'||?1, 'agentmail:task:'||?1, 'terminal:'||?1, 'brief:'||?1, '` + SeenPrefix + `'||?1)
  OR instr(key,'task-agent:'||?1||':')=1`,
@@ -107,6 +139,7 @@ func (s *Store) DeleteTask(id string) error {
 		return err
 	}
 	committed = true
+	delete(s.activity, id)
 	s.notify()
 	return nil
 }

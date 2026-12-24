@@ -3,7 +3,9 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"os"
 	"sort"
 	"sync"
 	"time"
@@ -244,20 +246,66 @@ func object(value any) map[string]any {
 }
 func list(value any) []any { a, _ := value.([]any); return a }
 
+// inboxIdle holds the version of each task last found to wait on nobody. That is most of them, and
+// a task's record can run to a megabyte, so they are not read again until they change.
+type inboxIdle struct {
+	mu       sync.Mutex
+	versions map[string]int
+}
+
+type waitingTask struct {
+	raw       store.Task
+	task      map[string]any
+	decisions []catchup.Decision
+}
+
+func (s *Server) waitingTasks() ([]waitingTask, error) {
+	rows, err := s.store.TaskVersions()
+	if err != nil {
+		return nil, err
+	}
+	idle := &s.inboxIdle
+	idle.mu.Lock()
+	defer idle.mu.Unlock()
+	next, waiting := make(map[string]int, len(rows)), []waitingTask{}
+	for _, row := range rows {
+		if version, ok := idle.versions[row.ID]; ok && version == row.Version {
+			next[row.ID] = version
+			continue
+		}
+		raw, err := s.store.Get(row.ID)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		var task map[string]any
+		if json.Unmarshal(raw, &task) != nil {
+			continue
+		}
+		decisions := catchup.Waiting(task)
+		if len(decisions) == 0 {
+			next[row.ID] = row.Version
+			continue
+		}
+		waiting = append(waiting, waitingTask{raw, task, decisions})
+	}
+	idle.versions = next
+	return waiting, nil
+}
+
 func (s *Server) inboxItems(ctx context.Context) ([]map[string]any, error) {
 	generation, ready := s.inboxDiffs.snapshot()
 	wanted := make(map[inboxDiffKey][]string)
-	rows, err := s.store.All()
+	rows, err := s.waitingTasks()
 	if err != nil {
 		return nil, err
 	}
 	items := []map[string]any{}
 	gates := map[string]map[string]any{}
-	for _, raw := range rows {
-		var task map[string]any
-		if json.Unmarshal(raw, &task) != nil {
-			continue
-		}
+	for _, row := range rows {
+		raw, task := row.raw, row.task
 		id := text(task["id"])
 		var revision string
 		base := func(kind string) map[string]any {
@@ -294,7 +342,7 @@ func (s *Server) inboxItems(ctx context.Context) ([]map[string]any, error) {
 			return nil
 		}
 		// What waits on the person is decided in one place, shared with catch-up.
-		for _, waiting := range catchup.Waiting(task) {
+		for _, waiting := range row.decisions {
 			item, entry := base(waiting.Kind), waiting.Entry
 			item["at"] = stamp(waiting.At, task["updatedAt"])
 			if entry != nil {
