@@ -270,6 +270,8 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   );
 
   // Navigation must reset page scrolling, while data refreshes preserve it.
+  // The window is short so that both pages have somewhere to scroll.
+  await page.setViewportSize({ width: 1512, height: 500 });
   await page.locator('main').evaluate((el) => {
     el.scrollTop = 600;
   });
@@ -286,6 +288,7 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
   if (await page.locator('main').evaluate((el) => el.scrollTop > 0))
     failures.push({ name: 'navigation', issue: 'New page retains old scroll position' });
+  await page.setViewportSize({ width: 1512, height: 982 });
 
   await page.getByRole('button', { name: 'Open Relay agent', exact: true }).click();
   await page.getByRole('dialog', { name: 'Relay agent', exact: true }).waitFor();
