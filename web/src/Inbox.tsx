@@ -64,7 +64,10 @@ function Confirmation({ item, onDone }: { item: InboxItem; onDone: () => void })
   const [selected, setSelected] = useState(() => items.map((row) => row.taskId)),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
-  async function decide(decision: 'allow' | 'remember' | 'deny', scope?: AskScope) {
+  async function decide(
+    decision: 'allow' | 'remember' | 'trust' | 'deny',
+    { scope, trust }: { scope?: AskScope; trust?: string } = {},
+  ) {
     setBusy(true);
     setError('');
     try {
@@ -72,6 +75,7 @@ function Confirmation({ item, onDone }: { item: InboxItem; onDone: () => void })
         approvalId: approval.id,
         decision,
         ...(scope ? { scope } : {}),
+        ...(trust ? { trust } : {}),
         ...(items.length > 1 && decision !== 'deny' ? { selected } : {}),
       });
       onDone();
@@ -114,7 +118,8 @@ function Confirmation({ item, onDone }: { item: InboxItem; onDone: () => void })
           <ScopeButtons
             approval={approval}
             disabled={busy}
-            onRemember={(scope) => void decide('remember', scope)}
+            onRemember={(scope) => void decide('remember', { scope })}
+            onTrust={(trust) => void decide('trust', { trust })}
           />
         )}
         <button

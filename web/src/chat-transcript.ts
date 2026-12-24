@@ -27,6 +27,8 @@ export type Approval = {
   steps?: AskStep[];
   // How widely steps like these may be let through for a while; none for one that always asks.
   scopes?: AskScope[];
+  // The command the person may stop being asked about, exactly as Relay would save it.
+  trust?: string;
   createdAt: string;
   decidedAt?: string;
 };

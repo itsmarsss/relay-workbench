@@ -26,8 +26,8 @@ export type TranscriptMessage = {
 };
 export type Decide = (
   approval: Approval,
-  decision: 'allow' | 'remember' | 'deny',
-  more?: { reason?: string; selected?: string[]; scope?: AskScope },
+  decision: 'allow' | 'remember' | 'trust' | 'deny',
+  more?: { reason?: string; selected?: string[]; scope?: AskScope; trust?: string },
 ) => Promise<void>;
 
 function pretty(value: unknown) {
@@ -168,13 +168,17 @@ export function ConfirmCard({
     [asking, setAsking] = useState(false),
     [busy, setBusy] = useState(false),
     [selected, setSelected] = useState(() => items.map((item) => item.taskId));
-  async function decide(decision: 'allow' | 'remember' | 'deny', scope?: AskScope) {
+  async function decide(
+    decision: 'allow' | 'remember' | 'trust' | 'deny',
+    { scope, trust }: { scope?: AskScope; trust?: string } = {},
+  ) {
     setBusy(true);
     try {
       await onDecide(approval, decision, {
         reason: decision === 'deny' ? reason : undefined,
         selected: items.length > 1 && decision !== 'deny' ? selected : undefined,
         scope,
+        trust,
       });
     } finally {
       setBusy(false);
@@ -247,7 +251,8 @@ export function ConfirmCard({
           <ScopeButtons
             approval={approval}
             disabled={busy}
-            onRemember={(scope) => void decide('remember', scope)}
+            onRemember={(scope) => void decide('remember', { scope })}
+            onTrust={(trust) => void decide('trust', { trust })}
           />
         )}
         <button

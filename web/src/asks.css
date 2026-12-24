@@ -115,3 +115,29 @@
 .remembered-permissions small {
   color: var(--muted);
 }
+.trust-command code {
+  overflow-wrap: anywhere;
+}
+.trusted-actions,
+.trusted-add {
+  display: flex;
+  gap: 8px;
+}
+.remembered-permissions li > .trusted-actions {
+  display: flex;
+  flex: none;
+}
+.remembered-permissions button {
+  flex: none;
+  white-space: nowrap;
+}
+.remembered-permissions code {
+  overflow-wrap: anywhere;
+}
+.remembered-permissions input {
+  flex: 1;
+  min-width: 0;
+}
+.remembered-permissions ul + .trusted-add {
+  margin-top: 8px;
+}

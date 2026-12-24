@@ -36,7 +36,7 @@ func TestATrustedCommandKeepsEveryOtherReasonToAsk(t *testing.T) {
 	entries := []string{"tool", "tool report", "tool release", "tool pr", "tool cache warmup"}
 	for _, command := range []string{
 		// Changes elsewhere, in the subcommand, its words, options or values.
-		"tool pr create", "tool pr submit 3", "tool release publish", "tool report --publish", "tool report create", "tool report --mode x delete", "tool pr comment 3", "tool pr approve", "tool pr merge 3",
+		"tool pr create", "tool pr submit 3", "tool release publish", "tool report --publish", "tool report create", "tool report --mode x delete", "tool pr comment 3", "tool pr approve", "tool pr merge 3", "tool pr ready 3", "tool pr label 3 x", "tool job schedule",
 		"tool report --force", "tool report -X POST", "tool report --method=DELETE", "tool report --data x", "tool deploy", "tool deploy --help",
 		// Another command inside it.
 		"tool report -- git push", "tool report -c 'git push origin x'", "tool report 'gh pr create'", "tool exec git status", "tool run x",

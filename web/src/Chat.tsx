@@ -322,7 +322,11 @@ export function ChatPanel({
       .then(chat.refresh)
       .catch(() => {});
   }
-  const decide: Decide = async (approval, decision, { reason, selected: chosen, scope } = {}) => {
+  const decide: Decide = async (
+    approval,
+    decision,
+    { reason, selected: chosen, scope, trust } = {},
+  ) => {
     if (!current) return;
     try {
       await mutation.run(`/api/chats/${current.id}/permission`, {
@@ -330,6 +334,7 @@ export function ChatPanel({
         decision,
         ...(reason ? { reason } : {}),
         ...(scope ? { scope } : {}),
+        ...(trust ? { trust } : {}),
         ...(chosen ? { selected: chosen } : {}),
       });
       follow.current = true;

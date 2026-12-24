@@ -106,18 +106,18 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   return;
  }
  const request=input.slice(input.lastIndexOf('REQUEST:'));
- if(/(PUSH|CLEAN)-TEST/.test(request)){
+ if(/(PUSH|CLEAN|TOOL)-TEST/.test(request)){
   // An operator turn that pushes: ask Relay's PreToolUse hook (from --settings) first, as Claude does.
   const settings=JSON.parse(process.argv[process.argv.indexOf('--settings')+1]);
   const hook=settings.hooks.PreToolUse[0].hooks[0].command;
-  const call={type:'tool_use',id:'push-'+Date.now(),name:'Bash',input:{command:request.includes('CLEAN')?'rm -r node_modules':'git push origin feature'}};
+  const call={type:'tool_use',id:'push-'+Date.now(),name:'Bash',input:{command:request.includes('CLEAN')?'rm -r node_modules':request.includes('TOOL')?'fixturetool report --fast':'git push origin feature'}};
   console.log(JSON.stringify({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'Working on it.'}}}));
   console.log(JSON.stringify({type:'assistant',message:{content:[call]}}));
   const {spawnSync}=require('node:child_process');
   const out=spawnSync('/bin/sh',['-c',hook],{input:JSON.stringify({hook_event_name:'PreToolUse',tool_name:'Bash',tool_input:call.input,tool_use_id:call.id,cwd:process.cwd()}),encoding:'utf8'}).stdout.trim();
   const denied=out?JSON.parse(out).hookSpecificOutput.permissionDecisionReason:'';
   console.log(JSON.stringify({type:'user',message:{content:[{type:'tool_result',tool_use_id:call.id,content:denied||'pushed',is_error:!!denied}]}}));
-  console.log(JSON.stringify({type:'result',is_error:false,result:(request.includes('CLEAN')?'Cleanup ':'Push ')+(denied?'denied: '+denied:'allowed.')}));
+  console.log(JSON.stringify({type:'result',is_error:false,result:(request.includes('CLEAN')?'Cleanup ':request.includes('TOOL')?'Report ':'Push ')+(denied?'denied: '+denied:'allowed.')}));
   return;
  }
  console.log(JSON.stringify({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'Streaming answer'}}}));
@@ -126,10 +126,17 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
 });`,
     { mode: 0o700 },
   );
+  // A program Relay has no rules for.
+  await mkdir(join(directory, 'bin'));
+  await writeFile(join(directory, 'bin', 'fixturetool'), '#!/bin/sh\n', { mode: 0o700 });
   server = spawn(
     binary,
     ['--data-dir', join(directory, 'state'), '--web-dir', resolve('dist'), '--port', String(port)],
-    { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] },
+    {
+      cwd: root,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, PATH: join(directory, 'bin') + ':' + process.env.PATH },
+    },
   );
   for (const stream of [server.stdout, server.stderr]) stream.on('data', (d) => (output += d));
   await until(async () => (await fetch(origin + '/api/health')).ok, 'server');
@@ -801,6 +808,48 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   await clean.getByRole('button', { name: 'Deny', exact: true }).click();
   await clean.getByRole('button', { name: 'Deny with reason', exact: true }).click();
   await page.getByText(/Cleanup denied/).waitFor();
+  // A program Relay does not know: one click stops the question for exactly this command.
+  const report = page.getByRole('group', { name: 'Confirm: fixturetool report', exact: true });
+  await operatorInput.fill('TOOL-TEST once');
+  await operatorInput.press('Enter');
+  await report
+    .getByRole('button', { name: 'Don’t ask again for fixturetool report', exact: true })
+    .waitFor();
+  await capture(page, 'trust-command');
+  await report.getByRole('button', { name: /^Don’t ask again/ }).click();
+  await page.getByText('Report allowed.', { exact: true }).waitFor();
+  await operatorInput.fill('TOOL-TEST again');
+  await operatorInput.press('Enter');
+  await until(
+    async () => (await page.getByText('Report allowed.', { exact: true }).count()) === 2,
+    'trusted command',
+  );
+  assert.equal(await report.count(), 0, 'A trusted command does not ask again');
+  await page.goto(origin + '/#settings');
+  await page.getByRole('button', { name: 'Edit fixturetool report', exact: true }).click();
+  const change = page.getByRole('textbox', { name: 'Change fixturetool report', exact: true });
+  await change.fill('fixturetool publish');
+  await change.press('Enter');
+  await page.getByText(/looks like it changes something elsewhere/).waitFor();
+  await change.fill('fixturetool summary');
+  await change.press('Enter');
+  await page
+    .getByRole('textbox', { name: 'Command to trust', exact: true })
+    .fill('fixturetool totals');
+  await page.getByRole('button', { name: 'Remove fixturetool summary', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('button', { name: 'Remove fixturetool totals', exact: true }).waitFor();
+  await page
+    .getByRole('textbox', { name: 'Command to trust', exact: true })
+    .scrollIntoViewIfNeeded();
+  await capture(page, 'trusted-commands');
+  await page.getByRole('button', { name: 'Remove fixturetool summary', exact: true }).click();
+  await page.getByRole('button', { name: 'Remove fixturetool totals', exact: true }).click();
+  await until(
+    async () =>
+      (await (await fetch(origin + '/api/permissions', { headers })).json()).trusted.length === 0,
+    'an empty list',
+  );
   // Decisions: plans waiting for approval are in the inbox with their recommendation inline.
   const taskState = async (id) => (await (await fetch(origin + '/api/tasks/' + id)).json()).status;
   const batch = [];

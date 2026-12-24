@@ -27,16 +27,18 @@ export function AskSteps({ approval }: { approval: Approval }) {
   );
 }
 
-// The wider answers a step may have. One that leaves this machine, deletes work or takes a
-// decision offers none.
+// The wider answers a step may have: for a while, or for good when the only question is a program
+// Relay does not know. One that leaves this machine, deletes work or takes a decision offers none.
 export function ScopeButtons({
   approval,
   disabled,
   onRemember,
+  onTrust,
 }: {
   approval: Approval;
   disabled: boolean;
   onRemember: (scope: AskScope) => void;
+  onTrust: (command: string) => void;
 }) {
   return (
     <>
@@ -45,6 +47,17 @@ export function ScopeButtons({
           {scopeLabels[scope]}
         </button>
       ))}
+      {approval.trust && (
+        <button
+          type="button"
+          className="trust-command"
+          disabled={disabled}
+          title={`Saves “${approval.trust}” in Settings. Relay still asks when it would send, publish or delete something.`}
+          onClick={() => onTrust(approval.trust!)}
+        >
+          Don’t ask again for <code>{approval.trust}</code>
+        </button>
+      )}
     </>
   );
 }
@@ -76,7 +89,7 @@ export function AskBar({
     shown.current = { id: approval?.id || '', at: Date.now() };
     setError('');
   }, [approval?.id]);
-  async function answer(decision: 'allow' | 'deny') {
+  async function answer(decision: 'allow' | 'deny' | 'trust') {
     if (!item || !approval || !quick || busy) return;
     setBusy(true);
     setError('');
@@ -84,6 +97,7 @@ export function AskBar({
       await request(`/api/chats/${item.chatId}/permission`, bootstrap?.token, {
         approvalId: approval.id,
         decision,
+        ...(decision === 'trust' ? { trust: approval.trust } : {}),
       });
       setDone((ids) => [...ids.slice(-50), approval.id]);
     } catch (failure) {
@@ -163,6 +177,12 @@ export function AskBar({
             >
               Deny {shortcuts && <kbd aria-hidden="true">D</kbd>}
             </button>
+            <ScopeButtons
+              approval={{ ...approval, scopes: [] }}
+              disabled={busy}
+              onRemember={() => {}}
+              onTrust={() => void answer('trust')}
+            />
           </>
         )}
         <button type="button" className={quick ? 'text-button' : 'primary'} onClick={onOpen}>
@@ -227,6 +247,111 @@ export function RememberedPermissions() {
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+// TrustedCommands is the person's own list of commands Relay stops asking about only because it
+// does not know them. Every change is saved at once, apart from the other settings.
+export function TrustedCommands() {
+  const { data, error, refresh } = useResource<{ trusted: string[] }>('/api/permissions');
+  const mutation = useMutation();
+  const [draft, setDraft] = useState(''),
+    [editing, setEditing] = useState<{ from: string; to: string } | null>(null);
+  const rows = data?.trusted || [];
+  async function save(body: { trust?: string; untrust?: string }) {
+    try {
+      await mutation.run('/api/permissions', body);
+      await refresh();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  async function add() {
+    if (draft.trim() && (await save({ trust: draft.trim() }))) setDraft('');
+  }
+  async function change() {
+    if (!editing?.to.trim()) return;
+    const same = editing.to.trim() === editing.from;
+    if (same || (await save({ untrust: editing.from, trust: editing.to.trim() }))) setEditing(null);
+  }
+  return (
+    <div className="remembered-permissions">
+      {error && <Notice>{error}</Notice>}
+      {mutation.error && <Notice>{mutation.error}</Notice>}
+      {!!rows.length && (
+        <ul>
+          {rows.map((row) => (
+            <li key={row}>
+              {editing?.from === row ? (
+                <>
+                  <input
+                    autoFocus
+                    aria-label={`Change ${row}`}
+                    spellCheck={false}
+                    value={editing.to}
+                    onChange={(e) => setEditing({ from: row, to: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void change();
+                      }
+                      if (e.key === 'Escape') {
+                        e.stopPropagation();
+                        setEditing(null);
+                      }
+                    }}
+                  />
+                  <button type="button" disabled={mutation.busy} onClick={() => void change()}>
+                    Save
+                  </button>
+                </>
+              ) : (
+                <>
+                  <code>{row}</code>
+                  <span className="trusted-actions">
+                    <button
+                      type="button"
+                      aria-label={`Edit ${row}`}
+                      disabled={mutation.busy}
+                      onClick={() => setEditing({ from: row, to: row })}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${row}`}
+                      disabled={mutation.busy}
+                      onClick={() => void save({ untrust: row })}
+                    >
+                      Remove
+                    </button>
+                  </span>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="trusted-add">
+        <input
+          aria-label="Command to trust"
+          placeholder="tool report"
+          spellCheck={false}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void add();
+            }
+          }}
+        />
+        <button type="button" disabled={mutation.busy || !draft.trim()} onClick={() => void add()}>
+          Add
+        </button>
+      </div>
     </div>
   );
 }

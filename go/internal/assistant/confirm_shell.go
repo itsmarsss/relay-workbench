@@ -202,7 +202,7 @@ var (
 	}
 	outwardWords = set(`publish unpublish deploy release push upload ship submit merge comment post send announce notify promote rollback login logout approve review reply close reopen create delete remove destroy apply invite transfer yank tweet email`)
 	// unknownWrites are more of these, for a program Relay does not know.
-	unknownWrites = set(`edit cancel archive enable disable trigger rerun retry rename assign resolve share mark register enqueue dequeue land unland update add put insert replace grant revoke rotate rollout sync purge wipe drop`)
+	unknownWrites = set(`edit cancel archive enable disable trigger rerun retry rename assign resolve share mark register enqueue dequeue land unland update add put insert replace grant revoke rotate rollout sync purge wipe drop ready draft label request react subscribe accept reject abandon schedule launch provision scale dispatch requeue`)
 	// Folders tools make again when they need them.
 	generatedFolders = set(`node_modules __pycache__ .pytest_cache .mypy_cache .ruff_cache .turbo .next .nuxt .parcel-cache .nyc_output htmlcov .tox .gradle`)
 )
