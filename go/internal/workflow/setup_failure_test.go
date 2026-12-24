@@ -9,11 +9,11 @@ import (
 
 // A setup program that cannot be found is named, with what to do about it.
 func TestSetupFailureNamesAMissingCommand(t *testing.T) {
-	err := setupFailure("world", "/nix/store/gone-nodejs/bin/node", nil, 127, "")
-	if !strings.Contains(err.Error(), "/nix/store/gone-nodejs/bin/node") || !strings.Contains(err.Error(), "command not found") {
+	err := setupFailure("app", "/opt/tools/gone-nodejs/bin/node", nil, 127, "")
+	if !strings.Contains(err.Error(), "/opt/tools/gone-nodejs/bin/node") || !strings.Contains(err.Error(), "command not found") {
 		t.Fatal(err)
 	}
-	if err := setupFailure("world", "node", []string{"install.js"}, 2, ""); err.Error() != "Setup for world failed: `node install.js` exited 2" {
+	if err := setupFailure("app", "node", []string{"install.js"}, 2, ""); err.Error() != "Setup for app failed: `node install.js` exited 2" {
 		t.Fatal(err)
 	}
 }
@@ -43,13 +43,13 @@ func TestMovedSetupCommandRunsFromPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
-	if got, found := movedCommand("/nix/store/gone-tool/bin/relay-moved-tool"); !found || got != program {
+	if got, found := movedCommand("/opt/tools/gone-tool/bin/relay-moved-tool"); !found || got != program {
 		t.Fatalf("moved command resolved to %q, %v", got, found)
 	}
 	if got, found := movedCommand(program); !found || got != program {
 		t.Fatalf("existing command changed to %q, %v", got, found)
 	}
-	if got, found := movedCommand("/nix/store/gone-tool/bin/relay-missing-tool"); found || got != "/nix/store/gone-tool/bin/relay-missing-tool" {
+	if got, found := movedCommand("/opt/tools/gone-tool/bin/relay-missing-tool"); found || got != "/opt/tools/gone-tool/bin/relay-missing-tool" {
 		t.Fatalf("missing command resolved to %q, %v", got, found)
 	}
 	if got, found := movedCommand("relay-missing-tool"); !found || got != "relay-missing-tool" {

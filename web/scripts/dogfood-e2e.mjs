@@ -308,7 +308,7 @@ try {
     body: JSON.stringify({
       name: 'Live work launch',
       goal: 'Keep busy work visible',
-      owner: 'River',
+      owner: 'Robin',
       teams: ['Team Blue'],
       people: ['Lee'],
       notes: 'Release window Thursday',
