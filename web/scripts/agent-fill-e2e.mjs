@@ -52,6 +52,9 @@ function mockProvider() {
       window.modelRequests++;
       return Response.json({ codex: { models: [] } });
     }
+    // The new task form reads the skills a task can require.
+    if (request.method === 'GET' && request.url === 'http://fixture.invalid/api/skills')
+      return Response.json({ entries: [], proposals: [], defaultStyle: '' });
     const call = {
       path: request.url,
       method: request.method,

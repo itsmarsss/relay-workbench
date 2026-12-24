@@ -68,7 +68,7 @@ export function TaskSkills({
             : 'Your instructions and skills reach each stage they fit.'}
         </p>
       )}
-      {next.data && (
+      {Array.isArray(next.data?.required) && (
         <SkillPicker
           value={next.data.required}
           repositories={repositories}
