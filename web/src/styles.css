@@ -3038,7 +3038,12 @@ body:has(dialog[open]) .main-shell > main {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding: 12px;
   min-width: 0;
+}
+/* The tab panel around it already has the padding; a deck pane has none. */
+.task-detail-panel > .terminal-panel {
+  padding: 0;
 }
 .live-terminal-screen {
   height: clamp(260px, 55vh, 650px);
