@@ -232,8 +232,8 @@ function fixture(testSource) {
     fs.writeFileSync('queue.test.mjs', testSource);
     handoff.files.push('queue.test.mjs');
   }
-  if (input.includes('SUPERVISED VERIFICATION:')) {
-    const helper = JSON.parse(input.slice(input.lastIndexOf('\n') + 1));
+  if (input.includes('SUPERVISED CHECKS')) {
+    const helper = JSON.parse(input.split('\n').find((line) => line.startsWith('{"arguments":')));
     const cwd = fs.realpathSync(process.cwd()),
       command = process.execPath,
       args = ['--test', 'queue.test.mjs'];

@@ -114,7 +114,7 @@ const { spawnSync } = require('node:child_process');
 const prompt = fs.readFileSync(0, 'utf8');
 const handoff = ${JSON.stringify(handoff)};
 const debugging = prompt.includes('You are a debugger.');
-if (prompt.includes('You are the follow-up working agent')) { handoff.followUpAction = 'complete'; handoff.summary = 'Follow-up answered from retained workspace'; }
+if (prompt.includes('You are the follow-up agent for a task')) { handoff.followUpAction = 'complete'; handoff.summary = 'Follow-up answered from retained workspace'; }
 const diagnosis = prompt.includes('"title":"Needs diagnosis"');
 const decision = prompt.includes('"title":"Needs decision"');
 if (debugging && (diagnosis || decision)) spawnSync('/bin/sleep', ['1']);
@@ -132,13 +132,13 @@ if (prompt.includes('"title":"Provider blip"') && !fs.existsSync(blip)) {
   process.stderr.write('Error: stream disconnected before completion: 529 Overloaded\\n');
   process.exit(3);
 }
-if (prompt.includes('"title":"Malformed reply"') && prompt.includes('Investigate the issue')) {
+if (prompt.includes('"title":"Malformed reply"') && prompt.includes('Find out what is true before anyone plans this task')) {
   console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'I looked into it and everything is fine.' } }));
   process.exit(0);
 }
 if (prompt.includes('Implement the approved approach')) fs.writeFileSync('source.txt', fs.existsSync(process.env.RELAY_E2E_MARKER + '.rework') ? 'implemented\\nreview feedback addressed\\n' : 'implemented\\n');
-if (prompt.includes('SUPERVISED VERIFICATION:')) {
-  const helper = JSON.parse(prompt.slice(prompt.lastIndexOf('\\n') + 1));
+if (prompt.includes('SUPERVISED CHECKS')) {
+  const helper = JSON.parse(prompt.split('\\n').find((line) => line.startsWith('{"arguments":')));
   const cwd = fs.realpathSync(process.cwd());
   const command = process.execPath;
   const repair = prompt.includes('"title":"Repair loop"');
