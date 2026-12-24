@@ -383,6 +383,18 @@ func (s *Store) InsertTask(task json.RawMessage, event json.RawMessage) (json.Ra
 	return s.save(task, event, true, nil)
 }
 
+// InsertTaskWithMeta is InsertTask that saves metadata in the same transaction.
+func (s *Store) InsertTaskWithMeta(task, event json.RawMessage, writes map[string]string) (json.RawMessage, error) {
+	return s.save(task, event, true, func(string) error {
+		for key, value := range writes {
+			if err := s.setMeta(key, value); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // InsertLinkedTask commits the draft, its event and its project membership together.
 // The callback runs inside the transaction and must not call the store.
 func (s *Store) InsertLinkedTask(task, event json.RawMessage, key string, link func(string, string) (string, error)) (json.RawMessage, error) {

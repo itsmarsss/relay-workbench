@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"relay.local/relay/internal/brief"
 	"relay.local/relay/internal/harness"
 	"relay.local/relay/internal/store"
 	"relay.local/relay/internal/task"
+	"relay.local/relay/internal/tasksummary"
 	"relay.local/relay/internal/workspace"
 )
 
@@ -76,12 +78,12 @@ func (c *Coordinator) ForkCheckpoint(ctx context.Context, sourceID string, body 
 	value["fork"] = map[string]any{"sourceTaskId": sourceID, "checkpointId": saved.ID, "sourceAttemptId": saved.AttemptID, "mode": mode, "at": nowCheckpoint()}
 	value["checkpointRestore"] = map[string]any{"status": "preparing"}
 	value["status"] = "paused"
-	for _, key := range []string{"memorySnapshot", "omittedMemories", "verifiedFingerprint", "reviewedFingerprint", "acceptedFingerprint", "publicationRecovery", "publication", "publicationMonitor", "delivery", "deliveryRuns", "feedback", "feedbackHandled", "feedbackAutomation", "automation", "currentRun", "error", "loopGuard", "executionBudget", "terminal", "terminalControl", "nativeSession", "updatedSinceVerification", "manualReturn"} {
+	for _, key := range []string{"memorySnapshot", "omittedMemories", "verifiedFingerprint", "reviewedFingerprint", "acceptedFingerprint", "publicationRecovery", "publication", "publicationMonitor", "delivery", "deliveryRuns", "feedback", "feedbackHandled", "feedbackAutomation", "automation", "currentRun", "error", "loopGuard", "executionBudget", "terminal", "terminalControl", "nativeSession", "updatedSinceVerification", "manualReturn", "statusOverride", "interruption", "touchedAt"} {
 		delete(value, key)
 	}
 	value["round"], value["repositoryCursor"] = float64(0), float64(0)
 	for _, entry := range append([]map[string]any{value}, taskRepositoriesForFork(value)...) {
-		for _, key := range []string{"workspaceRoot", "workspace", "branch", "baseCommit", "workspaceHead", "workspaceDraft", "setupCompleted", "acceptedFingerprint", "publication", "delivery", "publicationMonitor", "feedback", "feedbackAutomation", "feedbackHandled", "publishPlan", "remoteBranch", "branchUpdate", "pushUpdate", "pushedFingerprint"} {
+		for _, key := range []string{"workspaceRoot", "workspace", "branch", "baseCommit", "workspaceHead", "workspaceDraft", "setupCompleted", "acceptedFingerprint", "publication", "delivery", "publicationMonitor", "feedback", "feedbackAutomation", "feedbackHandled", "publishPlan", "remoteBranch", "branchUpdate", "pushUpdate", "pushedFingerprint", "pullRequestLink"} {
 			delete(entry, key)
 		}
 		if profile := object(entry["repository"]); profile["strategy"] == "attach" {
@@ -89,7 +91,7 @@ func (c *Coordinator) ForkCheckpoint(ctx context.Context, sourceID string, body 
 		}
 	}
 	history := []any{}
-	for _, item := range array(source["attempts"]) {
+	for _, item := range tasksummary.Runs(source["attempts"]) {
 		old := object(item)
 		attempt := map[string]any{"inherited": true, "originTaskId": sourceID}
 		for _, key := range []string{"id", "stage", "status", "harness", "role", "round", "repositoryId", "startedAt", "finishedAt", "handoff", "fingerprint", "parentAttemptId", "relation"} {
@@ -149,7 +151,7 @@ func (c *Coordinator) ForkCheckpoint(ctx context.Context, sourceID string, body 
 	if err != nil {
 		return nil, err
 	}
-	if _, err = c.store.InsertTask(raw, mustJSON(map[string]any{"type": "fork", "source": "relay", "summary": "Restoring a separate continuation from " + saved.Stage + ".", "sourceTaskId": sourceID, "checkpointId": saved.ID})); err != nil {
+	if _, err = c.store.InsertTaskWithMeta(raw, mustJSON(map[string]any{"type": "fork", "source": "relay", "summary": "Restoring a separate continuation from " + saved.Stage + ".", "sourceTaskId": sourceID, "checkpointId": saved.ID}), c.inheritedBrief(sourceID, id, saved.At)); err != nil {
 		return nil, err
 	}
 	jobCtx, cancel := context.WithCancel(context.Background())
@@ -162,6 +164,21 @@ func (c *Coordinator) ForkCheckpoint(ctx context.Context, sourceID string, body 
 	value["taskRevision"] = store.TaskRevision(returned)
 	return value, nil
 }
+
+// inheritedBrief is the write that gives a continuation what the earlier task learned. A brief that
+// cannot be read is left out: it must not stop the continuation.
+func (c *Coordinator) inheritedBrief(sourceID, id, until string) map[string]string {
+	row, _, err := brief.Read(c.store, sourceID)
+	if err != nil {
+		return nil
+	}
+	notes, found := brief.Inherit(row, sourceID, until)
+	if !found {
+		return nil
+	}
+	return map[string]string{brief.Key(id): string(mustJSON(notes))}
+}
+
 func truncateTitle(value string) string {
 	r := []rune(value)
 	if len(r) > 210 {

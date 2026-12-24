@@ -11,7 +11,9 @@ import (
 	"path/filepath"
 	"relay.local/relay/internal/workspace"
 	"testing"
+	"time"
 
+	"relay.local/relay/internal/brief"
 	"relay.local/relay/internal/store"
 )
 
@@ -65,6 +67,20 @@ func TestCheckpointContinuationPreservesIndexAndDirtySource(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "file.txt"), []byte("later edits\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	learn := func(update map[string]any, at time.Time) {
+		t.Helper()
+		if _, err := brief.Update(db, id, update, brief.Author{Stage: "investigate"}, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	learn(map[string]any{"state": "Halfway", "facts": []any{"The parser drops NOT"}, "questions": []any{"Keep the flag?"}}, time.Now().Add(-time.Hour))
+	learn(map[string]any{"facts": []any{"The new helper is in new.txt"}, "ruledOut": []any{map[string]any{"text": "A cache bug", "why": "the cache is off"}}}, time.Now().Add(time.Hour))
+	// Where the earlier task was put on the board, and its pull request, say nothing about this one.
+	object(rows[2].Snapshot)["statusOverride"] = map[string]any{"value": "completed", "lane": "done"}
+	object(rows[2].Snapshot)["pullRequestLink"] = map[string]any{"url": "https://example.test/pull/7", "state": "merged"}
+	if err = db.SetMeta("checkpoints:"+id, string(mustJSON(rows))); err != nil {
+		t.Fatal(err)
+	}
 	body := revisionBody(t, db, id)
 	body["checkpointId"], body["stage"] = rows[2].ID, "approach"
 	fork, err := c.ForkCheckpoint(context.Background(), id, body)
@@ -80,6 +96,16 @@ func TestCheckpointContinuationPreservesIndexAndDirtySource(t *testing.T) {
 	}
 	if continued["chosenApproach"] != nil || continued["verifiedFingerprint"] != nil || continued["reviewedFingerprint"] != nil || continued["automation"] != nil {
 		t.Fatal("stale approval or verification inherited")
+	}
+	if continued["statusOverride"] != nil || continued["pullRequestLink"] != nil {
+		t.Fatal("the earlier task's board place or pull request was inherited")
+	}
+	notes, _, err := brief.Read(db, forkID)
+	if err != nil || notes.State != "" || len(notes.Questions) != 0 || len(notes.Facts) != 1 || len(notes.RuledOut) != 1 {
+		t.Fatalf("carried brief: %#v %v", notes, err)
+	}
+	if fact, ruled := notes.Facts[0], notes.RuledOut[0]; fact.Text != "The parser drops NOT" || fact.FromTask != id || ruled.Why != "the cache is off" || ruled.FromTask != id {
+		t.Fatalf("carried notes: %#v", notes)
 	}
 	for path, expected := range map[string]string{filepath.Join(newRoot, "file.txt"): "unstaged\n", filepath.Join(newRoot, "new.txt"): "untracked\n", filepath.Join(root, "file.txt"): "later edits\n", filepath.Join(source, "file.txt"): "local changes\n"} {
 		got, err := os.ReadFile(path)

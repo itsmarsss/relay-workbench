@@ -9,6 +9,8 @@ export type Note = {
   why?: string;
   at: string;
   stage?: string;
+  // The task this one continues, for a note carried over from it.
+  fromTask?: string;
 };
 export type Decision = {
   id?: string;

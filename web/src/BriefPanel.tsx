@@ -56,6 +56,11 @@ function Notes({ notes, detail }: { notes: Note[]; detail: 'evidence' | 'why' })
         <li key={note.id}>
           {note.text}
           {note[detail] && <small>{note[detail]}</small>}
+          {note.fromTask && (
+            <small>
+              From <a href={`#task/${note.fromTask}/overview`}>the earlier task</a>
+            </small>
+          )}
         </li>
       )}
     </Few>

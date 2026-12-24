@@ -63,3 +63,39 @@ func TestViewDerivesWhatThePersonDecided(t *testing.T) {
 		t.Fatalf("decisions: %#v", view.Decisions)
 	}
 }
+
+func TestContinuationCarriesWhatWasLearned(t *testing.T) {
+	early, late := at, at.Add(2*time.Hour)
+	row, _ := Apply(empty(), update(t, `{"state":"Halfway","facts":["Early"],"ruledOut":["One"],"decisions":["Use tabs"],"questions":["Which?"]}`), Author{"investigate", "run-1"}, early)
+	row, _ = Apply(row, update(t, `{"facts":["Late"],"ruledOut":["Two"]}`), Author{"implement", "run-2"}, late)
+	next, ok := Inherit(row, "first", at.Add(time.Hour).Format("2006-01-02T15:04:05.000Z"))
+	if !ok || next.State != "" || len(next.Decisions)+len(next.Questions) != 0 || len(next.Facts) != 1 || next.Facts[0].Text != "Early" || len(next.RuledOut) != 2 || next.RuledOut[1].FromTask != "first" {
+		t.Fatalf("carried: %#v", next)
+	}
+	if row.Facts[0].FromTask != "" {
+		t.Fatal("the earlier task's brief changed")
+	}
+
+	// It is stored like any brief, and new notes get ids of their own.
+	data, _ := json.Marshal(next)
+	next, err := Decode(string(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, _ = Apply(next, update(t, `{"facts":["New"]}`), Author{"plan", "run-3"}, late)
+	ids := map[string]bool{}
+	for _, note := range append(append([]Note{}, next.Facts...), next.RuledOut...) {
+		ids[note.ID] = true
+	}
+	if len(ids) != 4 || next.Facts[1].FromTask != "" {
+		t.Fatalf("ids: %#v", next)
+	}
+	// A continuation of the continuation still names where a note was learned.
+	again, _ := Inherit(next, "second", "")
+	if again.Facts[0].FromTask != "first" || again.Facts[1].FromTask != "second" {
+		t.Fatalf("origin lost: %#v", again.Facts)
+	}
+	if _, ok = Inherit(empty(), "first", ""); ok {
+		t.Fatal("an empty brief was carried over")
+	}
+}
