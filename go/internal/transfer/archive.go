@@ -23,7 +23,8 @@ import (
 	"relay.local/relay/internal/workspace"
 )
 
-const MaxBytes int64 = 512 * 1024 * 1024
+// MaxBytes bounds an archive before compression. Six weeks of use reached 2 GB of history.
+const MaxBytes int64 = 16 * 1024 * 1024 * 1024
 
 type Manifest struct {
 	Format    string            `json:"format"`
@@ -145,7 +146,7 @@ func export(ctx context.Context, root string, config []byte, w io.Writer, record
 		total += info.Size()
 		if total > MaxBytes-2*1024*1024-int64(len(names))*1024 {
 			input.Close()
-			return errors.New("archive exceeds 512 MB; archive older tasks separately")
+			return errors.New("archive exceeds 16 GB")
 		}
 		if err = archive.WriteHeader(&tar.Header{Name: name, Mode: 0600, Size: info.Size(), Typeflag: tar.TypeReg}); err != nil {
 			input.Close()
@@ -223,7 +224,7 @@ func Restore(ctx context.Context, r io.Reader, destination string) error {
 		}
 		total += header.Size
 		if total > MaxBytes || limited.N <= 0 {
-			return errors.New("archive exceeds 512 MB")
+			return errors.New("archive exceeds 16 GB")
 		}
 		if strings.HasPrefix(name, "attachments/") && header.Size > attachments.MaxBytes {
 			return errors.New("image exceeds limit")

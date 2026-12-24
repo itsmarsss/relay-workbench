@@ -57,7 +57,7 @@ func run(args []string) (result error) {
 		if err != nil || !info.Mode().IsRegular() {
 			return errors.New("import archive must be a regular file")
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
 		return transfer.Restore(ctx, io.LimitReader(input, transfer.MaxBytes+1), *dir)
 	}
@@ -73,7 +73,7 @@ func run(args []string) (result error) {
 				os.Remove(*exportPath)
 			}
 		}()
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
 		if *legacyPath != "" {
 			err = transfer.ExportLegacy(ctx, *legacyPath, output)

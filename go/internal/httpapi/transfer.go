@@ -41,7 +41,7 @@ func (s *Server) transferRoute(w http.ResponseWriter, r *http.Request) bool {
 	}
 	defer os.Remove(file.Name())
 	defer file.Close()
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
 	defer cancel()
 	if err = transfer.Export(ctx, s.store, file); err != nil {
 		respond(w, 409, map[string]string{"error": err.Error()})

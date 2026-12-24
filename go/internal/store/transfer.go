@@ -215,7 +215,7 @@ func (s *Store) ImportRecords(ctx context.Context, r io.Reader, transform func(T
 			return err
 		}
 		count++
-		if count > 1000000 {
+		if count > 10_000_000 {
 			return errors.New("snapshot has too many records")
 		}
 		var record TransferRecord
