@@ -327,6 +327,7 @@
   overflow: auto;
   margin: 0 0 12px;
   scrollbar-width: thin;
+  /* Room for the focus ring, without moving the row off the page edge. */
   padding: 3px;
 }
 .project-strip button {

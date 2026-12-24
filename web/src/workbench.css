@@ -1,6 +1,6 @@
 /* Shared typography, layout and density. */
 :root {
-  line-height: 1.45;
+  line-height: 1.5;
 }
 h1 {
   font-size: var(--text-xl);
@@ -801,8 +801,8 @@ main.page-main:has(> .tasks-page > .task-board-workspace) {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
   gap: 8px 12px;
-  padding: 8px 12px;
-  margin-bottom: 8px;
+  padding: 11px 16px;
+  margin-bottom: 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--tone-bg);
@@ -2003,7 +2003,7 @@ main.deck-main {
 
 /* Compact board cards avoid repeating their column status. */
 main.page-main:has(> .tasks-page) {
-  padding: 16px;
+  padding: var(--page-pad-top) 24px 16px;
 }
 .tasks-page .page-title {
   align-items: center;
