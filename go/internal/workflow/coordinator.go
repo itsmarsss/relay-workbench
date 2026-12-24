@@ -76,6 +76,7 @@ type Coordinator struct {
 	catalog      *catalog.Catalog
 	monitorStop  chan struct{}
 	monitorDone  chan struct{}
+	histories    historyCache
 }
 
 func NewCoordinator(db *store.Store, worker string, args []string, env map[string]string) (*Coordinator, error) {

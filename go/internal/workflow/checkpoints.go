@@ -1,7 +1,9 @@
 package workflow
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +13,7 @@ import (
 	"regexp"
 	"relay.local/relay/internal/workspace"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -54,13 +57,9 @@ func (c *Coordinator) History(id string) (map[string]any, error) {
 	if _, err := c.store.Get(id); err != nil {
 		return nil, err
 	}
-	rows, err := c.checkpointRecords(id)
+	records, err := c.checkpointSummaries(id)
 	if err != nil {
 		return nil, err
-	}
-	records := []map[string]any{}
-	for _, row := range rows {
-		records = append(records, map[string]any{"id": row.ID, "attemptId": row.AttemptID, "stage": row.Stage, "nextStage": row.NextStage, "role": row.Role, "at": row.At, "summary": row.Summary, "approaches": CompletedPlan(row.Snapshot)["options"], "canChooseDebug": row.Role == "debug" || object(row.Snapshot["blockerDecision"]) != nil, "hasApproach": row.Snapshot["chosenApproach"] != nil})
 	}
 	all, err := c.store.All()
 	if err != nil {
@@ -68,6 +67,10 @@ func (c *Coordinator) History(id string) (map[string]any, error) {
 	}
 	forks := []any{}
 	for _, raw := range all {
+		// Only a task that names this one can continue it.
+		if !bytes.Contains(raw, []byte(id)) {
+			continue
+		}
 		var value map[string]any
 		if json.Unmarshal(raw, &value) != nil {
 			continue
@@ -78,6 +81,39 @@ func (c *Coordinator) History(id string) (map[string]any, error) {
 		}
 	}
 	return map[string]any{"checkpoints": records, "forks": forks}, nil
+}
+
+// historyCache holds the last history shown. Every checkpoint carries a copy of its task, so the
+// records run to megabytes, and an open task page asks for the same ones again on each change.
+type historyCache struct {
+	mu      sync.Mutex
+	id      string
+	digest  [sha256.Size]byte
+	records []map[string]any
+}
+
+func (c *Coordinator) checkpointSummaries(id string) ([]map[string]any, error) {
+	raw, _, err := c.store.GetMeta("checkpoints:" + id)
+	if err != nil {
+		return nil, err
+	}
+	digest := sha256.Sum256([]byte(raw))
+	cache := &c.histories
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if cache.id == id && cache.digest == digest {
+		return cache.records, nil
+	}
+	rows := []Checkpoint{}
+	if raw != "" && json.Unmarshal([]byte(raw), &rows) != nil {
+		return nil, errors.New("invalid checkpoint records")
+	}
+	records := []map[string]any{}
+	for _, row := range rows {
+		records = append(records, map[string]any{"id": row.ID, "attemptId": row.AttemptID, "stage": row.Stage, "nextStage": row.NextStage, "role": row.Role, "at": row.At, "summary": row.Summary, "approaches": CompletedPlan(row.Snapshot)["options"], "canChooseDebug": row.Role == "debug" || object(row.Snapshot["blockerDecision"]) != nil, "hasApproach": row.Snapshot["chosenApproach"] != nil})
+	}
+	cache.id, cache.digest, cache.records = id, digest, records
+	return records, nil
 }
 func (c *Coordinator) captureCheckpoint(ctx context.Context, id string, revalidate func() error) error {
 	raw, err := c.store.Get(id)
