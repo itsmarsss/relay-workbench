@@ -68,97 +68,88 @@ function AgentFields({ config, value, onChange, active }: Props & { active: bool
         Let the routing agent recommend specialists
       </label>
       <div className="stage-agent-list">
+        <div className="stage-agent-row" aria-hidden="true">
+          <span>Stage</span>
+          <span>Agent</span>
+          <span>Model</span>
+          <span>Effort</span>
+        </div>
         {stages
           .filter(([id]) => id !== 'triage' || value.smartRouting)
           .map(([id = '', title, hint]) => {
             const provider = value.routing[id] || String(routing[id] || 'codex');
             return (
-              <fieldset key={id} className="stage-agent-row">
-                <legend>{title}</legend>
-                <p className="form-note">{hint}</p>
-                <div className="agent-field-grid">
-                  <label className="field">
-                    Agent
-                    <Select
-                      label={`${title} agent`}
-                      value={provider}
-                      options={['codex', 'claude', 'pi'].map((value) => ({
-                        value,
-                        label: value === 'pi' ? 'Pi' : value === 'codex' ? 'Codex' : 'Claude',
-                        icon: <ProviderIcon provider={value} size={22} />,
-                        disabled: asObject(asObject(config.harnesses)?.[value])?.enabled === false,
-                      }))}
-                      onChange={(provider) =>
-                        onChange({
-                          ...value,
-                          routing: { ...value.routing, [id]: provider },
-                          models: { ...value.models, [id]: '' },
-                          efforts: { ...value.efforts, [id]: '' },
-                        })
-                      }
-                    />
-                  </label>
-                  <label className="field">
-                    Model
-                    <ModelSelect
-                      sharedCatalog={catalog}
-                      provider={provider}
-                      value={value.models[id] || ''}
-                      onChange={(model) =>
-                        onChange({ ...value, models: { ...value.models, [id]: model } })
-                      }
-                    />
-                  </label>
-                  <label className="field">
-                    Effort
-                    <EffortSelect
-                      provider={provider}
-                      value={value.efforts[id] || ''}
-                      onChange={(effort) =>
-                        onChange({ ...value, efforts: { ...value.efforts, [id]: effort } })
-                      }
-                    />
-                  </label>
-                </div>
+              <div key={id} className="stage-agent-row" role="group" aria-label={title}>
+                <span title={hint}>{title}</span>
+                <Select
+                  label={`${title} agent`}
+                  value={provider}
+                  options={['codex', 'claude', 'pi'].map((value) => ({
+                    value,
+                    label: value === 'pi' ? 'Pi' : value === 'codex' ? 'Codex' : 'Claude',
+                    icon: <ProviderIcon provider={value} size={22} />,
+                    disabled: asObject(asObject(config.harnesses)?.[value])?.enabled === false,
+                  }))}
+                  onChange={(provider) =>
+                    onChange({
+                      ...value,
+                      routing: { ...value.routing, [id]: provider },
+                      models: { ...value.models, [id]: '' },
+                      efforts: { ...value.efforts, [id]: '' },
+                    })
+                  }
+                />
+                <ModelSelect
+                  sharedCatalog={catalog}
+                  provider={provider}
+                  value={value.models[id] || ''}
+                  onChange={(model) =>
+                    onChange({ ...value, models: { ...value.models, [id]: model } })
+                  }
+                />
+                <EffortSelect
+                  provider={provider}
+                  value={value.efforts[id] || ''}
+                  onChange={(effort) =>
+                    onChange({ ...value, efforts: { ...value.efforts, [id]: effort } })
+                  }
+                />
                 {unavailable(provider) && (
                   <small className="agent-state stage-fallback" data-state="missing">
                     {providerName(provider)} is not installed, so{' '}
                     {fallback ? providerName(fallback) : 'an installed agent'} runs this stage.
                   </small>
                 )}
-              </fieldset>
+              </div>
             );
           })}
       </div>
-      <fieldset>
-        <legend>Execution limits</legend>
-        <div className="agent-field-grid">
-          {(
-            [
-              ['timeoutMinutes', 'Stage budget (minutes)', 1, 240],
-              ['maxRepairRounds', 'Automatic repair rounds', 1, 10],
-              ['maxRecoveryAttempts', 'Blocker recovery attempts', 0, 5],
-            ] as const
-          ).map(([key, label, min, max]) => (
-            <label className="field" key={key}>
-              {label}
-              <input
-                type="number"
-                min={min}
-                max={max}
-                required
-                value={value.execution[key] ?? Number(config[key] ?? min)}
-                onChange={(e) =>
-                  onChange({
-                    ...value,
-                    execution: { ...value.execution, [key]: e.target.valueAsNumber },
-                  })
-                }
-              />
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <div className="form-grid">
+        {(
+          [
+            ['timeoutMinutes', 'Stage budget (minutes)', 1, 240],
+            ['maxRepairRounds', 'Automatic repair rounds', 1, 10],
+            ['maxRecoveryAttempts', 'Blocker recovery attempts', 0, 5],
+          ] as const
+        ).map(([key, label, min, max]) => (
+          <label className="field" key={key}>
+            {label}
+            <input
+              type="number"
+              min={min}
+              max={max}
+              required
+              value={value.execution[key] ?? Number(config[key] ?? min)}
+              onChange={(e) =>
+                onChange({
+                  ...value,
+                  execution: { ...value.execution, [key]: e.target.valueAsNumber },
+                })
+              }
+            />
+          </label>
+        ))}
+      </div>
     </div>
   );
 }

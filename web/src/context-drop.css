@@ -1,7 +1,7 @@
 .context-drop {
-  margin: 0 0 12px;
-  padding: 8px;
-  border: 1px dashed var(--line);
+  margin: 0 0 10px;
+  padding: 4px;
+  border: 1px dashed var(--line-strong);
   border-radius: var(--radius);
   min-width: 0;
   color: var(--muted);
@@ -19,20 +19,21 @@
 .context-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   align-items: center;
 }
 .context-drop .context-source textarea {
   font: inherit;
   color: var(--text);
   line-height: 1.5;
-  resize: vertical;
-  flex: 1 1 240px;
+  resize: none;
+  field-sizing: content;
+  flex: 1 1 200px;
   width: 100%;
   min-width: 0;
   max-height: 200px;
   min-height: var(--control);
-  padding: 6px;
+  padding: 4px 8px;
   background: var(--surface);
   border-radius: var(--radius-sm);
   border: 1px solid var(--line);
@@ -43,16 +44,13 @@
 }
 .context-drop .context-actions,
 .context-drop small {
-  margin-top: 8px;
+  margin-top: 4px;
 }
 .context-drop .context-actions span {
   flex: 1 1 180px;
 }
 .context-drop small {
   display: block;
-}
-.direct-start .context-drop {
-  margin-top: 12px;
 }
 .context-drop .context-ai-start {
   display: inline-flex;
@@ -82,10 +80,9 @@
   width: min(580px, calc(100vw - 24px));
 }
 .context-disclosure {
-  font-size: var(--text-md);
+  font-size: var(--text-sm);
   color: var(--muted);
-  line-height: 1.5;
-  margin: 0 0 12px;
+  margin: 0 0 8px;
 }
 .context-modal .context-drop {
   margin: 0;
@@ -93,8 +90,9 @@
 .context-modal .context-source textarea {
   flex-basis: 100%;
   font-size: var(--text-md);
-  padding: 12px;
-  max-height: 35dvh;
+  min-height: 150px;
+  padding: 8px 10px;
+  max-height: 45dvh;
 }
 .context-hint {
   margin-left: auto;

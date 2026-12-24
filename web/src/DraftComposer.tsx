@@ -1,5 +1,5 @@
 import { ContextDrop } from './ContextDrop';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Project } from './projects';
 import { projectFields, projectOptions } from './project-links';
 import { Select } from './UI';
@@ -133,6 +133,7 @@ export function DraftComposer({
     (draft === initial.current || JSON.stringify(initial.current) === JSON.stringify(draft));
   const slot = useRef<string>();
   const created = useRef(false);
+  const issueId = useId();
   const titleInput = useRef<HTMLInputElement>(null);
   const unsaved = !!storageError && keep && !unchanged;
   useEffect(() => {
@@ -332,7 +333,7 @@ export function DraftComposer({
           <span className="form-note">
             {keep && !unchanged && !storageError && 'Saved in this tab. '}
             {workflowPreview
-              ? 'Staged work waits for approval. Direct chat uses your CLI’s permissions.'
+              ? 'Plans and results wait for your approval.'
               : 'Creates a draft. Agent execution is still being ported.'}
           </span>
           <button type="button" onClick={close} disabled={busy}>
@@ -354,7 +355,7 @@ export function DraftComposer({
               type="submit"
               data-direct="true"
               disabled={busy || importing || uploads.busy || changedScope}
-              title="Create a draft and choose a CLI without starting the workflow"
+              title="Create a draft and talk to your CLI directly, with its own permissions, instead of starting the workflow"
             >
               Create and chat
             </button>
@@ -467,22 +468,10 @@ export function DraftComposer({
           if (fields.ticket) setTicket(fields.ticket);
         }}
       />
-      {(workProjects.some((p) => !p.archived) || projectId) && (
-        <div className="field">
-          Project
-          <Select
-            label="Task project"
-            value={projectId}
-            options={projectOptions(workProjects, projectId)}
-            onChange={setProjectId}
-          />
-        </div>
-      )}
-      <label className="check-row draft-recovery-option">
-        <input type="checkbox" checked={keep} onChange={(event) => setKeep(event.target.checked)} />
-        Keep a recovery copy in this tab
-      </label>
-      {!demo && (
+      <MarkdownEditor value={description} onChange={setDescription} uploads={uploads} />
+      {demo ? (
+        <p className="form-note">Demo task: simulated agents, no repository.</p>
+      ) : (
         <fieldset>
           <legend>{config.repositories.length === 1 ? 'Repository' : 'Repositories'}</legend>
           {config.repositories.length > 5 && (
@@ -503,7 +492,7 @@ export function DraftComposer({
                   `${repo.name} ${repo.path}`.toLowerCase().includes(query.toLowerCase()),
                 )
                 .map((repo) => (
-                  <div key={repo.id} className="repository-choice">
+                  <div key={repo.id} className="repository-choice" title={repo.path}>
                     <label className="check-row">
                       <input
                         type="checkbox"
@@ -511,8 +500,11 @@ export function DraftComposer({
                         onChange={(event) => choose(repo.id, event.target.checked)}
                       />
                       <span>
-                        <strong>{repo.name}</strong>
-                        <small>{repo.path}</small>
+                        {repo.name}
+                        {/* Two profiles with one name are told apart by their folder. */}
+                        {config.repositories.some(
+                          (other) => other !== repo && other.name === repo.name,
+                        ) && <small> · {repo.path.split('/').filter(Boolean).pop()}</small>}
                       </span>
                     </label>
                     {selected.includes(repo.id) && selected.length > 1 && (
@@ -532,40 +524,57 @@ export function DraftComposer({
           )}
         </fieldset>
       )}
-      <label className="field">
-        Issue link or reference
-        <input
-          value={ticket}
-          onChange={(event) => setTicket(event.target.value)}
-          maxLength={2000}
-        />
-      </label>
-      {issueImportPreview && !demo && (
-        <div className="issue-import">
-          <button
-            type="button"
-            disabled={!primary || !hasImporter || !ticket.trim() || importing || busy}
-            onClick={() => void importContext()}
-          >
-            {importing ? 'Importing…' : 'Import issue context'}
-          </button>
-          <small>
-            {!primary
-              ? 'Select a repository first.'
-              : !hasImporter
-                ? 'Configure an issue import command for this repository.'
-                : 'Imports the issue and available discussion into the description.'}
-          </small>
-          {priorImport?.repositoryId === primary &&
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor={issueId}>Issue link or reference</label>
+          <div className="issue-import">
+            <input
+              id={issueId}
+              value={ticket}
+              onChange={(event) => setTicket(event.target.value)}
+              maxLength={2000}
+            />
+            {issueImportPreview && !demo && (
+              <button
+                type="button"
+                aria-label="Import issue context"
+                title="Imports the issue and its discussion into the description"
+                disabled={!primary || !hasImporter || !ticket.trim() || importing || busy}
+                onClick={() => void importContext()}
+              >
+                {importing ? 'Importing…' : 'Import'}
+              </button>
+            )}
+          </div>
+          {issueImportPreview && !demo && ticket.trim() && (!primary || !hasImporter) && (
+            <small>
+              {primary
+                ? 'To import it, add an issue import command to this repository.'
+                : 'To import it, choose a repository.'}
+            </small>
+          )}
+          {issueImportPreview &&
+            !demo &&
+            priorImport?.repositoryId === primary &&
             priorImport.references.includes(ticket.trim()) &&
             priorImport.warnings.map((warning) => (
-              <p role="status" key={warning}>
+              <small role="status" key={warning}>
                 {warning}
-              </p>
+              </small>
             ))}
         </div>
-      )}
-      <MarkdownEditor value={description} onChange={setDescription} uploads={uploads} />
+        {(workProjects.some((p) => !p.archived) || projectId) && (
+          <div className="field">
+            Project
+            <Select
+              label="Task project"
+              value={projectId}
+              options={projectOptions(workProjects, projectId)}
+              onChange={setProjectId}
+            />
+          </div>
+        )}
+      </div>
       <fieldset>
         <legend>Workflow</legend>
         <div className="choice-row">
@@ -582,27 +591,44 @@ export function DraftComposer({
           ))}
         </div>
       </fieldset>
-      <label className="check-row">
-        <input type="checkbox" checked={demo} onChange={(event) => setDemo(event.target.checked)} />
-        Demo · simulated agents, no repository commands
-      </label>
-      <AgentSettings
-        summary="Agents and execution"
-        config={config}
-        value={agents}
-        onChange={setAgents}
-      />
-      <details>
-        <summary>Repository and dependency overrides</summary>
-        <p className="form-note">JSON keys: dependencies, repositorySettings.</p>
-        <textarea
-          aria-label="Advanced task options"
-          className="code-input"
-          rows={7}
-          value={advanced}
-          onChange={(event) => setAdvanced(event.target.value)}
+      <div className="form-folds">
+        <AgentSettings
+          summary="Agents and execution"
+          config={config}
+          value={agents}
+          onChange={setAgents}
         />
-      </details>
+        {/* Without a repository a demo is all there is to create, so its option starts in view. */}
+        <details open={!config.repositories.length || undefined}>
+          <summary>More options</summary>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={demo}
+              onChange={(event) => setDemo(event.target.checked)}
+            />
+            Demo · simulated agents, no repository commands
+          </label>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={keep}
+              onChange={(event) => setKeep(event.target.checked)}
+            />
+            Keep a recovery copy in this tab
+          </label>
+          <label className="field">
+            Repository and dependency overrides (JSON: dependencies, repositorySettings)
+            <textarea
+              aria-label="Advanced task options"
+              className="code-input"
+              rows={4}
+              value={advanced}
+              onChange={(event) => setAdvanced(event.target.value)}
+            />
+          </label>
+        </details>
+      </div>
     </Modal>
   );
 }

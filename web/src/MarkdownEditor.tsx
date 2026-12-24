@@ -106,6 +106,7 @@ export function MarkdownEditor({
             <button type="button" disabled={preview} onClick={() => format('checklist')}>
               Checklist
             </button>
+            {uploads.control}
           </div>
         </div>
         {preview ? (
@@ -118,17 +119,13 @@ export function MarkdownEditor({
             id={id}
             aria-label={label}
             onPaste={uploads.onPaste}
-            rows={7}
+            rows={5}
             maxLength={50000}
             value={value}
             onChange={(event) => onChange(event.target.value)}
-            placeholder="Requirements, context, and links. Markdown is supported."
+            placeholder="What should change, and why. Paste or drop images here."
           />
         )}
-        <div className="markdown-attachments">
-          {uploads.control}
-          <span>or paste or drop images here · up to 10 MB each</span>
-        </div>
       </div>
       {error && <p role="alert">{error}</p>}
     </div>

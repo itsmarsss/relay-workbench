@@ -607,8 +607,8 @@
   color: var(--success);
 }
 .connect-guide {
-  margin-top: 12px;
-  font-size: var(--text-md);
+  margin-top: 0;
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 .connect-guide summary {
@@ -617,14 +617,14 @@
 }
 .connect-guide p {
   color: var(--muted);
-  margin-block: 8px;
+  margin-block: 4px;
 }
 .connect-example {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
-  gap: 12px;
-  padding: 12px;
+  gap: 8px;
+  padding: 6px 10px;
   background: var(--page);
   border-radius: var(--radius);
   white-space: pre-wrap;

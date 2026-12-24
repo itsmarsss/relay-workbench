@@ -369,11 +369,15 @@ button:disabled {
   min-height: var(--control);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
-  padding: 8px 8px;
+  padding: 3px 8px;
   background: var(--surface);
   color: var(--text);
   font: inherit;
   font-size: var(--text-md);
+}
+.editor-modal textarea {
+  padding-block: 5px;
+  line-height: 1.45;
 }
 .task-lane h2 {
   display: flex;
@@ -454,44 +458,6 @@ button:disabled {
   color: var(--muted);
   font-size: var(--text-md);
 }
-.repository-grid {
-  display: grid;
-  gap: 12px;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-}
-.repository-card {
-  border: 1px solid var(--line);
-  border-radius: 0;
-  padding: 12px;
-  background: var(--surface);
-  min-width: 0;
-}
-.repository-card header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-.repository-card h2 {
-  margin: 0;
-  font-size: var(--text-lg);
-}
-.repository-card code {
-  display: block;
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
-  color: var(--muted);
-}
-.repository-card dl {
-  margin-bottom: 0;
-  font-size: var(--text-md);
-}
-.repository-card dl > div {
-  display: grid;
-  grid-template-columns: 140px minmax(0, 1fr);
-  gap: 8px;
-  padding: 4px 0;
-}
 .task-page .back {
   border: 0;
   padding-left: 0;
@@ -561,15 +527,9 @@ button:disabled {
 .issue-import {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 8px;
-  margin: 0 0 12px;
-}
-.issue-import small {
-  color: var(--muted);
 }
 .issue-import p {
-  flex-basis: 100%;
   margin: 0;
 }
 .plan-options {
@@ -752,7 +712,7 @@ html:has(dialog[open]) {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 16px;
+  padding: 6px 14px;
   flex: 0 0 auto;
 }
 .editor-modal header {
@@ -765,36 +725,30 @@ html:has(dialog[open]) {
 }
 .editor-modal header button {
   border: 0;
-  min-width: 30px;
+  min-width: var(--control);
+  margin-right: -8px;
   padding: 2px 6px;
-  font-size: var(--text-xl);
 }
 .editor-modal footer {
   border-top: 1px solid var(--line);
   justify-content: end;
+  padding-block: 8px;
 }
 .editor-modal footer .form-note {
   margin-right: auto;
-  max-width: 320px;
+  max-width: 360px;
+  line-height: 1.35;
 }
 .editor-modal-body {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   position: relative;
-  padding: 16px 16px;
-}
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0 0 12px;
-  font-size: var(--text-md);
-  font-weight: 600;
+  padding: 12px 14px;
 }
 .field textarea {
   resize: vertical;
-  min-height: 90px;
+  min-height: calc(var(--control) * 2);
   max-height: 350px;
   font-weight: 400;
 }
@@ -818,26 +772,29 @@ html:has(dialog[open]) {
   min-height: 120px;
 }
 .editor-modal fieldset {
-  margin: 0 0 12px;
+  min-width: 0;
+  margin: 0 0 10px;
   padding: 0;
   border: 0;
 }
 .editor-modal legend {
   padding: 0;
-  margin-bottom: 8px;
-  font-size: var(--text-md);
-  font-weight: 600;
+  margin-bottom: 3px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--muted);
 }
 .choice-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 .choice {
   display: flex;
   gap: 6px;
   align-items: center;
-  padding: 8px 8px;
+  min-height: var(--control);
+  padding: 2px 9px 2px 7px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -888,39 +845,38 @@ html:has(dialog[open]) {
   border-radius: 50%;
   background: var(--on-accent);
 }
-.check-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--text-md);
-  cursor: pointer;
-  margin-bottom: 12px;
-}
 .repository-choices {
-  margin-top: 8px;
-  max-height: 260px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 132px;
+  padding: 1px;
+  margin: -1px;
   overflow: auto;
 }
 .repository-choice {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  padding: 8px 0;
-  gap: 8px;
-  border-bottom: 1px solid #e0e8e2;
+  gap: 10px;
+  min-height: var(--control);
+  padding: 0 9px 0 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
 }
 .repository-choice label {
   margin: 0;
+  padding: 2px 0;
 }
-.repository-choice span strong,
-.repository-choice span small {
-  display: block;
+.repository-choice:has(input[type='checkbox']:checked) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+input + .repository-choices {
+  margin-top: 5px;
 }
 .repository-choice small {
   color: var(--muted);
-  overflow-wrap: anywhere;
-  font-size: var(--text-xs);
-  margin-top: 3px;
+  font-size: var(--text-sm);
 }
 .code-input {
   font-family: ui-monospace, monospace !important;
@@ -928,13 +884,33 @@ html:has(dialog[open]) {
   font-weight: 400;
 }
 .editor-modal details {
-  margin-top: 12px;
+  margin-top: 4px;
+}
+/* Optional parts of a form: their names share one line, an open one takes the full width. */
+.form-folds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+}
+.editor-modal .form-folds > details {
+  margin: 0;
+}
+.form-folds > details[open] {
+  flex: 1 0 100%;
+  min-width: 0;
+  margin-bottom: 6px;
+}
+/* A problem stays in sight while the form it is about scrolls. */
+.editor-modal-body > .error {
+  position: sticky;
+  top: -4px;
+  z-index: 2;
 }
 .form-note {
   color: var(--muted);
   font-size: var(--text-sm);
   font-weight: 400;
-  line-height: 1.5;
+  line-height: 1.45;
 }
 @media (max-width: 700px) {
   .app {
@@ -979,15 +955,12 @@ html:has(dialog[open]) {
   .page-toolbar input {
     flex: 1;
   }
-  .repository-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .task-page-heading {
     flex-wrap: wrap;
   }
   .editor-modal header,
   .editor-modal footer {
-    padding: 12px;
+    padding: 6px 12px;
   }
   .editor-modal-body {
     padding: 12px;
@@ -999,33 +972,29 @@ html:has(dialog[open]) {
     flex-basis: 100%;
     max-width: none;
   }
-  .repository-choice {
-    flex-wrap: wrap;
-  }
 }
 
 .storage-status {
   display: flex;
-  justify-content: space-between;
-  align-items: start;
-  gap: 12px;
-  padding: 16px;
-  border: 1px solid var(--line-strong);
-  border-radius: 0;
-  background: var(--status-done);
-  color: var(--status-done-ink);
-}
-.storage-status .eyebrow {
-  color: inherit;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  color: var(--success);
 }
 .storage-status h2 {
-  margin: 6px 0;
-  font-size: var(--text-xl);
+  margin: 0;
+  font-size: var(--text-lg);
+  color: var(--text);
+}
+.storage-status small {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
 }
 .storage-status p {
+  flex-basis: 100%;
   margin: 0;
   font-size: var(--text-md);
-  line-height: 1.5;
 }
 .storage-status > strong {
   font-size: var(--text-sm);
@@ -1033,52 +1002,35 @@ html:has(dialog[open]) {
   white-space: nowrap;
 }
 .storage-warning {
-  background: var(--status-attention);
   color: var(--status-attention-ink);
-  border-color: var(--line-strong);
 }
 .storage-critical {
-  background: var(--status-blocked);
   color: var(--status-blocked-ink);
-  border-color: var(--line-strong);
 }
 .storage-meter {
-  height: 8px;
-  border-radius: var(--radius-sm);
+  height: 6px;
   background: var(--line);
   overflow: hidden;
-  margin: 12px 0 6px;
+  margin: 4px 0 10px;
 }
 .storage-meter span {
   display: block;
   height: 100%;
   background: var(--success, #387a4c);
 }
-.storage-card {
-  border: 1px solid var(--line);
-  border-radius: 0;
-  background: var(--surface);
-  padding: 16px;
-  margin-top: 12px;
-}
 .storage-card h2 {
-  margin: 0 0 8px;
+  margin: 0;
   font-size: var(--text-lg);
 }
-.storage-card p {
-  font-size: var(--text-md);
-  line-height: 1.5;
+.storage-card :is(dl, dd) {
+  margin: 0;
+}
+.storage-card dt {
+  font-weight: 550;
+}
+.storage-card dd + dd {
   color: var(--muted);
-}
-.storage-card .page-title {
-  margin-bottom: 12px;
-}
-.storage-card dl > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 6px 0;
-  font-size: var(--text-md);
+  font-size: var(--text-sm);
 }
 .storage-fields {
   display: grid;
@@ -1098,11 +1050,6 @@ html:has(dialog[open]) {
   display: flex;
   justify-content: end;
   gap: 8px;
-}
-.storage-card input[type='checkbox'] {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--accent);
 }
 @media (max-width: 700px) {
   .storage-fields {
@@ -1150,7 +1097,7 @@ html:has(dialog[open]) {
   margin: 0;
 }
 .storage-paths li {
-  padding: 12px 0;
+  padding: 4px 0;
   border-top: 1px solid var(--line);
 }
 .storage-paths li > div {
@@ -1169,35 +1116,6 @@ html:has(dialog[open]) {
 }
 .storage-paths button {
   flex: 0 0 auto;
-}
-
-.storage-card input[type='checkbox'] {
-  appearance: none;
-  flex: 0 0 16px;
-  width: 16px;
-  height: 16px;
-  min-height: 16px;
-  margin: 0;
-  padding: 0;
-  border: 1.5px solid var(--muted);
-  border-radius: 3px;
-  background: var(--surface);
-  display: inline-grid;
-  place-content: center;
-  cursor: pointer;
-}
-.storage-card input[type='checkbox']:checked {
-  background: var(--accent);
-  border-color: var(--accent);
-}
-.storage-card input[type='checkbox']:checked::after {
-  content: '';
-  width: 8px;
-  height: 4px;
-  border-left: 2px solid var(--on-accent);
-  border-bottom: 2px solid var(--on-accent);
-  transform: rotate(-45deg);
-  margin-top: -2px;
 }
 .mobile-storage-alert {
   display: none;
@@ -1788,7 +1706,9 @@ main {
   margin: 0;
 }
 .section-heading p {
-  margin: 3px 0 0;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 .primary,
 .page-main button.primary {
@@ -1823,7 +1743,9 @@ main {
   gap: 6px;
 }
 .check-row {
-  padding: 8px 0;
+  padding: 4px 0;
+  font-size: var(--text-md);
+  cursor: pointer;
 }
 .record-list {
   display: grid;
@@ -1846,29 +1768,73 @@ main {
 .form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px;
+  gap: 0 12px;
+}
+/* A setting: name, control, explanation. The same row on every page that has settings. */
+.setting {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 280px) minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 16px;
+  min-height: calc(var(--control) + 8px);
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+  font-size: var(--text-md);
+}
+:is(h2, p, .section-heading) + .setting {
+  border-top: 0;
+}
+.setting-label {
+  font-weight: 550;
+}
+.setting-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.setting-control > :is(input:not([type='checkbox']), textarea, .search-select, .model-control) {
+  flex: 1;
+  min-width: 0;
+}
+.setting-control > input[type='number'] {
+  flex: 0 0 84px;
+}
+.setting textarea {
+  min-height: calc(var(--control) * 2);
+  resize: vertical;
+}
+.setting > small {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+@media (max-width: 900px) {
+  .setting {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .setting[data-wide] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .setting > small {
+    grid-column: 1 / -1;
+  }
 }
 .field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-bottom: 12px;
-  font-size: var(--text-md);
-  font-weight: 550;
+  gap: 3px;
+  margin: 0 0 10px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--muted);
 }
 .field > input,
 .field > textarea,
 .field > select {
   width: 100%;
   font-weight: 400;
-}
-.agent-settings {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 16px;
-}
-.agent-settings h3 {
-  text-transform: capitalize;
 }
 .agent-composer-options {
   display: flex;
@@ -1880,15 +1846,15 @@ main {
 .segmented {
   display: inline-flex;
   gap: 2px;
-  padding: 3px;
+  padding: 2px;
   background: var(--soft);
   border-radius: var(--radius);
 }
 .segmented > button {
   border: 0;
   background: transparent;
-  min-height: var(--control);
-  padding: 4px 8px;
+  min-height: calc(var(--control) - 4px);
+  padding: 2px 8px;
 }
 .segmented > button[aria-pressed='true'] {
   background: var(--surface);
@@ -1960,6 +1926,12 @@ main {
 }
 .model-control > .search-select {
   flex: 1;
+}
+/* Agent marks fit inside a control instead of stretching it. */
+.search-select .provider-mark,
+.select-popover .provider-mark {
+  width: 18px;
+  height: 18px;
 }
 .inbox-row {
   display: grid;
@@ -2059,7 +2031,7 @@ main {
    past that edge, where scrolling panes cut it off. */
 details {
   position: relative;
-  margin-top: 8px;
+  margin-top: 4px;
 }
 summary {
   display: flex;
@@ -2360,14 +2332,6 @@ body:has(dialog[open]) .main-shell > main {
   }
   .app-nav > button > span {
     display: none;
-  }
-  .agent-settings {
-    grid-template-columns: 1fr;
-  }
-  .agent-settings article {
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-    padding: 0 0 12px;
   }
   .inbox-row {
     grid-template-columns: 1fr;
@@ -3451,37 +3415,29 @@ body:has(dialog[open]) .main-shell > main {
 
 .task-agent-settings {
   display: grid;
-  gap: 12px;
-  padding-top: 12px;
+  gap: 8px;
 }
 .stage-agent-list {
   display: grid;
-  gap: 12px;
+  gap: 4px;
 }
 .stage-agent-row {
-  border: 1px solid var(--line);
-  padding: 12px 12px;
-  border-radius: var(--radius);
-  margin: 0;
-  min-width: 0;
-}
-.stage-agent-row legend {
-  font-weight: 600;
-  padding: 0 6px;
-}
-.agent-field-grid {
   display: grid;
-  grid-template-columns: minmax(110px, 0.7fr) minmax(180px, 1.2fr) minmax(150px, 1fr);
-  gap: 12px;
-  align-items: start;
+  grid-template-columns: minmax(100px, 0.8fr) minmax(0, 0.8fr) minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 4px 8px;
+  align-items: center;
+  font-size: var(--text-sm);
+  color: var(--muted);
 }
-.agent-field-grid .field {
-  min-width: 0;
-  margin-bottom: 0;
+.stage-agent-row > .stage-fallback {
+  grid-column: 1 / -1;
 }
 @media (max-width: 640px) {
-  .agent-field-grid {
-    grid-template-columns: 1fr;
+  .stage-agent-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stage-agent-row[aria-hidden] {
+    display: none;
   }
 }
 
