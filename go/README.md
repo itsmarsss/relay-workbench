@@ -53,6 +53,14 @@ Warning and critical limits apply to state, workspace and explicitly monitored v
 
 An accepted, published task offers **Clean up workspace**. It removes only this instance's clean ordinary worktrees, preserving branches, pull requests and checkpoints. Dirty files block removal. Ignored files require a separate explicit choice. Attached checkouts, external managed workspaces and shared build caches are excluded. Reopen work through a checkpoint continuation. Cleanup is explicit, not an unattended global deletion policy.
 
+Relay compresses older history without dropping any of it. A minute after it starts and every 30 minutes after that:
+
+- Each task keeps its newest 256 or so events as rows in `events`. Older ones move, up to 128 at a time, into compressed blocks in `event_blocks`. A block is read back and compared before its rows go, and every read, export and page works the same either way.
+- An attempt's `stdout.jsonl` under `artifacts/` becomes `stdout.jsonl.gz` a day after it was written. Read it with `gzip -dc`.
+- With no agent, chat or terminal working, Relay returns unused database space to the disk. Requests wait during this, about three seconds for a 400 MB database.
+
+A build from before event blocks opens the same database and keeps working, but shows and exports only the events still kept as rows. The rest reappears in a newer build. Keep a copy of the state directory before going back to an older build for long.
+
 ## Export and migration
 
 Settings can download a bounded `.tar.gz` snapshot while this instance runs. It includes database records, configuration and image attachments with SHA-256 checksums. It excludes worktrees, caches, build output and process capabilities. Exported configuration can contain private repository paths and commands; keep archives private.

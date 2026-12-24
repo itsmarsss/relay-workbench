@@ -55,6 +55,12 @@ func (s *Store) exportRecords(ctx context.Context, w io.Writer) (err error) {
 	defer func() { err = errors.Join(err, s.exec("ROLLBACK")) }()
 	encode := json.NewEncoder(w)
 	for _, query := range []struct{ kind, sql string }{{"task", "SELECT id,body FROM tasks ORDER BY rowid"}, {"event", "SELECT task_id,body,seq FROM events ORDER BY seq"}, {"meta", "SELECT key,value FROM meta ORDER BY key"}} {
+		if query.kind == "event" {
+			// Events carry their sequence, so packed ones can come first. Those of one task stay in order.
+			if err = s.exportBlocks(ctx, encode); err != nil {
+				return err
+			}
+		}
 		stmt, e := s.prepare(query.sql)
 		if e != nil {
 			return e
@@ -94,6 +100,36 @@ func (s *Store) exportRecords(ctx context.Context, w io.Writer) (err error) {
 		}
 	}
 	return nil
+}
+
+func (s *Store) exportBlocks(ctx context.Context, encode *json.Encoder) error {
+	// A legacy database has no blocks.
+	packed := false
+	if err := s.visitRows("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='event_blocks'", nil, func(*C.sqlite3_stmt) (bool, error) {
+		packed = true
+		return false, nil
+	}); err != nil || !packed {
+		return err
+	}
+	return s.visitRows("SELECT task_id,data FROM event_blocks ORDER BY last_seq", nil, func(stmt *C.sqlite3_stmt) (bool, error) {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		id := textColumn(stmt, 0)
+		events, err := unpackEvents(bytesColumn(stmt, 1))
+		if err != nil {
+			return false, err
+		}
+		for _, event := range events {
+			if !json.Valid(event.body) {
+				return false, errors.New("invalid snapshot JSON")
+			}
+			if err = encode.Encode(TransferRecord{Kind: "event", ID: id, Seq: event.seq, Body: event.body}); err != nil {
+				return false, err
+			}
+		}
+		return true, nil
+	})
 }
 
 // ExportLegacyRecords only reads a closed, checkpointed legacy database. The
@@ -152,7 +188,7 @@ func (s *Store) ImportRecords(ctx context.Context, r io.Reader, transform func(T
 	if _, err = s.verifyOwnership(); err != nil {
 		return err
 	}
-	check, e := s.prepare("SELECT (SELECT count(*) FROM tasks)+(SELECT count(*) FROM events)+(SELECT count(*) FROM meta)")
+	check, e := s.prepare("SELECT (SELECT count(*) FROM tasks)+(SELECT count(*) FROM events)+(SELECT count(*) FROM event_blocks)+(SELECT count(*) FROM meta)")
 	if e != nil {
 		return e
 	}
@@ -259,6 +295,7 @@ func (s *Store) ImportRecords(ctx context.Context, r io.Reader, transform func(T
 	committed = true
 	s.memoryReviews = nil
 	s.projectsVersion = ""
+	s.activity = nil
 	s.notify()
 	return nil
 }
