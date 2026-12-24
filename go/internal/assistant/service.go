@@ -67,13 +67,11 @@ type Chat struct {
 	Mode         string `json:"mode,omitempty"`
 	SessionID    string `json:"sessionId,omitempty"`
 	// SessionProvider is whose session SessionID is; an Ask chat can switch providers.
-	SessionProvider string `json:"sessionProvider,omitempty"`
-	// Allowed lists the confirmation rules the person allowed for the rest of this chat.
-	Allowed   []string  `json:"allowed,omitempty"`
-	Revision  int       `json:"revision"`
-	CreatedAt string    `json:"createdAt"`
-	UpdatedAt string    `json:"updatedAt"`
-	Messages  []Message `json:"messages"`
+	SessionProvider string    `json:"sessionProvider,omitempty"`
+	Revision        int       `json:"revision"`
+	CreatedAt       string    `json:"createdAt"`
+	UpdatedAt       string    `json:"updatedAt"`
+	Messages        []Message `json:"messages"`
 }
 type job struct {
 	cancel   context.CancelFunc
@@ -94,8 +92,10 @@ type Service struct {
 	WorkerArgs  []string
 	Environment map[string]string
 	Actions     Actions
-	mu          sync.Mutex
-	jobs        map[string]*job
+	// Address is where Relay's own web app listens ("127.0.0.1:4310").
+	Address string
+	mu      sync.Mutex
+	jobs    map[string]*job
 	// turns maps a chat to the message it is answering now.
 	turns  map[string]string
 	closed bool
@@ -167,7 +167,8 @@ func New(db *store.Store, worker string, args []string, env map[string]string, a
 					}
 				}
 				for j := range m.Approvals {
-					if m.Approvals[j].Status == "pending" {
+					// An open ask outlives a restart; one from an older version has no pin to match.
+					if m.Approvals[j].Status == "pending" && m.Approvals[j].Pin == "" {
 						m.Approvals[j].Status, m.Approvals[j].Note, m.Approvals[j].DecidedAt = "cancelled", "Relay restarted", now()
 					}
 				}
@@ -328,6 +329,17 @@ func (s *Service) CreateMode(name, taskID, mode string) (Chat, error) {
 	return c, err
 }
 func (s *Service) Handle(ctx context.Context, method, id, operation string, body map[string]any) (any, error) {
+	if id == "" && operation == "permissions" {
+		if method == "GET" {
+			grants, err := s.Grants()
+			return map[string]any{"permissions": grants}, err
+		}
+		if err := checkFields(body, "revoke"); err != nil {
+			return nil, err
+		}
+		grants, err := s.Revoke(text(body["revoke"]))
+		return map[string]any{"permissions": grants}, err
+	}
 	if id == "" {
 		if method == "GET" {
 			taskID, projectID := text(body["taskId"]), text(body["projectId"])
@@ -708,6 +720,7 @@ func (s *Service) launchLocked(id string, message Message) {
 		})
 		s.forgetChecks(id)
 		s.forgetGated(id)
+		stopped := jobCtx.Err() != nil
 		cancel()
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -716,6 +729,19 @@ func (s *Service) launchLocked(id string, message Message) {
 		close(j.done)
 		if s.closed {
 			return
+		}
+		if stopped {
+			// The person stopped this turn, so what it asked for goes too.
+			_, _ = s.update(id, func(c *Chat) error {
+				for i := range c.Messages {
+					for j := range c.Messages[i].Approvals {
+						if a := &c.Messages[i].Approvals[j]; c.Messages[i].ID == message.ID && a.Status == "pending" {
+							a.Status, a.Note, a.DecidedAt = "cancelled", "The turn stopped", now()
+						}
+					}
+				}
+				return nil
+			})
 		}
 		var next *Message
 		_, _ = s.update(id, func(c *Chat) error {
@@ -731,6 +757,8 @@ func (s *Service) launchLocked(id string, message Message) {
 		})
 		if next != nil {
 			s.launchLocked(id, *next)
+		} else if !stopped {
+			s.continueLocked(id)
 		}
 	}()
 }

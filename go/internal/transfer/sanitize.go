@@ -83,7 +83,7 @@ func (s *sanitizer) record(r store.TransferRecord) (*store.TransferRecord, error
 			if json.Unmarshal([]byte(r.Value), &chat) != nil {
 				return nil, errors.New("invalid archived conversation")
 			}
-			chat.SessionID, chat.SessionProvider, chat.Allowed = "", "", nil
+			chat.SessionID, chat.SessionProvider = "", ""
 			sanitizeMessages(chat.Messages)
 			chat.Revision++
 			raw, _ := json.Marshal(chat)
@@ -171,6 +171,13 @@ func sanitizeMessages(messages []assistant.Message) {
 		}
 		if m.Mentions == nil {
 			m.Mentions = []string{}
+		}
+		for j := range m.Approvals {
+			// An open ask, or an answer not used yet, belongs to the machine it was made on.
+			if m.Approvals[j].Status == "pending" {
+				m.Approvals[j].Status, m.Approvals[j].Note = "cancelled", "Imported from another instance"
+			}
+			m.Approvals[j].Pin, m.Approvals[j].Undelivered = "", false
 		}
 		for j := range m.ToolCalls {
 			if m.ToolCalls[j].Status == "running" {

@@ -14,6 +14,9 @@ type Assistant interface {
 
 func (s *Server) SetAssistant(value Assistant) { s.assistant = value }
 func (s *Server) assistantRoute(w http.ResponseWriter, r *http.Request) bool {
+	if r.URL.Path == "/api/permissions" {
+		return s.permissionsRoute(w, r)
+	}
 	if r.URL.Path != "/api/chats" && !strings.HasPrefix(r.URL.Path, "/api/chats/") {
 		return false
 	}
@@ -68,5 +71,36 @@ func (s *Server) assistantRoute(w http.ResponseWriter, r *http.Request) bool {
 		value = map[string]string{"error": err.Error()}
 	}
 	respond(w, status, value)
+	return true
+}
+
+// permissionsRoute lists the answers Relay remembers for a while, and ends one: {"revoke": id}.
+func (s *Server) permissionsRoute(w http.ResponseWriter, r *http.Request) bool {
+	if !s.authorized(r) {
+		respond(w, 403, map[string]string{"error": "Session token required"})
+		return true
+	}
+	if s.assistant == nil {
+		respond(w, 503, map[string]string{"error": "Assistant unavailable"})
+		return true
+	}
+	if r.Method != "GET" && r.Method != "POST" {
+		respond(w, 405, map[string]string{"error": "Unsupported permissions method"})
+		return true
+	}
+	body := map[string]any{}
+	if r.Method == "POST" {
+		var err error
+		if body, err = requestObject(w, r); err != nil {
+			respond(w, 400, map[string]string{"error": "Invalid permissions request"})
+			return true
+		}
+	}
+	value, err := s.assistant.Handle(r.Context(), r.Method, "", "permissions", body)
+	if err != nil {
+		respond(w, 409, map[string]string{"error": err.Error()})
+		return true
+	}
+	respond(w, 200, value)
 	return true
 }

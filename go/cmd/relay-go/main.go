@@ -136,6 +136,7 @@ func run(args []string) (result error) {
 		return err
 	}
 	defer chats.Close()
+	chats.Address = listener.Addr().String()
 	handler.SetAssistant(chats)
 	handler.SetCoordinator(coordinator)
 	// Running from a clone of Relay's repository: keep it current with commits that passed CI.

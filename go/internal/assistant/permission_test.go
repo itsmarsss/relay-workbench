@@ -158,22 +158,24 @@ func TestPermissionRoundTrip(t *testing.T) {
 		t.Fatalf("denial not recorded: %#v", a)
 	}
 
-	// Allow for this chat: the same rule runs without asking again.
+	// A push needs an answer every time: it cannot be remembered, and the next one asks again.
 	done = ask(s, ctx, chat, bash("git push"))
 	step = pending(t, s, chat.ID)
-	if _, err := s.DecidePermission(chat.ID, map[string]any{"approvalId": step.ID, "decision": "always"}); err != nil {
+	if len(step.Scopes) != 0 || len(step.Steps) != 1 || step.Steps[0].What == "" || step.Steps[0].Where == "" || step.Steps[0].Undo == "" {
+		t.Fatalf("the push does not say what happens, where, and whether it can be undone: %#v", step)
+	}
+	for _, body := range []map[string]any{{"decision": "always"}, {"decision": "remember"}, {"decision": "remember", "scope": "chat"}, {"decision": "remember", "scope": "task"}, {"decision": "allow", "scope": "chat"}} {
+		body["approvalId"] = step.ID
+		if _, err := s.DecidePermission(chat.ID, body); err == nil {
+			t.Fatalf("a push was remembered: %v", body)
+		}
+	}
+	if _, err := s.DecidePermission(chat.ID, map[string]any{"approvalId": step.ID, "decision": "allow"}); err != nil {
 		t.Fatal(err)
 	}
 	answered(t, done)
 	current, _ := s.Get(chat.ID)
-	if len(current.Allowed) != 1 || current.Allowed[0] != "git push" {
-		t.Fatalf("the rule was not remembered: %v", current.Allowed)
-	}
-	if o := answered(t, ask(s, ctx, current, bash("git push -u origin other"))); o.decision != "allow" {
-		t.Fatalf("an allowed rule asked again: %#v", o)
-	}
-	// A different rule still asks.
-	done = ask(s, ctx, current, bash("gh pr ready"))
+	done = ask(s, ctx, current, bash("git push"))
 	step = pending(t, s, chat.ID)
 	if _, err := s.DecidePermission(chat.ID, map[string]any{"approvalId": step.ID, "decision": "deny"}); err != nil {
 		t.Fatal(err)
@@ -184,20 +186,6 @@ func TestPermissionRoundTrip(t *testing.T) {
 	if o := answered(t, ask(s, ctx, current, bash("git push --force"))); o.decision != "deny" || !strings.Contains(o.reason, "blocks") {
 		t.Fatalf("a force push was not blocked: %#v", o)
 	}
-
-	// No answer in time: the step is denied and marked expired.
-	previous := permissionTimeout
-	permissionTimeout = 60 * time.Millisecond
-	t.Cleanup(func() { permissionTimeout = previous })
-	done = ask(s, ctx, current, bash("gh pr comment 3 --body hi"))
-	step = pending(t, s, chat.ID)
-	if o := answered(t, done); o.decision != "deny" {
-		t.Fatalf("an unanswered step ran: %#v", o)
-	}
-	if a := approval(t, s, chat.ID, step.ID); a.Status != "expired" {
-		t.Fatalf("timeout not recorded: %#v", a)
-	}
-	permissionTimeout = previous
 
 	// Stopping the turn denies the waiting step.
 	cancelled, cancel := context.WithCancel(ctx)

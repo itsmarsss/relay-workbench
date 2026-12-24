@@ -145,22 +145,27 @@ func (s *Service) previewGated(ctx context.Context, chat Chat, input map[string]
 	return items, nil
 }
 
+// gatedState pins exactly what the card showed: each task's operation, body and gate.
+func gatedState(items []*gatedItem) string {
+	rows := []any{}
+	for _, item := range items {
+		rows = append(rows, []any{item.TaskID, item.Operation, item.Body, item.Gate})
+	}
+	raw, _ := json.Marshal(rows)
+	return digest(string(raw))
+}
+
 func (s *Service) recordGated(chatID string, step *gatedStep) {
 	s.pmu.Lock()
 	defer s.pmu.Unlock()
-	s.gated[chatID] = append(s.gated[chatID], step)
-}
-
-// isGated reports whether a confirmation is one of the person's own Relay decisions.
-func (s *Service) isGated(chatID, approvalID string) bool {
-	s.pmu.Lock()
-	defer s.pmu.Unlock()
-	for _, step := range s.gated[chatID] {
-		if step.approvalID == approvalID {
-			return true
+	// Asking again about the same call replaces the earlier record, so one answer runs it once.
+	for i, have := range s.gated[chatID] {
+		if have.approvalID == step.approvalID {
+			s.gated[chatID][i] = step
+			return
 		}
 	}
-	return false
+	s.gated[chatID] = append(s.gated[chatID], step)
 }
 
 // allowGated marks a recorded confirmation allowed, for the selected tasks only.
