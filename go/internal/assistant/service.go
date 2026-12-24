@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"relay.local/relay/internal/harness"
+	"relay.local/relay/internal/skills"
 	"relay.local/relay/internal/store"
 	"relay.local/relay/internal/task"
 )
@@ -56,7 +57,9 @@ type Message struct {
 	Mentions   []string   `json:"mentions"`
 	ToolCalls  []ToolCall `json:"toolCalls"`
 	Parts      []Part     `json:"parts,omitempty"`
-	Approvals  []Approval `json:"approvals,omitempty"`
+	// GivenSkills lists the custom instructions and skills this turn received.
+	GivenSkills *skills.Packet `json:"givenSkills,omitempty"`
+	Approvals   []Approval     `json:"approvals,omitempty"`
 }
 type Chat struct {
 	ID           string `json:"id"`
@@ -769,7 +772,11 @@ func (s *Service) respond(ctx context.Context, chat Chat, message Message, confi
 	if err != nil {
 		return err
 	}
-	prompt := askPrompt + "\nCONTEXT:\n" + string(contextData) + "\nQUESTION:\n" + message.Question
+	given, err := s.giveSkills(chat, message)
+	if err != nil {
+		return err
+	}
+	prompt := given + askPrompt + "\nCONTEXT:\n" + string(contextData) + "\nQUESTION:\n" + message.Question
 	stream := newStream(s.saveAnswer(chat.ID, message.ID))
 	switch message.Provider {
 	case "codex":
@@ -798,6 +805,10 @@ func (s *Service) respondClaudeAsk(ctx context.Context, chat Chat, message Messa
 		if err != nil {
 			return nil, err
 		}
+		given, err := s.giveSkills(chat, message)
+		if err != nil {
+			return nil, err
+		}
 		note := ""
 		if resume != "" {
 			// The session already holds the conversation; send only what may have changed.
@@ -808,7 +819,7 @@ func (s *Service) respondClaudeAsk(ctx context.Context, chat Chat, message Messa
 			}
 			note = "\nThe conversation continues. CONTEXT is refreshed for this question; earlier CONTEXT may be stale."
 		}
-		prompt := askPrompt + note + "\nCONTEXT:\n" + string(contextData) + "\nQUESTION:\n" + message.Question
+		prompt := given + askPrompt + note + "\nCONTEXT:\n" + string(contextData) + "\nQUESTION:\n" + message.Question
 		output := newStream(s.saveAnswer(chat.ID, message.ID))
 		return output, s.respondClaude(ctx, config, cwd, socket, capability, prompt, resume, output)
 	}

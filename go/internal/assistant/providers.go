@@ -55,6 +55,11 @@ func (s *Service) chatTools(chat Chat) []tool {
 		if t.Name == "run_task_action" && chat.Mode != operatorMode {
 			continue
 		}
+		// A task's operator can suggest a skill from what it just worked out; the person reviews it.
+		if t.Name == "propose_skill" && chat.Mode == operatorMode {
+			result = append(result, t)
+			continue
+		}
 		if chat.TaskID != "" && (strings.HasPrefix(t.Name, "propose_") || t.Name == "create_draft" && chat.Mode != operatorMode) {
 			continue
 		}
