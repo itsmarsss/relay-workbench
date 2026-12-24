@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -120,7 +121,7 @@ func shellChangesCheckout(command string) bool {
 	if strings.ContainsAny(harmlessRedirects.Replace(command), ">") {
 		return true
 	}
-	commands, err := shellCommands(command, 0)
+	commands, err := shellCommands(command)
 	if err != nil {
 		return true
 	}
@@ -225,4 +226,36 @@ func gitChangesCheckout(args []string) bool {
 		return len(rest) > 0 && rest[0] != "show"
 	}
 	return true
+}
+
+// unwrap removes leading environment assignments and commands that only run another command.
+func unwrap(argv []string) []string {
+	for len(argv) > 0 {
+		if assignment.MatchString(argv[0]) {
+			argv = argv[1:]
+			continue
+		}
+		name := filepath.Base(argv[0])
+		switch name {
+		case "sudo", "doas", "command", "builtin", "exec", "nohup", "time", "caffeinate", "chronic", "unbuffer", "stdbuf", "nice", "ionice", "timeout", "gtimeout", "env", "xargs", "then", "do", "else", "elif", "if", "while", "until", "!", "{", "watch":
+			argv = argv[1:]
+			// Skip the wrapper's own options and their values.
+			for len(argv) > 0 && (strings.HasPrefix(argv[0], "-") || (name == "env" && assignment.MatchString(argv[0]))) {
+				option := argv[0]
+				argv = argv[1:]
+				if len(argv) > 0 && ((name == "sudo" && (option == "-u" || option == "-g")) || (name == "env" && (option == "-u" || option == "-C")) || (name == "nice" && option == "-n") || (name == "xargs" && (option == "-I" || option == "-n" || option == "-P" || option == "-L" || option == "-d")) || (name == "stdbuf") || (name == "watch" && option == "-n")) {
+					if name != "stdbuf" {
+						argv = argv[1:]
+					}
+				}
+			}
+			if (name == "timeout" || name == "gtimeout") && len(argv) > 0 {
+				argv = argv[1:]
+			}
+			continue
+		}
+		argv[0] = name
+		return argv
+	}
+	return argv
 }

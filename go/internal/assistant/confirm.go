@@ -1,7 +1,7 @@
 package assistant
 
 import (
-	"errors"
+	"encoding/json"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -9,9 +9,12 @@ import (
 
 // The operator runs with the person's own tools. Each tool call passes Relay's check first (a
 // PreToolUse hook, see permission.go): reads and local edits run, outward or irreversible steps
-// wait for the person to allow them in the chat, and a few never run. Shell commands are read as
-// argument lists, never executed or expanded, so a step hidden in a pipeline, a subshell, a
-// command substitution or `sh -c` is still found.
+// wait for the person to allow them, and a few never run. Shell commands are read (shell.go),
+// never executed or expanded, so a step hidden in a pipeline, a subshell, a substitution or
+// `sh -c` is still found, and a command Relay cannot read asks.
+//
+// The rules live in this file and in confirm_shell.go. Nothing in a repository, an issue or a web
+// page is an input to them: only the call itself and the person's own settings are.
 
 const (
 	verdictAllow   = "allow"
@@ -19,21 +22,73 @@ const (
 	verdictBlock   = "block"
 )
 
-type verdict struct {
-	Decision string `json:"decision"`
-	// Rule names what matched ("git push"); it is also what "allow for this chat" remembers.
-	Rule string `json:"rule,omitempty"`
-	// Why, in the person's words.
-	Reason string `json:"reason,omitempty"`
+// askStep is one thing a call would do that needs the person.
+type askStep struct {
+	// Rule names what matched ("git push").
+	Rule string `json:"rule"`
+	// What will happen, where, and whether it can be undone: together, the ask's one line.
+	What  string `json:"what"`
+	Where string `json:"where,omitempty"`
+	Undo  string `json:"undo,omitempty"`
+	// Remember is the kind of step one answer may cover for a while (grants.go). It is set only
+	// for steps known to stay on this machine; empty means the person answers every time.
+	Remember string `json:"remember,omitempty"`
 }
 
-func allowed() verdict { return verdict{Decision: verdictAllow} }
+type verdict struct {
+	Decision string    `json:"decision"`
+	Rule     string    `json:"rule,omitempty"`
+	Reason   string    `json:"reason,omitempty"`
+	Steps    []askStep `json:"steps,omitempty"`
+	// Fix tells the agent how to write a refused step so that Relay can check it.
+	Fix string `json:"-"`
+	// Unsure marks a call that runs, but only because the person started this agent: it runs
+	// project code or a program Relay does not know. See DirectHook.
+	Unsure bool `json:"-"`
+}
 
-// stricter keeps the more cautious of two verdicts; the first one found wins a tie.
+const (
+	undoNo      = "Cannot be undone"
+	undoSeen    = "Others can see it at once"
+	undoMaybe   = "May not be undoable"
+	placeRemote = "outside this machine"
+	placeLocal  = "on this machine"
+)
+
+func allowed() verdict { return verdict{Decision: verdictAllow} }
+func unsure() verdict  { return verdict{Decision: verdictAllow, Unsure: true} }
+func block(rule, reason string) verdict {
+	return verdict{Decision: verdictBlock, Rule: rule, Reason: reason}
+}
+func needs(rule, what, where, undo string) verdict {
+	return verdict{Decision: verdictConfirm, Rule: rule, Reason: what, Steps: []askStep{{Rule: rule, What: what, Where: where, Undo: undo}}}
+}
+
+// lasting marks a step one answer may cover for a while.
+func (v verdict) lasting(kind string) verdict {
+	v.Steps[0].Remember = kind
+	return v
+}
+
+// stricter keeps the more cautious of two verdicts, and every step that needs the person: a
+// remembered answer for one step must not carry another through.
 func stricter(a, b verdict) verdict {
 	rank := map[string]int{verdictAllow: 0, verdictConfirm: 1, verdictBlock: 2}
 	if rank[b.Decision] > rank[a.Decision] {
-		return b
+		a, b = b, a
+	}
+	a.Unsure = a.Unsure || b.Unsure
+	if a.Decision == verdictConfirm {
+		a.Steps = append([]askStep{}, a.Steps...)
+		for _, step := range b.Steps {
+			known := false
+			for _, have := range a.Steps {
+				known = known || have == step
+			}
+			if !known {
+				a.Steps = append(a.Steps, step)
+			}
+		}
 	}
 	return a
 }
@@ -68,47 +123,65 @@ func parseRules(lines []string) []confirmRule {
 	return rules
 }
 
+// builtinTools are the coding agent's own tools that read, plan, or edit local files.
+var builtinTools = map[string]bool{"Read": true, "NotebookRead": true, "Glob": true, "Grep": true, "LS": true, "LSP": true, "WebFetch": true, "WebSearch": true, "TodoWrite": true, "TodoRead": true, "Task": true, "Agent": true, "TaskCreate": true, "TaskUpdate": true, "TaskList": true, "TaskGet": true, "TaskOutput": true, "TaskStop": true, "ToolSearch": true, "EnterPlanMode": true, "ExitPlanMode": true, "EnterWorktree": true, "ExitWorktree": true, "BashOutput": true, "KillShell": true, "KillBash": true, "ListMcpResourcesTool": true, "ReadMcpResourceTool": true, "Skill": true, "SlashCommand": true, "AskUserQuestion": true, "StructuredOutput": true, "SendMessage": true, "ScheduleWakeup": true}
+var editTools = map[string]bool{"Edit": true, "MultiEdit": true, "Write": true, "NotebookEdit": true}
+
 // classify decides one tool call. Rules come from settings (workspaceAgent.confirmCommands).
 func classify(tool string, input map[string]any, rules []confirmRule) verdict {
+	return classifyIn(tool, input, checkContext{rules: rules})
+}
+
+func classifyIn(tool string, input map[string]any, within checkContext) verdict {
 	switch {
-	case tool == "Bash" || tool == "PowerShell":
-		return classifyShell(text(input["command"]), rules)
 	case strings.HasPrefix(tool, "mcp__relay__"):
 		return classifyRelay(strings.TrimPrefix(tool, "mcp__relay__"), input)
 	case strings.HasPrefix(tool, "mcp__"):
-		for _, rule := range rules {
+		for _, rule := range within.rules {
 			if rule.tool != nil && rule.tool.MatchString(tool) {
 				if rule.block {
-					return verdict{verdictBlock, rule.text, "Blocked in Relay's settings."}
+					return block(rule.text, "Blocked in Relay's settings.")
 				}
-				return verdict{verdictConfirm, tool, "Listed in Relay's settings as needing confirmation."}
+				return needs(tool, "Uses "+toolLabel(tool)+", which your settings ask about", "", undoMaybe)
 			}
 		}
 		return classifyExternalTool(tool)
+	case text(input["command"]) != "" || tool == "Bash" || tool == "PowerShell":
+		// Any tool that takes a command runs it, whatever the tool is called.
+		return classifyShell(text(input["command"]), within)
+	case editTools[tool]:
+		path := text(input["file_path"])
+		if path == "" {
+			path = text(input["notebook_path"])
+		}
+		return classifyWrite(path)
+	case builtinTools[tool]:
+		return allowed()
 	}
-	return allowed()
+	return needs(tool, "Uses "+tool+", a tool Relay does not know", "", undoMaybe)
 }
 
 // Relay's own task actions: the person's decisions (approve, accept, publish, resolve, delete) and
 // the ones that push or throw work away ask first.
 func classifyRelay(name string, input map[string]any) verdict {
 	if name == "update_notebook" {
-		return verdict{verdictConfirm, "relay update_notebook", "Replaces a personal notebook and its pinned links."}
+		return needs("relay update_notebook", "Replaces a personal notebook and its pinned links", "in Relay", "The old text is not kept").lasting("notebook")
 	}
 	if name != "run_task_action" {
 		return allowed()
 	}
 	action := text(input["action"])
 	if operation := gatedOperations[action]; operation != "" {
-		return verdict{verdictConfirm, "relay " + action, gatedReasons[operation]}
+		undo := map[string]string{"publish": undoSeen, "push-update": undoSeen, "delete": undoNo}[operation]
+		return needs("relay "+action, strings.TrimSuffix(gatedReasons[operation], "."), "in Relay", undo)
 	}
 	switch action {
 	case "update_branch":
-		return verdict{verdictConfirm, "relay update_branch", "Updates the task's branch with main and pushes a clean merge."}
+		return needs("relay update_branch", "Updates the task's branch with main and pushes a clean merge", placeRemote, undoSeen)
 	case "push_branch_update":
-		return verdict{verdictConfirm, "relay push_branch_update", "Pushes the resolved branch update."}
+		return needs("relay push_branch_update", "Pushes the resolved branch update", placeRemote, undoSeen)
 	case "discard_update":
-		return verdict{verdictConfirm, "relay discard_update", "Throws away the branch update in progress."}
+		return needs("relay discard_update", "Throws away the branch update in progress", placeLocal, undoNo)
 	}
 	return allowed()
 }
@@ -118,77 +191,54 @@ var writeVerbs = map[string]bool{"create": true, "post": true, "send": true, "pu
 
 var camel = regexp.MustCompile(`([a-z0-9])([A-Z])`)
 
+// readNouns end the name of a tool that lists or shows something: job_log, failed_builds.
+var readNouns = map[string]bool{"log": true, "logs": true, "info": true, "details": true, "failure": true, "failures": true, "jobs": true, "builds": true, "pipelines": true, "artifacts": true, "annotations": true, "results": true, "history": true, "metadata": true, "schema": true, "summary": true}
+var secretWord = regexp.MustCompile(`(?i)(token|secret|passw|credential|private_?key|api_?key|access_?key|auth(?:$|orization|_)|cookie|session_?id)`)
+
+func nameWords(name string) []string {
+	return strings.FieldsFunc(strings.ToLower(camel.ReplaceAllString(name, "${1}_${2}")), func(r rune) bool { return r == '_' || r == '-' || r == '.' || r == ':' })
+}
+
+func toolLabel(tool string) string {
+	parts := strings.SplitN(tool, "__", 3)
+	if len(parts) != 3 {
+		return tool
+	}
+	return strings.Join(nameWords(parts[2]), " ") + " (" + parts[1] + ")"
+}
+
 // Another MCP server's tool: one that reads runs; one that writes, sends or changes something
 // outside this machine asks first. Unknown verbs ask too.
 func classifyExternalTool(tool string) verdict {
 	parts := strings.SplitN(tool, "__", 3)
-	name := tool
+	name, label := tool, toolLabel(tool)
 	if len(parts) == 3 {
 		name = parts[2]
 	}
-	words := strings.FieldsFunc(strings.ToLower(camel.ReplaceAllString(name, "${1}_${2}")), func(r rune) bool { return r == '_' || r == '-' || r == '.' })
-	// The first verb names the action: get_pull_request reads, create_pull_request writes.
-	for _, word := range words {
+	if secretWord.MatchString(name) {
+		return needs(tool, "Handles credentials with "+label, placeRemote, undoMaybe)
+	}
+	words := nameWords(name)
+	writes := needs(tool, "Changes or sends something with "+label, placeRemote, undoMaybe)
+	// The first verb names the action: get_pull_request reads, create_pull_request writes, and
+	// fetch_and_post does both.
+	for i, word := range words {
 		if readVerbs[word] {
+			for j := i + 1; j+1 < len(words); j++ {
+				if (words[j] == "and" || words[j] == "or" || words[j] == "then") && writeVerbs[words[j+1]] {
+					return writes
+				}
+			}
 			return allowed()
 		}
 		if writeVerbs[word] {
-			return verdict{verdictConfirm, tool, "This tool can change things outside this machine."}
+			return writes
 		}
 	}
-	return verdict{verdictConfirm, tool, "Relay cannot tell whether this tool only reads."}
-}
-
-func classifyShell(command string, rules []confirmRule) verdict {
-	if strings.TrimSpace(command) == "" {
+	if len(words) > 1 && readNouns[words[len(words)-1]] {
 		return allowed()
 	}
-	commands, err := shellCommands(command, 0)
-	if err != nil {
-		return verdict{verdictConfirm, "unreadable command", "Relay could not read this command (" + err.Error() + ")."}
-	}
-	result := allowed()
-	for _, argv := range commands {
-		result = stricter(result, classifyArgv(argv, rules))
-		if result.Decision == verdictBlock {
-			return result
-		}
-	}
-	return result
-}
-
-// classifyArgv checks one simple command, after wrappers (env, sudo, timeout…) are removed.
-func classifyArgv(argv []string, rules []confirmRule) verdict {
-	argv = unwrap(argv)
-	if len(argv) == 0 {
-		return allowed()
-	}
-	result := allowed()
-	for _, rule := range rules {
-		if rule.words != nil && matchesWords(argv, rule.words) {
-			if rule.block {
-				return verdict{verdictBlock, rule.text, "Blocked in Relay's settings."}
-			}
-			result = stricter(result, verdict{verdictConfirm, rule.text, "Listed in Relay's settings as needing confirmation."})
-		}
-	}
-	name := argv[0]
-	switch name {
-	case "git":
-		result = stricter(result, classifyGit(argv[1:]))
-	case "gh":
-		result = stricter(result, classifyGH(argv[1:]))
-	case "curl", "wget", "http", "https", "xh":
-		result = stricter(result, classifyHTTPClient(name, argv[1:]))
-	case "rm":
-		for _, arg := range argv[1:] {
-			if arg == "--recursive" || (strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && strings.ContainsAny(arg, "rR")) {
-				result = stricter(result, verdict{verdictConfirm, "rm -r", "Deletes files and directories recursively."})
-				break
-			}
-		}
-	}
-	return result
+	return needs(tool, "Uses "+label+"; Relay cannot tell whether it only reads", placeRemote, undoMaybe)
 }
 
 // matchesWords matches a rule's words against the command's leading non-option words; "*" is any
@@ -211,103 +261,6 @@ func matchesWords(argv, words []string) bool {
 	return true
 }
 
-func classifyGit(args []string) verdict {
-	// Global options come before the subcommand: -C <path>, -c <name=value>, --git-dir=…
-	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
-		option := args[0]
-		args = args[1:]
-		if (option == "-C" || option == "-c" || option == "--git-dir" || option == "--work-tree" || option == "--namespace" || option == "--exec-path" || option == "--config-env") && len(args) > 0 {
-			args = args[1:]
-		}
-	}
-	if len(args) == 0 {
-		return allowed()
-	}
-	sub, rest := args[0], args[1:]
-	has := func(options ...string) bool {
-		for _, arg := range rest {
-			for _, option := range options {
-				if arg == option || strings.HasPrefix(option, "--") && strings.HasPrefix(arg, option+"=") {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	shortFlag := func(letter string) bool {
-		for _, arg := range rest {
-			if strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && strings.Contains(arg[1:], letter) {
-				return true
-			}
-		}
-		return false
-	}
-	switch sub {
-	case "push":
-		if has("--force", "--force-with-lease", "--force-if-includes", "--mirror") || shortFlag("f") {
-			return verdict{verdictBlock, "git push --force", "Force pushes are blocked in Relay chats; run one yourself if you mean it."}
-		}
-		for _, arg := range rest {
-			if strings.HasPrefix(arg, "+") {
-				return verdict{verdictBlock, "git push --force", "A + refspec force pushes; force pushes are blocked in Relay chats."}
-			}
-		}
-		if has("--delete") || shortFlag("d") {
-			return verdict{verdictConfirm, "git push --delete", "Deletes a branch or tag on the remote."}
-		}
-		for _, arg := range rest {
-			if strings.HasPrefix(arg, ":") && len(arg) > 1 {
-				return verdict{verdictConfirm, "git push --delete", "Deletes a branch or tag on the remote."}
-			}
-		}
-		return verdict{verdictConfirm, "git push", "Pushes commits to a remote."}
-	case "send-email", "request-pull":
-		return verdict{verdictConfirm, "git " + sub, "Sends changes to other people."}
-	case "reset":
-		if has("--hard", "--merge", "--keep") {
-			return verdict{verdictConfirm, "git reset --hard", "Discards uncommitted work."}
-		}
-	case "clean":
-		if has("--force") || shortFlag("f") {
-			return verdict{verdictConfirm, "git clean", "Deletes untracked files."}
-		}
-	case "checkout", "switch":
-		if has("--force", "--discard-changes") || (sub == "checkout" && shortFlag("f")) {
-			return verdict{verdictConfirm, "git " + sub + " --force", "Discards uncommitted work."}
-		}
-		if sub == "checkout" && has("--", ".") {
-			for i, arg := range rest {
-				if arg == "--" && i+1 < len(rest) {
-					return verdict{verdictConfirm, "git checkout -- <paths>", "Discards uncommitted changes to these files."}
-				}
-			}
-		}
-	case "restore":
-		if !has("--staged") || has("--worktree") {
-			return verdict{verdictConfirm, "git restore", "Discards uncommitted changes to these files."}
-		}
-	case "branch":
-		if has("-D", "--delete") && (has("-D") || has("--force") || shortFlag("f")) {
-			return verdict{verdictConfirm, "git branch -D", "Deletes a branch that may hold unmerged work."}
-		}
-	case "stash":
-		if len(rest) > 0 && (rest[0] == "drop" || rest[0] == "clear") {
-			return verdict{verdictConfirm, "git stash " + rest[0], "Deletes stashed work."}
-		}
-	case "tag":
-		if has("-d", "--delete") {
-			return verdict{verdictConfirm, "git tag --delete", "Deletes a tag."}
-		}
-	case "worktree":
-		if len(rest) > 0 && rest[0] == "remove" {
-			return verdict{verdictConfirm, "git worktree remove", "Deletes a checkout."}
-		}
-	case "filter-branch", "filter-repo":
-		return verdict{verdictConfirm, "git " + sub, "Rewrites history."}
-	}
-	return allowed()
-}
-
 var ghWrites = map[string]map[string]bool{
 	"pr":       {"create": true, "ready": true, "edit": true, "comment": true, "review": true, "close": true, "reopen": true, "lock": true, "unlock": true, "update-branch": true, "revert": true},
 	"issue":    {"create": true, "comment": true, "edit": true, "close": true, "reopen": true, "delete": true, "transfer": true, "lock": true, "unlock": true, "pin": true, "unpin": true, "develop": true},
@@ -324,386 +277,35 @@ var ghWrites = map[string]map[string]bool{
 	"project":  {"create": true, "edit": true, "delete": true, "close": true, "copy": true, "item-add": true, "item-archive": true, "item-create": true, "item-delete": true, "item-edit": true, "field-create": true, "field-delete": true, "link": true, "unlink": true, "mark-template": true},
 }
 
-func classifyGH(args []string) verdict {
-	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
-		option := args[0]
-		args = args[1:]
-		if (option == "-R" || option == "--repo" || option == "--hostname") && len(args) > 0 {
-			args = args[1:]
+var assignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\+?=`)
+
+// shellCommands lists a command line's simple commands as argument lists.
+func shellCommands(source string) ([][]string, error) {
+	parsed, err := parseShell(source)
+	if err != nil {
+		return nil, err
+	}
+	out := [][]string{}
+	for _, c := range parsed {
+		argv := []string{}
+		for _, word := range c.argv {
+			argv = append(argv, strings.NewReplacer(string(unknownText), "$(…)", string(unknownWords), "$(…)").Replace(word))
+		}
+		if len(argv) > 0 {
+			out = append(out, argv)
 		}
 	}
-	if len(args) == 0 {
-		return allowed()
-	}
-	group := args[0]
-	sub := ""
-	for _, arg := range args[1:] {
-		if !strings.HasPrefix(arg, "-") {
-			sub = arg
-			break
-		}
-	}
-	if group == "pr" && sub == "merge" {
-		return verdict{verdictBlock, "gh pr merge", "Merging pull requests is blocked in Relay chats; merge it yourself."}
-	}
-	if group == "api" {
-		return classifyGHAPI(args[1:])
-	}
-	if group == "auth" && (sub == "logout" || sub == "refresh" || sub == "setup-git" || sub == "switch") {
-		return verdict{verdictConfirm, "gh auth " + sub, "Changes how this machine signs in to GitHub."}
-	}
-	if writes, ok := ghWrites[group]; ok && writes[sub] {
-		return verdict{verdictConfirm, "gh " + group + " " + sub, ghReason(group, sub)}
-	}
-	return allowed()
+	return out, nil
 }
 
-func ghReason(group, sub string) string {
-	switch {
-	case group == "pr" && sub == "create":
-		return "Opens a pull request."
-	case group == "pr" && sub == "ready":
-		return "Marks the pull request ready for review."
-	case sub == "comment" || sub == "review":
-		return "Posts to GitHub."
+// approvalPin identifies the exact call an answer is for, so an answer given later covers that
+// call and nothing else.
+func approvalPin(tool string, input map[string]any) string {
+	if command := text(input["command"]); command != "" {
+		return tool + "\x00" + command
 	}
-	return "Changes something on GitHub."
+	raw, _ := json.Marshal(input)
+	return tool + "\x00" + string(raw)
 }
 
-// gh api reads with GET unless a method is set or fields are sent (which make it a POST).
-func classifyGHAPI(args []string) verdict {
-	method := ""
-	fields := false
-	endpoint := ""
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		value := func() string {
-			if eq := strings.IndexByte(arg, '='); eq > 0 && strings.HasPrefix(arg, "--") {
-				return arg[eq+1:]
-			}
-			if len(arg) > 2 && !strings.HasPrefix(arg, "--") {
-				return arg[2:]
-			}
-			if i+1 < len(args) {
-				i++
-				return args[i]
-			}
-			return ""
-		}
-		switch {
-		case arg == "-X" || arg == "--method" || strings.HasPrefix(arg, "--method=") || (strings.HasPrefix(arg, "-X") && len(arg) > 2):
-			method = strings.ToUpper(value())
-		case arg == "-f" || arg == "-F" || arg == "--field" || arg == "--raw-field" || arg == "--input" || strings.HasPrefix(arg, "--field=") || strings.HasPrefix(arg, "--raw-field=") || strings.HasPrefix(arg, "--input="):
-			fields = true
-			value()
-		case (strings.HasPrefix(arg, "-f") || strings.HasPrefix(arg, "-F")) && len(arg) > 2:
-			fields = true
-		case arg == "-H" || arg == "--header" || arg == "-q" || arg == "--jq" || arg == "-t" || arg == "--template" || arg == "--cache" || arg == "--hostname" || arg == "-p" || arg == "--preview":
-			value()
-		case !strings.HasPrefix(arg, "-") && endpoint == "":
-			endpoint = arg
-		}
-	}
-	if method == "" && fields {
-		method = "POST"
-	}
-	if endpoint == "graphql" && fields {
-		// A GraphQL query is sent as a POST too; only a mutation writes, but Relay does not parse
-		// GraphQL, so it asks unless the method is GET.
-		if method == "GET" {
-			return allowed()
-		}
-		return verdict{verdictConfirm, "gh api (write)", "Sends a GraphQL request that may change something on GitHub."}
-	}
-	if method == "" || method == "GET" || method == "HEAD" {
-		return allowed()
-	}
-	return verdict{verdictConfirm, "gh api (write)", "Sends a " + method + " request to the GitHub API."}
-}
-
-func classifyHTTPClient(name string, args []string) verdict {
-	for i, arg := range args {
-		lower := strings.ToLower(arg)
-		switch {
-		case arg == "-X" || arg == "--request" || lower == "--method":
-			if i+1 < len(args) {
-				method := strings.ToUpper(args[i+1])
-				if method != "GET" && method != "HEAD" && method != "OPTIONS" {
-					return verdict{verdictConfirm, name + " (write)", "Sends a " + method + " request."}
-				}
-			}
-		case strings.HasPrefix(arg, "-X") && len(arg) > 2:
-			method := strings.ToUpper(arg[2:])
-			if method != "GET" && method != "HEAD" && method != "OPTIONS" {
-				return verdict{verdictConfirm, name + " (write)", "Sends a " + method + " request."}
-			}
-		case arg == "-d" || arg == "-F" || arg == "-T" || strings.HasPrefix(arg, "--data") || arg == "--form" || strings.HasPrefix(arg, "--form-") || arg == "--json" || arg == "--upload-file" || strings.HasPrefix(arg, "--post-") || (strings.HasPrefix(arg, "-d") && len(arg) > 2):
-			return verdict{verdictConfirm, name + " (write)", "Sends data to a server."}
-		}
-	}
-	return allowed()
-}
-
-var assignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
-
-// unwrap removes leading environment assignments and commands that only run another command.
-func unwrap(argv []string) []string {
-	for len(argv) > 0 {
-		if assignment.MatchString(argv[0]) {
-			argv = argv[1:]
-			continue
-		}
-		name := filepath.Base(argv[0])
-		switch name {
-		case "sudo", "doas", "command", "builtin", "exec", "nohup", "time", "caffeinate", "chronic", "unbuffer", "stdbuf", "nice", "ionice", "timeout", "gtimeout", "env", "xargs", "then", "do", "else", "elif", "if", "while", "until", "!", "{", "watch":
-			argv = argv[1:]
-			// Skip the wrapper's own options and their values.
-			for len(argv) > 0 && (strings.HasPrefix(argv[0], "-") || (name == "env" && assignment.MatchString(argv[0]))) {
-				option := argv[0]
-				argv = argv[1:]
-				if len(argv) > 0 && ((name == "sudo" && (option == "-u" || option == "-g")) || (name == "env" && (option == "-u" || option == "-C")) || (name == "nice" && option == "-n") || (name == "xargs" && (option == "-I" || option == "-n" || option == "-P" || option == "-L" || option == "-d")) || (name == "stdbuf") || (name == "watch" && option == "-n")) {
-					if name != "stdbuf" {
-						argv = argv[1:]
-					}
-				}
-			}
-			if (name == "timeout" || name == "gtimeout") && len(argv) > 0 {
-				argv = argv[1:]
-			}
-			continue
-		}
-		argv[0] = name
-		return argv
-	}
-	return argv
-}
-
-// shellCommands splits a shell command line into its simple commands' argument lists. Quotes and
-// escapes are honoured; substitutions and `sh -c`/`eval` bodies are read as further commands.
-// Nothing is expanded or run.
-func shellCommands(source string, depth int) ([][]string, error) {
-	if depth > 6 {
-		return nil, errors.New("nested too deeply")
-	}
-	commands := [][]string{}
-	nested := []string{}
-	current := []string{}
-	word := strings.Builder{}
-	inWord := false
-	redirect := false
-	endWord := func() {
-		if inWord {
-			if redirect {
-				redirect = false
-			} else {
-				current = append(current, word.String())
-			}
-			word.Reset()
-			inWord = false
-		}
-	}
-	endCommand := func() {
-		endWord()
-		redirect = false
-		if len(current) > 0 {
-			commands = append(commands, current)
-		}
-		current = []string{}
-	}
-	runes := []rune(source)
-	// substitution reads a $( … ) body from i (just after the opening parenthesis) and returns
-	// the index of its closing parenthesis.
-	substitution := func(i int) (int, error) {
-		depth, quote := 1, rune(0)
-		for j := i; j < len(runes); j++ {
-			r := runes[j]
-			switch {
-			case quote == '\'':
-				if r == '\'' {
-					quote = 0
-				}
-			case r == '\\':
-				j++
-			case quote == '"':
-				if r == '"' {
-					quote = 0
-				}
-			case r == '\'' || r == '"':
-				quote = r
-			case r == '(':
-				depth++
-			case r == ')':
-				depth--
-				if depth == 0 {
-					nested = append(nested, string(runes[i:j]))
-					return j, nil
-				}
-			}
-		}
-		return 0, errors.New("unclosed $(")
-	}
-	backtick := func(i int) (int, error) {
-		for j := i; j < len(runes); j++ {
-			if runes[j] == '\\' {
-				j++
-				continue
-			}
-			if runes[j] == '`' {
-				nested = append(nested, string(runes[i:j]))
-				return j, nil
-			}
-		}
-		return 0, errors.New("unclosed backtick")
-	}
-	for i := 0; i < len(runes); i++ {
-		r := runes[i]
-		switch {
-		case r == '\\':
-			if i+1 < len(runes) {
-				i++
-				if runes[i] != '\n' {
-					word.WriteRune(runes[i])
-					inWord = true
-				}
-			}
-		case r == '\'':
-			inWord = true
-			closing := -1
-			for j := i + 1; j < len(runes); j++ {
-				if runes[j] == '\'' {
-					closing = j
-					break
-				}
-			}
-			if closing < 0 {
-				return nil, errors.New("unclosed quote")
-			}
-			word.WriteString(string(runes[i+1 : closing]))
-			i = closing
-		case r == '"':
-			inWord = true
-			closed := false
-			for i++; i < len(runes); i++ {
-				c := runes[i]
-				if c == '\\' && i+1 < len(runes) && strings.ContainsRune("\"\\$`\n", runes[i+1]) {
-					i++
-					word.WriteRune(runes[i])
-					continue
-				}
-				if c == '"' {
-					closed = true
-					break
-				}
-				if c == '$' && i+1 < len(runes) && runes[i+1] == '(' {
-					end, err := substitution(i + 2)
-					if err != nil {
-						return nil, err
-					}
-					word.WriteString("$(…)")
-					i = end
-					continue
-				}
-				if c == '`' {
-					end, err := backtick(i + 1)
-					if err != nil {
-						return nil, err
-					}
-					word.WriteString("$(…)")
-					i = end
-					continue
-				}
-				word.WriteRune(c)
-			}
-			if !closed {
-				return nil, errors.New("unclosed quote")
-			}
-		case r == '$' && i+1 < len(runes) && runes[i+1] == '(':
-			end, err := substitution(i + 2)
-			if err != nil {
-				return nil, err
-			}
-			word.WriteString("$(…)")
-			inWord = true
-			i = end
-		case r == '`':
-			end, err := backtick(i + 1)
-			if err != nil {
-				return nil, err
-			}
-			word.WriteString("$(…)")
-			inWord = true
-			i = end
-		case (r == '<' || r == '>') && i+1 < len(runes) && runes[i+1] == '(':
-			// Process substitution: its body is another command.
-			end, err := substitution(i + 2)
-			if err != nil {
-				return nil, err
-			}
-			endWord()
-			i = end
-		case r == '#' && !inWord:
-			for i < len(runes) && runes[i] != '\n' {
-				i++
-			}
-			endCommand()
-		case r == ';' || r == '&' || r == '|' || r == '\n' || r == '(' || r == ')':
-			endCommand()
-		case r == '<' || r == '>':
-			// A redirection: neither a descriptor number before it (2>) nor its target is one of
-			// the command's arguments.
-			if inWord && isDigits(word.String()) {
-				word.Reset()
-				inWord = false
-			}
-			endWord()
-			for i+1 < len(runes) && (runes[i+1] == '>' || runes[i+1] == '&' || runes[i+1] == '|' || runes[i+1] == '<') {
-				i++
-			}
-			redirect = true
-		case r == ' ' || r == '\t':
-			endWord()
-		default:
-			word.WriteRune(r)
-			inWord = true
-		}
-	}
-	endCommand()
-	// sh -c 'body', bash -lc "body", eval body: the body is more commands.
-	for _, argv := range commands {
-		argv = unwrap(append([]string{}, argv...))
-		if len(argv) == 0 {
-			continue
-		}
-		switch argv[0] {
-		case "sh", "bash", "zsh", "dash", "ksh", "fish":
-			for i, arg := range argv[1:] {
-				if strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && strings.Contains(arg, "c") && i+2 < len(argv) {
-					nested = append(nested, argv[i+2])
-					break
-				}
-			}
-		case "eval":
-			nested = append(nested, strings.Join(argv[1:], " "))
-		}
-	}
-	for _, body := range nested {
-		inner, err := shellCommands(body, depth+1)
-		if err != nil {
-			return nil, err
-		}
-		commands = append(commands, inner...)
-	}
-	return commands, nil
-}
-
-func isDigits(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, r := range s {
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-	return true
-}
+func programName(word string) string { return filepath.Base(word) }

@@ -6,15 +6,15 @@ import (
 )
 
 func TestShellCommandsReadsEveryStepWithoutRunningIt(t *testing.T) {
-	got, err := shellCommands(`cd /tmp && FOO=1 git -C repo status 2>&1 | head -5; echo "$(git push origin main)" > out.txt`, 0)
+	got, err := shellCommands(`cd /tmp && FOO=1 git -C repo status 2>&1 | head -5; echo "$(git push origin main)" > out.txt`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := [][]string{{"cd", "/tmp"}, {"FOO=1", "git", "-C", "repo", "status"}, {"head", "-5"}, {"echo", "$(…)"}, {"git", "push", "origin", "main"}}
+	want := [][]string{{"cd", "/tmp"}, {"FOO=1", "git", "-C", "repo", "status"}, {"head", "-5"}, {"git", "push", "origin", "main"}, {"echo", "$(…)"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %q", got)
 	}
-	if _, err = shellCommands(`echo "unterminated`, 0); err == nil {
+	if _, err = shellCommands(`echo "unterminated`); err == nil {
 		t.Fatal("an unclosed quote was accepted")
 	}
 }
@@ -39,7 +39,7 @@ func TestClassifierAsksBeforeOutwardSteps(t *testing.T) {
 		{"echo $(git push)", verdictConfirm, "git push"},
 		{"echo `git push`", verdictConfirm, "git push"},
 		{"env GIT_TRACE=1 git push", verdictConfirm, "git push"},
-		{"sudo -u me git push", verdictConfirm, "git push"},
+		{"sudo -u me git push", verdictConfirm, "sudo"},
 		{"timeout 30 git push", verdictConfirm, "git push"},
 		{"eval git push", verdictConfirm, "git push"},
 		{"/usr/bin/git push", verdictConfirm, "git push"},
@@ -79,7 +79,8 @@ func TestClassifierAsksBeforeOutwardSteps(t *testing.T) {
 		{"curl -X POST https://example.com", verdictConfirm, "curl (write)"},
 		{"curl -d a=b https://example.com", verdictConfirm, "curl (write)"},
 		{"rm -rf build", verdictConfirm, "rm -r"},
-		{"rm file.txt", verdictAllow, ""},
+		{"rm file.txt", verdictConfirm, "rm"},
+		{"rm /tmp/run.txt build.log", verdictAllow, ""},
 		{"deploytool ship --now", verdictConfirm, "deploytool ship"},
 		{"deploytool status", verdictAllow, ""},
 		{"dangerous wipe all", verdictBlock, "dangerous wipe"},
