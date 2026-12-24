@@ -42,6 +42,8 @@ type Store struct {
 	memoryReviews                                   *memoryReviewIndex
 	projectsVersion                                 string
 	activity                                        map[string]*activityLog
+	notifiedAt                                      time.Time
+	notifyLater                                     *time.Timer
 }
 
 func Open(dir string) (*Store, error) {
@@ -574,6 +576,10 @@ func (s *Store) Close() error {
 	defer s.lifecycle.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.notifyLater != nil {
+		s.notifyLater.Stop()
+		s.notifyLater = nil
+	}
 	for ch := range s.listeners {
 		close(ch)
 		delete(s.listeners, ch)

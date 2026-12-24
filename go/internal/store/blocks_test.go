@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func addEvents(t *testing.T, s *Store, id string, count int) {
@@ -281,5 +282,44 @@ func TestRecentActivityContinuesFromTheLastRead(t *testing.T) {
 		if _, err = s.RecentActivity("a"); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestStreamedEventsShareNotices(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	changes, stop := s.Subscribe()
+	defer stop()
+	notice := func(within time.Duration) bool {
+		select {
+		case <-changes:
+			return true
+		case <-time.After(within):
+			return false
+		}
+	}
+	line := json.RawMessage(`{"type":"transcript"}`)
+	for range 5 {
+		if _, err = s.Event("a", line); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !notice(100*time.Millisecond) || notice(100*time.Millisecond) {
+		t.Fatal("the first event is announced at once and the rest wait")
+	}
+	if err = s.Save(task("a", "changed"), nil); err != nil {
+		t.Fatal(err)
+	}
+	if !notice(100 * time.Millisecond) {
+		t.Fatal("a task change waited")
+	}
+	if _, err = s.Event("a", line); err != nil {
+		t.Fatal(err)
+	}
+	if !notice(2 * eventNoticeInterval) {
+		t.Fatal("the last event was never announced")
 	}
 }
