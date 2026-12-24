@@ -391,6 +391,13 @@ func (s *Server) inboxItems(ctx context.Context) ([]map[string]any, error) {
 			gates[id+"|"+waiting.Kind] = item
 		}
 	}
+	if keeper, ok := s.workflow.(scriptKeeper); ok {
+		scripts, err := keeper.PendingStatusScripts()
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, scripts...)
+	}
 	if chats, ok := s.assistant.(pendingChats); ok && s.assistant != nil {
 		pending, err := chats.Pending()
 		if err != nil {
