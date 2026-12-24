@@ -50,6 +50,7 @@ type Server struct {
 	updater        Updater
 	usage          *storage.Usage
 	inboxDiffs     inboxDiffCache
+	inboxIdle      inboxIdle
 }
 
 // Coordinator is supplied by the local server, never by an HTTP request.
