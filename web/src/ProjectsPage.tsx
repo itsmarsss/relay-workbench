@@ -201,18 +201,18 @@ export function ProjectsPage({
           <>
             <div className="project-toolbar">
               {back}
+              <h1>{project.name}</h1>
+              {project.archived && <span className="project-muted">Archived</span>}
               <div>
                 <NotebookButton address={'project:' + project.id} name={project.name} />
                 {!project.archived && (
-                  <button
-                    className="primary"
-                    onClick={() => onNavigate('#relay?project=' + project.id)}
-                  >
+                  <button onClick={() => onNavigate('#relay?project=' + project.id)}>
                     <Icon name="relay" size={16} />
                     Project agent
                   </button>
                 )}
                 <button
+                  className="text-button"
                   disabled={mutation.busy}
                   onClick={() => void save({ ...project, archived: !project.archived })}
                 >
@@ -224,11 +224,7 @@ export function ProjectsPage({
                 </button>
               </div>
             </div>
-            <div className="project-heading">
-              {project.archived && <span className="project-muted">Archived</span>}
-              <h1>{project.name}</h1>
-              {project.goal && <p>{project.goal}</p>}
-            </div>
+            {project.goal && <p className="project-goal">{project.goal}</p>}
             <div className="project-layout">
               <section aria-label="Project details" className="project-box project-summary">
                 <h2>Project details</h2>
@@ -274,10 +270,31 @@ export function ProjectsPage({
       ) : (
         <>
           <div className="page-title">
-            <div>
-              <h1>Projects</h1>
-              <p>Coordinate goals, people and agent work across repositories.</p>
-            </div>
+            <h1>Projects</h1>
+            {all.length ? (
+              <>
+                <Search
+                  label="Search projects"
+                  placeholder="Search projects, people or teams"
+                  value={query}
+                  onChange={setQuery}
+                />
+                <div className="project-switch">
+                  {[false, true].map((state) => (
+                    <button
+                      key={String(state)}
+                      aria-pressed={archived === state}
+                      onClick={() => setArchived(state)}
+                    >
+                      {state ? 'Archived' : 'Active'}{' '}
+                      <span>{all.filter((p) => p.archived === state).length}</span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <span />
+            )}
             <button
               className="primary"
               onClick={() => open({ kind: 'edit', project: blank })}
@@ -287,33 +304,11 @@ export function ProjectsPage({
               New project
             </button>
           </div>
-          {!!all.length && (
-            <div className="project-toolbar">
-              <Search
-                label="Search projects"
-                placeholder="Search projects, people or teams"
-                value={query}
-                onChange={setQuery}
-              />
-              <div className="project-switch">
-                {[false, true].map((state) => (
-                  <button
-                    key={String(state)}
-                    aria-pressed={archived === state}
-                    onClick={() => setArchived(state)}
-                  >
-                    {state ? 'Archived' : 'Active'}{' '}
-                    <span>{all.filter((p) => p.archived === state).length}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
           {filtered.length > 0 ? (
-            <div className="project-box">
+            <div className="quiet-list">
               {filtered.map((p) => (
                 <button
-                  className="project-entry"
+                  className="quiet-row project-entry"
                   key={p.id}
                   onClick={() => onNavigate(projectURL(p.id))}
                 >
@@ -445,14 +440,18 @@ function ProjectTasks({
             </div>
           )}
         </div>
-        {!!project.tasks.length && <Progress project={project} tasks={tasks} />}
-        {(project.tasks.length > 5 || query) && (
-          <Search
-            label="Search linked tasks"
-            placeholder="Search tasks, repositories or assignees"
-            value={query}
-            onChange={setQuery}
-          />
+        {!!project.tasks.length && (
+          <div className="project-find">
+            <Progress project={project} tasks={tasks} />
+            {(project.tasks.length > 5 || query) && (
+              <Search
+                label="Search linked tasks"
+                placeholder="Search tasks, repositories or assignees"
+                value={query}
+                onChange={setQuery}
+              />
+            )}
+          </div>
         )}
       </div>
       {!project.tasks.length ? (
@@ -505,6 +504,7 @@ function ProjectTasks({
               )}
               {task && canTalkToAgent(task) && (
                 <button
+                  className="icon-button"
                   aria-label="Talk to agent"
                   title="Talk to agent"
                   onClick={() => onTalk(task)}
@@ -514,6 +514,7 @@ function ProjectTasks({
               )}
               {!project.archived && (
                 <button
+                  className="icon-button"
                   disabled={busy}
                   aria-label={'Unlink ' + title}
                   title="Unlink task"
@@ -620,7 +621,7 @@ function ProjectDialog({
   }
   return (
     <Modal
-      className="project-editor"
+      className={`project-editor ${kind === 'assign' || kind === 'unlink' ? 'is-small' : ''}`}
       title={labels[kind][0]}
       onClose={close}
       onSubmit={(e) => submit(e.currentTarget)}
