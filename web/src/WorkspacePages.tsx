@@ -1,5 +1,6 @@
 import { AppearanceSettings } from './Appearance';
 import { NotificationSettings } from './Notifications';
+import { RememberedPermissions } from './Asks';
 import { UpdateSettings } from './UpdateSettings';
 import { ConnectAgent } from './ConnectAgent';
 import { SetupList } from './SetupList';
@@ -297,8 +298,8 @@ export function SettingsPage({
               hint={
                 <>
                   One command prefix or MCP tool pattern per line; start it with ! to block it.
-                  Operator chats already ask before pushing, posting, other HTTP writes and deleting
-                  or discarding work, and never merge or force-push.
+                  Operator chats already ask before pushing, posting, other HTTP writes, deleting or
+                  discarding work, and commands Relay cannot read. They never merge or force-push.
                 </>
               }
             >
@@ -320,6 +321,14 @@ export function SettingsPage({
                   })
                 }
               />
+            </Setting>
+            <Setting
+              plain
+              wide
+              label="Allowed for now"
+              hint="Answers that let the same kind of local step run without asking. Pushes, posts, deletions and approvals always ask."
+            >
+              <RememberedPermissions />
             </Setting>
           </section>
           <ConnectAgent />

@@ -105,18 +105,19 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   console.log(JSON.stringify({type:'result',is_error:false,result:denied?'Decision denied.':'Decision done: '+result}));
   return;
  }
- if(input.includes('PUSH-TEST')){
+ const request=input.slice(input.lastIndexOf('REQUEST:'));
+ if(/(PUSH|CLEAN)-TEST/.test(request)){
   // An operator turn that pushes: ask Relay's PreToolUse hook (from --settings) first, as Claude does.
   const settings=JSON.parse(process.argv[process.argv.indexOf('--settings')+1]);
   const hook=settings.hooks.PreToolUse[0].hooks[0].command;
-  const call={type:'tool_use',id:'push-'+Date.now(),name:'Bash',input:{command:'git push origin feature'}};
-  console.log(JSON.stringify({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'Pushing the branch.'}}}));
+  const call={type:'tool_use',id:'push-'+Date.now(),name:'Bash',input:{command:request.includes('CLEAN')?'rm -r node_modules':'git push origin feature'}};
+  console.log(JSON.stringify({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'Working on it.'}}}));
   console.log(JSON.stringify({type:'assistant',message:{content:[call]}}));
   const {spawnSync}=require('node:child_process');
   const out=spawnSync('/bin/sh',['-c',hook],{input:JSON.stringify({hook_event_name:'PreToolUse',tool_name:'Bash',tool_input:call.input,tool_use_id:call.id,cwd:process.cwd()}),encoding:'utf8'}).stdout.trim();
   const denied=out?JSON.parse(out).hookSpecificOutput.permissionDecisionReason:'';
   console.log(JSON.stringify({type:'user',message:{content:[{type:'tool_result',tool_use_id:call.id,content:denied||'pushed',is_error:!!denied}]}}));
-  console.log(JSON.stringify({type:'result',is_error:false,result:denied?'Push denied: '+denied:'Push allowed.'}));
+  console.log(JSON.stringify({type:'result',is_error:false,result:(request.includes('CLEAN')?'Cleanup ':'Push ')+(denied?'denied: '+denied:'allowed.')}));
   return;
  }
  console.log(JSON.stringify({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'Streaming answer'}}}));
@@ -744,16 +745,62 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   await operatorInput.fill('PUSH-TEST again');
   await operatorInput.press('Enter');
   await card.waitFor();
-  await card.getByRole('button', { name: 'Allow for this chat', exact: true }).click();
+  await card.getByText('Outside this machine', { exact: false }).waitFor();
+  assert.equal(
+    await card.getByRole('button', { name: /8 hours/ }).count(),
+    0,
+    'A push offers no lasting answer',
+  );
+  await card.getByRole('button', { name: 'Allow', exact: true }).click();
   await page.getByText('Push allowed.', { exact: true }).waitFor();
-  // The same step now runs without asking for the rest of this chat.
+  // The next push asks again. It can be answered from any page with one key.
   await operatorInput.fill('PUSH-TEST third');
   await operatorInput.press('Enter');
+  await card.waitFor();
+  const openPushChat = async () => {
+    await page.goto(origin + '/#relay');
+    await page.getByRole('button', { name: /^PUSH-TEST once/ }).click();
+    await page.locator('.chat-header').getByText('PUSH-TEST once', { exact: true }).waitFor();
+    await page.getByText('Push allowed.', { exact: true }).first().waitFor();
+  };
+  await page.goto(origin + '/#tasks');
+  const bar = page.getByRole('region', { name: 'Waiting for your answer', exact: true });
+  await bar.getByText('git push origin feature', { exact: true }).waitFor();
+  await capture(page, 'ask-bar');
+  await new Promise((done) => setTimeout(done, 900));
+  await page.keyboard.press('a');
+  await bar.waitFor({ state: 'detached' });
+  await openPushChat();
   await until(
     async () => (await page.getByText('Push allowed.', { exact: true }).count()) === 2,
-    'remembered rule',
+    'a one-key answer',
   );
-  assert.equal(await card.count(), 0, 'An allowed rule does not ask again in the same chat');
+  // A step that stays on this machine can be let through for a while, and that can be ended.
+  const clean = page.getByRole('group', { name: 'Confirm: rm -r', exact: true });
+  await operatorInput.fill('CLEAN-TEST once');
+  await operatorInput.press('Enter');
+  await clean.getByRole('button', { name: 'Allow in this chat for 8 hours', exact: true }).click();
+  await page.getByText('Cleanup allowed.', { exact: true }).waitFor();
+  await operatorInput.fill('CLEAN-TEST again');
+  await operatorInput.press('Enter');
+  await until(
+    async () => (await page.getByText('Cleanup allowed.', { exact: true }).count()) === 2,
+    'remembered answer',
+  );
+  assert.equal(await clean.count(), 0, 'A remembered step does not ask again');
+  await page.goto(origin + '/#settings');
+  const end = page.getByRole('button', { name: /^End: Delete folders that tools make again/ });
+  await end.waitFor();
+  await end.scrollIntoViewIfNeeded();
+  await capture(page, 'remembered-permissions');
+  await end.click();
+  await end.waitFor({ state: 'detached' });
+  await openPushChat();
+  await operatorInput.fill('CLEAN-TEST after');
+  await operatorInput.press('Enter');
+  await clean.getByRole('button', { name: 'Deny', exact: true }).click();
+  await clean.getByRole('button', { name: 'Deny with reason', exact: true }).click();
+  await page.getByText(/Cleanup denied/).waitFor();
   // Decisions: plans waiting for approval are in the inbox with their recommendation inline.
   const taskState = async (id) => (await (await fetch(origin + '/api/tasks/' + id)).json()).status;
   const batch = [];
@@ -802,7 +849,11 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   await themed('operator-batch-confirm');
   // With the chat closed, the waiting step shows on every page and in the inbox.
   await page.goto(origin + '/#tasks');
-  await page.getByRole('button', { name: 'A chat is waiting for your confirmation' }).click();
+  await bar.getByText('Approve plan needs your decision.', { exact: true }).waitFor();
+  await new Promise((done) => setTimeout(done, 900));
+  await page.keyboard.press('a');
+  assert.equal(await taskState(batch[0]), 'awaiting_plan', 'A key never approves a plan');
+  await bar.getByRole('button', { name: 'Review', exact: true }).click();
   await until(async () => (await page.title()).includes('Confirm a step'), 'title shows the step');
   const waitingCard = page.locator('.inbox-card[data-kind="confirmation"]');
   await waitingCard.waitFor();

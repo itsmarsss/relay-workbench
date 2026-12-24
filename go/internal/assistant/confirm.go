@@ -51,8 +51,8 @@ const (
 	undoNo      = "Cannot be undone"
 	undoSeen    = "Others can see it at once"
 	undoMaybe   = "May not be undoable"
-	placeRemote = "outside this machine"
-	placeLocal  = "on this machine"
+	placeRemote = "Outside this machine"
+	placeLocal  = "On this machine"
 )
 
 func allowed() verdict { return verdict{Decision: verdictAllow} }
@@ -165,7 +165,7 @@ func classifyIn(tool string, input map[string]any, within checkContext) verdict 
 // the ones that push or throw work away ask first.
 func classifyRelay(name string, input map[string]any) verdict {
 	if name == "update_notebook" {
-		return needs("relay update_notebook", "Replaces a personal notebook and its pinned links", "in Relay", "The old text is not kept").lasting("notebook")
+		return needs("relay update_notebook", "Replaces a personal notebook and its pinned links", "In Relay", "The old text is not kept").lasting("notebook")
 	}
 	if name != "run_task_action" {
 		return allowed()
@@ -173,7 +173,7 @@ func classifyRelay(name string, input map[string]any) verdict {
 	action := text(input["action"])
 	if operation := gatedOperations[action]; operation != "" {
 		undo := map[string]string{"publish": undoSeen, "push-update": undoSeen, "delete": undoNo}[operation]
-		return needs("relay "+action, strings.TrimSuffix(gatedReasons[operation], "."), "in Relay", undo)
+		return needs("relay "+action, strings.TrimSuffix(gatedReasons[operation], "."), "In Relay", undo)
 	}
 	switch action {
 	case "update_branch":

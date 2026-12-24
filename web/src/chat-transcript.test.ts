@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   approvalOutcome,
+  askLine,
   approvalText,
   fileHref,
   liveStatus,
@@ -116,7 +117,7 @@ test('confirmations show exactly what will run and how they ended', () => {
   assert.equal(approvalOutcome({ ...base, status: 'denied', note: 'not yet' }), 'Denied: not yet');
   assert.equal(
     approvalOutcome({ ...base, status: 'allowed', remember: true }),
-    'Allowed for this chat',
+    'Allowed for a while',
   );
   assert.equal(approvalOutcome({ ...base, status: 'expired' }), 'Not answered in time');
   assert.equal(liveStatus([], [base]), 'Waiting for your confirmation');
@@ -125,4 +126,33 @@ test('confirmations show exactly what will run and how they ended', () => {
     'Running a command…',
   );
   assert.equal(liveStatus([], []), 'Thinking…');
+});
+
+test('an ask says in one line what happens, where, and whether it can be undone', () => {
+  const approval = {
+    id: 'a',
+    tool: 'Bash',
+    rule: 'git push',
+    reason: 'Pushes main to origin.',
+    status: 'pending',
+    createdAt: '',
+  };
+  assert.equal(askLine(approval), 'Pushes main to origin');
+  const steps = [
+    {
+      rule: 'git push',
+      what: 'Pushes main to origin',
+      where: 'Outside this machine',
+      undo: 'Others can see it at once',
+    },
+    { rule: 'rm -r', what: 'Deletes build' },
+  ];
+  assert.equal(
+    askLine({ ...approval, steps }),
+    'Pushes main to origin · Outside this machine · Others can see it at once · and 1 more',
+  );
+  assert.equal(
+    approvalOutcome({ ...approval, status: 'allowed', note: 'Allowed earlier for this task' }),
+    'Allowed earlier for this task',
+  );
 });

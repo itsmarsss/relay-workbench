@@ -5,6 +5,7 @@ import { assignChatDraft, chatDraft, forgetChatDraft } from './chat-drafts';
 import { MemoryEditor } from './MemoryEditor';
 import { taskProjects } from './board';
 import { ProposalCard } from './Decisions';
+import { RememberedPermissions } from './Asks';
 import { groupProposals, type Proposal } from './approvals';
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
@@ -44,8 +45,6 @@ type Chat = {
   orchestrator?: boolean;
   // operator: the working agent with shell, files, git and Relay task actions; otherwise Ask Relay.
   mode?: string;
-  // Confirmation rules the person allowed for the rest of this chat.
-  allowed?: string[];
   revision: number;
   updatedAt?: string;
   messages: Message[];
@@ -323,13 +322,14 @@ export function ChatPanel({
       .then(chat.refresh)
       .catch(() => {});
   }
-  const decide: Decide = async (approval, decision, reason, chosen) => {
+  const decide: Decide = async (approval, decision, { reason, selected: chosen, scope } = {}) => {
     if (!current) return;
     try {
       await mutation.run(`/api/chats/${current.id}/permission`, {
         approvalId: approval.id,
         decision,
         ...(reason ? { reason } : {}),
+        ...(scope ? { scope } : {}),
         ...(chosen ? { selected: chosen } : {}),
       });
       follow.current = true;
@@ -338,6 +338,14 @@ export function ChatPanel({
       await chat.refresh();
     }
   };
+  async function decideAll(ids: string[], decision: 'allow' | 'deny') {
+    if (!current) return;
+    try {
+      await mutation.run(`/api/chats/${current.id}/permission`, { approvalIds: ids, decision });
+      follow.current = true;
+    } catch {}
+    await chat.refresh();
+  }
   function choose(id: string) {
     setSelected(id);
     if (persistSelection) setChatURL(id);
@@ -801,7 +809,12 @@ export function ChatPanel({
                     <CopyButton text={message.answer} />
                   </div>
                   {message.status !== 'queued' && (
-                    <AssistantTurn message={message} onDecide={decide} fileHref={linkFile} />
+                    <AssistantTurn
+                      message={message}
+                      onDecide={decide}
+                      onDecideAll={decideAll}
+                      fileHref={linkFile}
+                    />
                   )}
                   {message.error && <Notice>{message.error}</Notice>}
                   {message.status === 'complete' && message.answer?.trim() && (
@@ -1079,11 +1092,12 @@ export function ChatPanel({
               />
             </label>
           )}
-          {current?.allowed?.length ? (
-            <p className="muted">
-              Allowed without asking in this chat: {current.allowed.join(', ')}
-            </p>
-          ) : null}
+          {operator && (
+            <div className="field">
+              Allowed for now
+              <RememberedPermissions />
+            </div>
+          )}
           {!projectId && (
             <label className="field">
               Agent
@@ -1239,7 +1253,7 @@ export function SideChat({ taskId }: { taskId: string }) {
     if (!slot || !fullscreen) return;
     const behind = Array.from(
       slot.parentElement!.querySelectorAll<HTMLElement>(
-        ':scope > .sidebar, :scope > .main-shell, :scope > .confirm-pending-pill',
+        ':scope > .sidebar, :scope > .main-shell, :scope > .ask-bar',
       ),
     ).filter((element) => !element.inert);
     behind.forEach((element) => (element.inert = true));

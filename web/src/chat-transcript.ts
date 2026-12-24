@@ -9,6 +9,9 @@ export type Call = {
   parent?: string;
 };
 export type Part = { type: 'text' | 'tool'; text?: string; toolId?: string };
+// One thing a waiting call would do: what, where, and whether it can be undone.
+export type AskStep = { rule: string; what: string; where?: string; undo?: string };
+export type AskScope = 'task' | 'repository' | 'chat';
 export type Approval = {
   id: string;
   toolId?: string;
@@ -21,6 +24,9 @@ export type Approval = {
   status: 'pending' | 'allowed' | 'denied' | 'blocked' | 'expired' | 'cancelled' | string;
   note?: string;
   remember?: boolean;
+  steps?: AskStep[];
+  // How widely steps like these may be let through for a while; none for one that always asks.
+  scopes?: AskScope[];
   createdAt: string;
   decidedAt?: string;
 };
@@ -125,15 +131,35 @@ export function approvalText(approval: Approval): string {
   return input && input !== '{}' ? input : approval.tool;
 }
 
+// askSteps is what a waiting call would do. An ask made by an older Relay has one reason only.
+export function askSteps(approval: Approval): AskStep[] {
+  return approval.steps?.length
+    ? approval.steps
+    : [{ rule: approval.rule, what: approval.reason.replace(/\.$/, '') }];
+}
+
+// askLine is the whole ask in one line: "Pushes main to origin · Outside this machine · …".
+export function askLine(approval: Approval): string {
+  const [first, ...more] = askSteps(approval);
+  const line = [first!.what, first!.where, first!.undo].filter(Boolean).join(' · ');
+  return more.length ? `${line} · and ${more.length} more` : line;
+}
+
+export const scopeLabels: Record<AskScope, string> = {
+  task: 'Allow in this task for 8 hours',
+  repository: 'Allow in this repository for 8 hours',
+  chat: 'Allow in this chat for 8 hours',
+};
+
 export function approvalOutcome(approval: Approval): string {
   switch (approval.status) {
     case 'pending':
       return 'Waiting for you';
     case 'allowed':
-      return approval.note === 'Allowed for this chat'
-        ? 'Allowed for this chat'
-        : approval.remember
-          ? 'Allowed for this chat'
+      return approval.remember
+        ? 'Allowed for a while'
+        : approval.note?.startsWith('Allowed earlier')
+          ? approval.note
           : 'Allowed';
     case 'denied':
       return approval.note ? `Denied: ${approval.note}` : 'Denied';

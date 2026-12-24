@@ -19,6 +19,7 @@ import { Icon, RelayMark } from './UI';
 import { Modal } from './Modal';
 import { SettingsPage, MemoryPage } from './WorkspacePages';
 import { InboxPage, useInbox } from './Inbox';
+import { AskBar } from './Asks';
 import { pageTitle, pendingConfirmations } from './approvals';
 import { seedPanes } from './deck';
 import { useDeck } from './useDeck';
@@ -720,21 +721,16 @@ export default function App() {
                 )}
               </motion.main>
             </div>
-            {/* An operator step waiting on the person stays visible when its chat is closed. */}
+            {/* An operator step waiting on the person can be answered from any page. */}
             {confirmations > 0 &&
               !relayOpen &&
               route.kind !== 'inbox' &&
               route.kind !== 'relay' && (
-                <button
-                  type="button"
-                  className="confirm-pending-pill"
-                  onClick={() => navigate('#inbox')}
-                >
-                  <Icon name="alert" size={15} />
-                  {confirmations === 1
-                    ? 'A chat is waiting for your confirmation'
-                    : `${confirmations} chat steps are waiting for your confirmation`}
-                </button>
+                <AskBar
+                  items={inbox.items}
+                  shortcuts={shortcuts}
+                  onOpen={() => navigate('#inbox')}
+                />
               )}
             {/* The task page's conversation renders here, as a column beside the page. */}
             <div id="ask-dock" className="ask-dock-slot" />

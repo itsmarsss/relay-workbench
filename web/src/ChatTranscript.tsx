@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Markdown } from './Markdown';
 import { Icon } from './UI';
+import { AskSteps, ScopeButtons } from './Asks';
 import { GatedPreview } from './Decisions';
 import { operationLabels, type Preview } from './approvals';
 import {
@@ -10,6 +11,7 @@ import {
   steps,
   toolSummary,
   type Approval,
+  type AskScope,
   type Call,
   type Part,
 } from './chat-transcript';
@@ -24,9 +26,8 @@ export type TranscriptMessage = {
 };
 export type Decide = (
   approval: Approval,
-  decision: 'allow' | 'always' | 'deny',
-  reason?: string,
-  selected?: string[],
+  decision: 'allow' | 'remember' | 'deny',
+  more?: { reason?: string; selected?: string[]; scope?: AskScope },
 ) => Promise<void>;
 
 function pretty(value: unknown) {
@@ -167,15 +168,14 @@ export function ConfirmCard({
     [asking, setAsking] = useState(false),
     [busy, setBusy] = useState(false),
     [selected, setSelected] = useState(() => items.map((item) => item.taskId));
-  async function decide(decision: 'allow' | 'always' | 'deny') {
+  async function decide(decision: 'allow' | 'remember' | 'deny', scope?: AskScope) {
     setBusy(true);
     try {
-      await onDecide(
-        approval,
-        decision,
-        decision === 'deny' ? reason : undefined,
-        items.length > 1 && decision !== 'deny' ? selected : undefined,
-      );
+      await onDecide(approval, decision, {
+        reason: decision === 'deny' ? reason : undefined,
+        selected: items.length > 1 && decision !== 'deny' ? selected : undefined,
+        scope,
+      });
     } finally {
       setBusy(false);
     }
@@ -183,14 +183,14 @@ export function ConfirmCard({
   const label = approval.command ? 'Command' : 'Tool';
   const title = items.length
     ? `${operationLabels[operation] || operation}${items.length > 1 ? ` · ${items.length} tasks` : ''}?`
-    : `Allow ${approval.rule}?`;
+    : 'Allow this step?';
   return (
     <section className="confirm-card" role="group" aria-label={`Confirm: ${approval.rule}`}>
       <header>
         <Icon name="alert" size={15} />
         <strong>{title}</strong>
       </header>
-      <p>{approval.reason}</p>
+      {items.length ? <p>{approval.reason}</p> : <AskSteps approval={approval} />}
       {items.length ? (
         <GatedPreview
           operation={operation}
@@ -244,14 +244,11 @@ export function ConfirmCard({
           {items.length > 1 ? `Allow ${selected.length} selected` : 'Allow'}
         </button>
         {!operation && (
-          <button
-            type="button"
+          <ScopeButtons
+            approval={approval}
             disabled={busy}
-            onClick={() => void decide('always')}
-            title={`Run "${approval.rule}" without asking for the rest of this chat`}
-          >
-            Allow for this chat
-          </button>
+            onRemember={(scope) => void decide('remember', scope)}
+          />
         )}
         <button
           type="button"
@@ -271,10 +268,12 @@ export function ConfirmCard({
 export function AssistantTurn({
   message,
   onDecide,
+  onDecideAll,
   fileHref,
 }: {
   message: TranscriptMessage;
   onDecide: Decide;
+  onDecideAll: (ids: string[], decision: 'allow' | 'deny') => Promise<void>;
   fileHref?: (path: string) => string | null;
 }) {
   const approvals = message.approvals || [],
@@ -282,6 +281,10 @@ export function AssistantTurn({
     placed = new Set<string>();
   const pendingFor = (calls: Call[]) =>
     approvals.filter((a) => a.status === 'pending' && calls.some((c) => c.id === a.toolId));
+  // Steps shown below that can be answered together; a Relay decision is answered on its own.
+  const together = approvals.filter(
+    (a: Approval & { preview?: Preview }) => a.status === 'pending' && !a.preview,
+  );
   return (
     <div className="chat-transcript">
       {items.map((item) => {
@@ -313,6 +316,35 @@ export function AssistantTurn({
         .map((a) => (
           <ConfirmCard key={a.id} approval={a} onDecide={onDecide} />
         ))}
+      {together.length > 1 && (
+        <div className="ask-group" role="group" aria-label="Answer all waiting steps">
+          <strong>{together.length} steps are waiting</strong>
+          <button
+            type="button"
+            className="primary"
+            onClick={() =>
+              void onDecideAll(
+                together.map((a) => a.id),
+                'allow',
+              )
+            }
+          >
+            Allow all {together.length}
+          </button>
+          <button
+            type="button"
+            className="text-button danger"
+            onClick={() =>
+              void onDecideAll(
+                together.map((a) => a.id),
+                'deny',
+              )
+            }
+          >
+            Deny all
+          </button>
+        </div>
+      )}
       {message.status === 'running' && (
         <div className="agent-working" role="status">
           <span />

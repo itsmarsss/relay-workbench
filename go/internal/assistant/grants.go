@@ -190,7 +190,7 @@ func (s *Service) reachesRelay(command string) verdict {
 	if err != nil || port == "" || !regexp.MustCompile(`:`+regexp.QuoteMeta(port)+`($|[^0-9])`).MatchString(command) {
 		return allowed()
 	}
-	return needs("Relay's own address", "Talks to Relay itself, past its own tools", "in Relay", undoMaybe)
+	return needs("Relay's own address", "Talks to Relay itself, past its own tools", "In Relay", undoMaybe)
 }
 
 // withoutOwnAddress drops the offer to remember requests to this machine when Relay does not know

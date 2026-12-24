@@ -11,6 +11,8 @@ import {
   primaryLabel,
   primaryRequest,
   selectable,
+  answerable,
+  waitingAsks,
   type InboxItem,
   type Proposal,
 } from './approvals.ts';
@@ -228,4 +230,34 @@ test('multi-repository publishing waits for the initial change check', () => {
     'Review and publish…',
   );
   assert.equal(primaryLabel({ ...item, kind: 'final' }), 'Accept');
+});
+
+test('waiting steps come oldest first, and Relay decisions are opened, not answered by key', () => {
+  const approval = {
+    id: 'x',
+    tool: 'Bash',
+    rule: 'git push',
+    reason: '',
+    status: 'pending',
+    createdAt: '',
+  };
+  const push: InboxItem = { id: 'a', kind: 'confirmation', chatId: 'c', at: '2', approval };
+  const plan: InboxItem = {
+    id: 'b',
+    kind: 'plan',
+    taskId: 't',
+    confirmation: {
+      id: 'c',
+      kind: 'confirmation',
+      chatId: 'c',
+      at: '1',
+      approval: { ...approval, id: 'y', preview: { operation: 'approve', items: [] } },
+    },
+  };
+  const waiting = waitingAsks([push, plan, { id: 'z', kind: 'final', taskId: 't' }]);
+  assert.deepEqual(
+    waiting.map((item) => item.approval!.id),
+    ['y', 'x'],
+  );
+  assert.deepEqual(waiting.map(answerable), [false, true]);
 });

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Setting } from './UI';
 import type { Task } from './types';
 import type { InboxItem } from './approvals';
+import { askLine } from './chat-transcript';
 const key = 'relay-desktop-notifications';
 function enabled() {
   try {
@@ -173,7 +174,10 @@ export function useConfirmationNotifications(items: InboxItem[]) {
       if (before.has(item.id)) continue;
       try {
         const notice = new Notification(`Confirm · ${item.chatName || 'Relay chat'}`, {
-          body: (item.approval?.reason || 'A chat step is waiting for you.').slice(0, 240),
+          body: (item.approval ? askLine(item.approval) : 'A chat step is waiting for you.').slice(
+            0,
+            240,
+          ),
           tag: `relay-${item.id}`,
         });
         notice.onclick = () => {

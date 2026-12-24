@@ -245,30 +245,7 @@ ul.decision-changes {
 .inbox-confirmation .decision-batch {
   background: var(--surface);
 }
-.confirm-pending-pill {
-  position: fixed;
-  right: 18px;
-  bottom: 18px;
-  z-index: 40;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--status-attention-ink);
-  background: var(--status-attention);
-  color: var(--status-attention-ink);
-  font-size: var(--text-md);
-  font-weight: 600;
-  box-shadow: 0 6px 18px rgb(0 0 0 / 0.16);
-  cursor: pointer;
-}
 @media (max-width: 640px) {
-  .confirm-pending-pill {
-    left: 16px;
-    right: 16px;
-    justify-content: center;
-  }
   .inbox-card .record-actions {
     justify-content: stretch;
   }

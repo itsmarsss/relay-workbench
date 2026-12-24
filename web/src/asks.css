@@ -1,0 +1,117 @@
+/* Steps waiting for the person: the lines every ask shows, the bar on every page, and the list of
+   answers Relay remembers for a while. */
+.ask-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.ask-steps li {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.ask-steps strong {
+  color: var(--text);
+  font-size: var(--text-md);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ask-steps small {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.ask-place {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+.ask-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-md);
+}
+.ask-group strong {
+  margin-right: auto;
+}
+.ask-bar {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 40;
+  width: min(420px, calc(100vw - 32px));
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--status-attention-ink);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.16);
+}
+/* A conversation docked beside the task keeps its composer clear. */
+:has(> .ask-dock-slot:not(:empty)) > .ask-bar {
+  right: auto;
+  left: 16px;
+}
+.ask-bar header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--status-attention-ink);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.ask-bar p {
+  margin: 0;
+}
+.ask-bar pre {
+  margin: 0;
+  max-height: 96px;
+  overflow: auto;
+  padding: 8px;
+  border-radius: var(--radius);
+  background: var(--soft);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ask-bar kbd {
+  margin-left: 4px;
+  font: inherit;
+  font-size: var(--text-xs);
+  opacity: 0.8;
+}
+.remembered-permissions {
+  width: 100%;
+}
+.remembered-permissions p {
+  margin: 0;
+}
+.remembered-permissions ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.remembered-permissions li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.remembered-permissions li > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.remembered-permissions small {
+  color: var(--muted);
+}

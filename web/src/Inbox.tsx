@@ -5,7 +5,8 @@ import { request, useResource, useSession, Notice } from './Session';
 import { PublishSheet } from './PublishSheet';
 import { PushUpdateSheet } from './PushUpdateSheet';
 import { Icon } from './UI';
-import { approvalText } from './chat-transcript';
+import { AskSteps, ScopeButtons } from './Asks';
+import { approvalText, type AskScope } from './chat-transcript';
 import { ago, plainSummary, stageNames } from './presentation';
 import {
   decisionKey,
@@ -48,7 +49,7 @@ function confirmationTitle(item: InboxItem) {
     count = preview?.items?.length || 0;
   if (count)
     return `${operationLabels[preview?.operation || ''] || preview?.operation}${count > 1 ? ` · ${count} tasks` : ''}`;
-  return item.approval?.rule ? `Allow ${item.approval.rule}?` : item.title || 'Confirmation';
+  return item.approval ? 'Allow this step?' : item.title || 'Confirmation';
 }
 
 function changed() {
@@ -63,13 +64,14 @@ function Confirmation({ item, onDone }: { item: InboxItem; onDone: () => void })
   const [selected, setSelected] = useState(() => items.map((row) => row.taskId)),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
-  async function decide(decision: 'allow' | 'always' | 'deny') {
+  async function decide(decision: 'allow' | 'remember' | 'deny', scope?: AskScope) {
     setBusy(true);
     setError('');
     try {
       await request(`/api/chats/${item.chatId}/permission`, bootstrap?.token, {
         approvalId: approval.id,
         decision,
+        ...(scope ? { scope } : {}),
         ...(items.length > 1 && decision !== 'deny' ? { selected } : {}),
       });
       onDone();
@@ -82,9 +84,10 @@ function Confirmation({ item, onDone }: { item: InboxItem; onDone: () => void })
   return (
     <div className="inbox-confirmation">
       <p className="muted">
-        <Icon name="chat" size={14} /> The operator in “{clipName(item.chatName)}” is waiting:{' '}
-        {approval.reason}
+        <Icon name="chat" size={14} /> The operator in “{clipName(item.chatName)}” is waiting
+        {items.length ? `: ${approval.reason}` : '.'}
       </p>
+      {!items.length && <AskSteps approval={approval} />}
       {items.length ? (
         <GatedPreview
           operation={operation}
@@ -108,9 +111,11 @@ function Confirmation({ item, onDone }: { item: InboxItem; onDone: () => void })
           Deny
         </button>
         {!operation && (
-          <button type="button" disabled={busy} onClick={() => void decide('always')}>
-            Allow for this chat
-          </button>
+          <ScopeButtons
+            approval={approval}
+            disabled={busy}
+            onRemember={(scope) => void decide('remember', scope)}
+          />
         )}
         <button
           type="button"

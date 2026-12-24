@@ -38,7 +38,7 @@ export function AppearanceSettings() {
       </Setting>
       <Setting
         label="Single-key shortcuts"
-        hint="/ jumps to work and N creates a task. Turn off if you use dictation."
+        hint="/ jumps to work, N creates a task, and A or D allows or denies the step shown as waiting. Turn off if you use dictation."
       >
         <input
           type="checkbox"

@@ -299,6 +299,17 @@ export function selectedDecisions(items: InboxItem[], keys: string[]) {
 export const pendingConfirmations = (items: InboxItem[]) =>
   items.filter((item) => item.kind === 'confirmation' || item.confirmation).length;
 
+// waitingAsks are the operator steps waiting on the person, oldest first.
+export const waitingAsks = (items: InboxItem[]) =>
+  items
+    .flatMap((item) => (item.kind === 'confirmation' ? [item] : item.confirmation || []))
+    .filter((item) => item.approval && item.chatId)
+    .sort((a, b) => (a.at || '').localeCompare(b.at || ''));
+
+// answerable is whether one key may answer an ask outside its card. Relay's own decisions show a
+// plan, a result or a pull request first, so those are opened instead.
+export const answerable = (item: InboxItem) => !item.approval?.preview;
+
 // pageTitle prefixes the tab title with what waits on the person.
 export function pageTitle(base: string, count: number, confirmations: number): string {
   if (confirmations)
