@@ -91,9 +91,7 @@ export function RepositoriesPage({
       <div className="page-title">
         <div>
           <h1>Repositories</h1>
-          <p>
-            {config.repositories.length} connected. Tasks work in their own copy of a repository.
-          </p>
+          <p>{config.repositories.length} connected</p>
         </div>
         <button className="primary" onClick={() => onAdd()}>
           <Icon name="plus" size={16} />

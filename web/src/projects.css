@@ -12,7 +12,7 @@
 .projects-page :is(small, .project-muted, .project-summary dt, .project-work h2 span),
 .project-editor small {
   color: var(--muted);
-  font-size: var(--text-md);
+  font-size: var(--text-sm);
   font-weight: 400;
 }
 .projects-page .page-title,
@@ -28,28 +28,57 @@
 .projects-page .page-title,
 .project-toolbar {
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.projects-page .page-title > .project-search {
+  flex: 0 1 380px;
+}
+.projects-page .page-title > .primary,
+.project-toolbar > h1 + div,
+.project-toolbar > .project-muted + div {
+  margin-left: auto;
+}
+.projects-page .project-toolbar h1 {
+  font-size: var(--text-lg);
+}
+.project-toolbar > h1 {
+  margin-right: auto;
+}
+.project-goal {
+  max-width: 110ch;
+  max-height: 8em;
+  overflow: auto;
+  color: var(--muted);
+  font-size: var(--text-md);
+  white-space: pre-wrap;
+}
+.projects-page .project-goal {
+  margin-bottom: 10px;
 }
 .projects-page .project-toolbar button,
 .projects-page .project-task > div button,
 .project-suggestions button {
   min-height: var(--control);
-  padding: 6px 8px;
-  font-size: var(--text-md);
+  padding: 3px 8px;
+  font-size: var(--text-sm);
   white-space: nowrap;
 }
 .projects-page .project-toolbar .text-button {
   padding-inline: 0;
   color: var(--accent);
 }
-.project-toolbar .project-switch {
+.project-switch {
+  display: flex;
   gap: 2px;
   border-radius: var(--radius);
-  padding: 3px;
+  padding: 2px;
   background: var(--soft);
 }
 .project-switch button {
+  min-height: calc(var(--control) - 4px);
+  padding: 2px 8px;
+  font-size: var(--text-sm);
   background: transparent;
   border-color: transparent;
   color: var(--muted);
@@ -70,19 +99,16 @@
   max-width: 100%;
   flex: 1 1 270px;
 }
-.project-toolbar > .project-search {
-  max-width: min(430px, 100%);
-}
 .project-search .icon {
   position: absolute;
-  left: 12px;
+  left: 9px;
   pointer-events: none;
 }
 .projects-page .project-search input,
 .editor-modal.project-editor .project-search input[type='search'] {
   width: 100%;
   min-width: 0;
-  padding-left: 36px;
+  padding-left: 30px;
 }
 .project-box {
   background: var(--surface);
@@ -91,19 +117,10 @@
   box-shadow: var(--lift);
   min-width: 0;
 }
-.project-box .project-entry {
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(160px, 0.9fr) auto;
-  gap: 12px 16px;
-  background: transparent;
-  width: 100%;
-  text-align: left;
-  padding: 19px 16px;
-  border: 0;
-  border-radius: 0;
-  font-weight: 500;
+.quiet-list > .project-entry {
+  grid-template-columns: minmax(0, 1.8fr) minmax(0, 0.8fr) minmax(160px, 0.9fr) auto;
+  gap: 4px 16px;
 }
-.project-entry + .project-entry,
 .project-work > * + *,
 .project-choices > label + label {
   border-top: 1px solid var(--line);
@@ -116,17 +133,15 @@
   text-overflow: ellipsis;
 }
 .project-entry-name strong {
-  font-size: var(--text-lg);
-}
-.project-entry small {
-  margin-top: 4px;
+  font-size: var(--text-md);
+  font-weight: 550;
 }
 .project-empty {
-  padding: clamp(28px, 5vw, 72px) 12px;
+  padding: 28px 12px;
   text-align: center;
   display: grid;
   justify-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 .project-empty .icon {
   color: var(--accent);
@@ -137,20 +152,13 @@
   font-size: var(--text-md);
   color: var(--muted);
 }
-.project-heading {
-  margin-bottom: 16px;
-}
-.project-heading p,
 .project-summary p {
   color: var(--muted);
   font-size: var(--text-md);
   white-space: pre-wrap;
-  margin-top: 8px;
+  margin-top: 4px;
   max-height: 12em;
   overflow: auto;
-}
-.project-heading p {
-  max-width: 95ch;
 }
 .project-layout {
   display: grid;
@@ -160,13 +168,13 @@
 }
 .project-summary {
   grid-area: 1 / 2;
-  padding: 19px;
+  padding: 10px 12px;
 }
 .project-summary dl {
-  margin-block: 14px 18px;
+  margin-block: 6px 10px;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 8px 12px;
+  gap: 3px 12px;
   font-size: var(--text-md);
 }
 .project-summary dd {
@@ -178,24 +186,33 @@
   align-items: center;
   gap: 6px;
   border-top: 1px solid var(--line);
-  padding-top: 12px;
-  font-size: var(--text-lg);
+  padding-top: 8px;
+  font-size: var(--text-md);
 }
 .project-summary small {
   display: block;
-  margin-top: 8px;
+  margin-top: 6px;
 }
 .project-work {
   container: project-work / inline-size;
 }
 .project-task-tools {
-  padding: 12px 12px;
+  padding: 8px 10px;
 }
 .project-task-tools .project-toolbar {
   margin: 0;
 }
 .project-task-tools > * + * {
-  margin-top: 12px;
+  margin-top: 8px;
+}
+.project-find {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+.project-find > .project-progress {
+  flex: 1 1 220px;
 }
 .project-progress {
   display: flex;
@@ -232,25 +249,26 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
+  padding: 3px 10px;
   justify-content: space-between;
 }
 .project-task .project-task-open {
   flex: 1;
   justify-content: start;
   text-align: left;
-  padding: 4px;
+  padding: 2px 0;
   border: 0;
+  background: none;
 }
 .project-task-label {
   display: grid;
   min-width: 0;
-  gap: 4px;
+  gap: 0;
   overflow-wrap: anywhere;
 }
 .project-task-label strong {
   font-size: var(--text-md);
-  font-weight: 600;
+  font-weight: 550;
 }
 .project-task > div {
   flex: none;
@@ -274,17 +292,18 @@
   margin: 0;
 }
 .project-editor .field {
-  margin-bottom: 12px;
-  gap: 4px;
+  margin-bottom: 10px;
+  gap: 3px;
 }
 .project-editor :is(input, textarea) {
   min-width: 0;
 }
 .project-editor .field textarea {
-  min-height: 74px;
+  min-height: 56px;
+  field-sizing: content;
 }
 .project-editor fieldset p {
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 .project-fields {
   display: grid;
@@ -292,16 +311,18 @@
   gap: 0 12px;
 }
 .project-choices {
-  max-height: min(47dvh, 450px);
+  max-height: min(56dvh, 520px);
   overflow: auto;
-  margin-top: 12px;
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   scrollbar-width: thin;
 }
 .project-choices > label {
   display: flex;
   align-items: center;
-  padding: 12px 6px;
-  gap: 6px;
+  padding: 4px 8px;
+  gap: 8px;
   cursor: pointer;
 }
 .project-choices > label:is(:hover, :focus-within) {
@@ -325,7 +346,7 @@
   .project-summary h3 {
     padding-top: 8px;
   }
-  .project-box .project-entry {
+  .quiet-list > .project-entry {
     grid-template-columns: minmax(0, 1fr) minmax(0, 0.75fr) auto;
     padding: 12px;
   }
@@ -334,7 +355,7 @@
   }
 }
 @container projects (max-width: 510px) {
-  .project-box .project-entry {
+  .quiet-list > .project-entry {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px;
   }
@@ -343,13 +364,14 @@
   }
   .project-entry .project-entry-owner {
     grid-area: 2 / 1;
-    font-size: var(--text-md);
+    font-size: var(--text-sm);
+  }
+  .project-entry-owner small {
+    display: inline;
+    margin-left: 6px;
   }
   .project-entry .project-progress {
     grid-area: 3 / 1;
-  }
-  .project-heading h1 {
-    font-size: var(--text-xl);
   }
 }
 @container project-work (max-width: 540px) {

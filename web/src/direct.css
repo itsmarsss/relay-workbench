@@ -1,9 +1,7 @@
 .direct-page {
   display: grid;
-  gap: 16px;
-  max-width: 940px;
-  margin-inline: auto;
-  padding-bottom: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
 }
 .direct-page > * {
   min-width: 0;
@@ -13,39 +11,38 @@
 .direct-page p {
   margin: 0;
 }
-.direct-page h1 {
-  font-size: var(--text-xl);
-  letter-spacing: -0.01em;
-}
 .direct-page h2 {
   font-size: var(--text-lg);
-  letter-spacing: -0.01em;
+}
+.direct-start > h2 {
+  margin-bottom: 6px;
+}
+.direct-resume > p {
+  margin-block: 4px 6px;
+}
+.direct-resume > button {
+  margin-top: 8px;
 }
 .direct-page p,
 .direct-scope > span {
   color: var(--muted);
-  font-size: var(--text-md);
-  line-height: 1.55;
-  margin-top: 6px;
-  max-width: 75ch;
+  font-size: var(--text-sm);
+  line-height: 1.45;
 }
 .direct-start {
-  padding: 16px;
+  margin: 0;
 }
 .direct-fields,
 .direct-scope,
 .direct-resume > div:first-child {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   flex-wrap: wrap;
-}
-.direct-scope > span {
-  margin: 0;
 }
 .direct-fields {
   align-items: end;
-  margin: 12px 0;
+  margin: 8px 0 4px;
 }
 .direct-fields > .field {
   flex: 1 1 220px;
@@ -55,51 +52,18 @@
 .direct-fields .field > * {
   width: 100%;
 }
-.direct-fields button,
-.direct-page input {
-  min-height: var(--control);
-}
 .direct-resume > div:first-child {
   justify-content: space-between;
 }
-.direct-resume input {
-  width: min(100%, 300px);
+.page-main .direct-resume input {
+  width: min(100%, 380px);
 }
-.direct-resume .surface {
-  padding: 0;
-  margin: 12px 0;
-}
-.direct-resume .surface button {
-  display: flex;
-  text-align: left;
-  justify-content: start;
-  width: 100%;
-  padding: 12px 12px;
-  background: none;
-  box-shadow: none;
-  border: 0;
-  border-radius: 0;
-  gap: 12px;
-}
-.direct-resume .surface button + button {
-  border-top: 1px solid var(--line);
-}
-.direct-resume .surface button:hover {
-  background: var(--sidebar);
-}
-.direct-resume .surface button span {
-  min-width: 0;
-  flex: 1;
-}
-.direct-resume strong,
-.direct-resume small,
 .task-project-line {
   display: block;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.direct-resume small,
 .task-project-line {
   margin-top: 4px;
   font-size: var(--text-sm);
@@ -153,14 +117,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
   }
-  .direct-start {
-    padding: 12px;
-  }
-  .direct-resume input {
+  .page-main .direct-resume input {
     width: 100%;
-  }
-  .direct-page {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
   }
 }

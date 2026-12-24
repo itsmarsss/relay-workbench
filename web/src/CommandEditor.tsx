@@ -1,3 +1,4 @@
+import { Icon } from './UI';
 import { asObject } from './task-data';
 export type Command = { command: string; args: string[] };
 export function CommandEditor({
@@ -25,6 +26,7 @@ export function CommandEditor({
         <h4>Arguments</h4>
         <button
           type="button"
+          className="text-button"
           disabled={value.args.length >= 100}
           onClick={() => onChange({ ...value, args: [...value.args, ''] })}
         >
@@ -48,11 +50,12 @@ export function CommandEditor({
           />
           <button
             type="button"
-            className="text-button danger"
+            className="icon-button danger"
+            title="Remove argument"
             aria-label={`Remove ${label} argument ${index + 1}`}
             onClick={() => onChange({ ...value, args: value.args.filter((_, i) => i !== index) })}
           >
-            Remove
+            <Icon name="close" size={14} />
           </button>
         </div>
       ))}

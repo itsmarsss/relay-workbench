@@ -320,7 +320,9 @@ export function RepositoryEditor({
               Remove profile
             </button>
           )}
-          <span className="form-note">Defaults for new tasks.</span>
+          <span className="form-note">
+            {exists ? 'Applies to new tasks. Existing tasks keep theirs.' : ''}
+          </span>
           <button type="button" disabled={busy} onClick={onClose}>
             Cancel
           </button>
@@ -330,11 +332,6 @@ export function RepositoryEditor({
         </>
       }
     >
-      <p className="form-note">
-        {exists
-          ? 'Existing tasks keep their saved profile.'
-          : 'Each task gets its own worktree by default.'}
-      </p>
       {removing && (
         <section className="profile-removal" aria-label="Remove repository profile">
           <h3>Remove {profile?.name}?</h3>
@@ -437,7 +434,7 @@ export function RepositoryEditor({
               <div className="section-heading">
                 <div>
                   <h3>Detect settings</h3>
-                  <p className="form-note">Suggestions from repository metadata.</p>
+                  <p>Suggests a name, folder, setup and checks from the repository’s own files.</p>
                 </div>
                 <button
                   type="button"
@@ -561,7 +558,7 @@ export function RepositoryEditor({
             {mode === 'commands' ? (
               commandList(checks, 'Required checks', setChecks)
             ) : (
-              <p className="form-note">The agent discovers checks from repository guidance.</p>
+              <p className="form-note">The agent finds checks in the repository’s guidance.</p>
             )}
             {commandList(setup, 'Setup commands', setSetup)}
             <label className="field">
@@ -573,9 +570,8 @@ export function RepositoryEditor({
                 onChange={(event) => setArtifacts(event.target.value)}
               />
               <small className="form-note">
-                Untracked files that tools leave behind and that are never part of a change, one
-                .gitignore-style pattern per line. A check or a read-only stage that creates them
-                has not modified the workspace. Leave empty for Relay’s defaults (
+                Files tools leave behind that are never part of a change, one .gitignore-style
+                pattern per line. Empty uses Relay’s defaults (
                 {defaultArtifactPatterns.slice(0, 6).join(', ')}, …).
               </small>
             </label>
@@ -593,8 +589,8 @@ export function RepositoryEditor({
           <>
             {commandField('issueCommand', 'Issue import command')}
             <p className="form-note">
-              Include {'{ticket}'} as a separate argument. The provider must return the complete
-              issue description and discussion.
+              Give {'{ticket}'} its own argument. The command must print the whole issue and its
+              discussion.
             </p>
             {commandField('prCommand', 'Pull request command')}
             <p className="form-note">
@@ -612,8 +608,7 @@ export function RepositoryEditor({
                 onChange={(event) => setBranchPrefix(event.target.value)}
               />
               <small className="form-note">
-                Starts the branch name proposed when publishing, before a slug of the task title and
-                its short id. You can still edit the name before anything is pushed.
+                Starts the branch name Relay proposes. You can edit the name before it is pushed.
               </small>
             </label>
             <fieldset className="profile-access">

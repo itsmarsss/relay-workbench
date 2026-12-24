@@ -13,8 +13,7 @@ dialog.editor-modal.notebook-modal {
   gap: 16px;
 }
 .notebook-modal .notebook-grid .section-heading {
-  min-height: var(--control);
-  margin-bottom: 8px;
+  margin-bottom: 4px;
 }
 .notebook-grid h3,
 .notebook-grid h4 {
@@ -22,9 +21,9 @@ dialog.editor-modal.notebook-modal {
   font-size: var(--text-md);
 }
 .notebook-grid h4 {
-  margin-top: 12px;
+  margin-top: 8px;
   color: var(--muted);
-  font-size: var(--text-md);
+  font-size: var(--text-sm);
 }
 .notebook-grid section {
   min-width: 0;
@@ -37,12 +36,13 @@ dialog.editor-modal.notebook-modal {
 .notebook-modal .notebook-grid textarea,
 .notebook-preview {
   width: 100%;
-  height: clamp(210px, 45vh, 520px);
+  height: clamp(210px, 48vh, 560px);
+  max-height: none;
   overflow: auto;
   font-size: var(--text-md);
-  line-height: 1.55;
+  line-height: 1.5;
   resize: vertical;
-  padding: 12px;
+  padding: 8px 10px;
 }
 .notebook-grid textarea {
   font-family: ui-monospace, monospace;
@@ -58,24 +58,30 @@ dialog.editor-modal.notebook-modal {
   flex: 1;
 }
 .notebook-url {
-  padding: 8px 0;
+  padding: 1px 0;
   border-bottom: 1px solid var(--line);
 }
 .notebook-url a {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
   flex: 1;
   min-width: 0;
   color: var(--accent);
-  font-size: var(--text-md);
-}
-.notebook-url a > * {
-  display: block;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.notebook-url a span {
-  color: var(--muted);
   font-size: var(--text-sm);
+}
+.notebook-url a strong {
+  flex: none;
+  font-weight: 550;
+}
+/* The end of a path tells links apart, so a long one loses its start. */
+.notebook-url a span {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  direction: rtl;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .notebook-inbox article,
 .notebook-conflict {

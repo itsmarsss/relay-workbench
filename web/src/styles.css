@@ -376,6 +376,7 @@ button:disabled {
   font-size: var(--text-md);
 }
 .editor-modal textarea {
+  field-sizing: content;
   padding-block: 5px;
   line-height: 1.45;
 }
@@ -696,6 +697,9 @@ html:has(dialog[open]) {
   color: var(--text);
   overflow: hidden;
 }
+.editor-modal.is-small {
+  width: min(460px, calc(100vw - 32px));
+}
 .editor-modal::backdrop {
   background: #12251d70;
   backdrop-filter: blur(3px);
@@ -723,7 +727,7 @@ html:has(dialog[open]) {
   margin: 0;
   font-size: var(--text-lg);
 }
-.editor-modal header button {
+.editor-modal header > button[aria-label='Close dialog'] {
   border: 0;
   min-width: var(--control);
   margin-right: -8px;
@@ -1032,19 +1036,8 @@ input + .repository-choices {
   color: var(--muted);
   font-size: var(--text-sm);
 }
-.storage-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 12px;
-}
-.number-field {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.number-field span {
-  color: var(--muted);
-  font-size: var(--text-sm);
+.storage-card form > .setting:first-child {
+  border-top: 0;
 }
 .inline-actions {
   display: flex;
@@ -1052,9 +1045,6 @@ input + .repository-choices {
   gap: 8px;
 }
 @media (max-width: 700px) {
-  .storage-fields {
-    grid-template-columns: 1fr;
-  }
   .app-nav button span {
     display: none;
   }
@@ -3648,10 +3638,10 @@ body:has(dialog[open]) .main-shell > main {
 
 .profile-tabs {
   display: flex;
-  gap: 4px;
+  gap: 2px;
   overflow-x: auto;
   border-bottom: 1px solid var(--line);
-  margin-bottom: 12px;
+  margin: -6px 0 10px;
 }
 .profile-tabs button {
   flex: none;
@@ -3661,7 +3651,7 @@ body:has(dialog[open]) .main-shell > main {
   border-radius: 0;
   background: transparent;
   color: var(--muted);
-  padding: 8px;
+  padding: 4px 8px;
   font-size: var(--text-md);
 }
 .profile-tabs [aria-selected='true'] {
@@ -3673,25 +3663,42 @@ body:has(dialog[open]) .main-shell > main {
 .command-list-editor,
 .integration-command {
   display: grid;
-  gap: 12px;
+  gap: 4px;
 }
 .command-list-editor,
 .integration-command {
-  margin: 12px 0;
+  margin: 0 0 10px;
 }
 .command-editor h4 {
   margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--muted);
+}
+.command-editor :is(.field, .section-heading),
+.command-list-editor > .section-heading,
+.integration-command > .section-heading {
+  margin: 0;
+}
+.editor-modal .command-list-editor > fieldset {
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.editor-modal-body h3 {
   font-size: var(--text-md);
 }
 .command-argument {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 8px;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
 }
 .command-argument textarea {
   min-height: var(--control);
-  resize: vertical;
+  resize: none;
+  field-sizing: content;
   font-family: ui-monospace, monospace;
 }
 
@@ -3739,7 +3746,8 @@ select {
 .command-argument textarea {
   line-height: 1.4;
   min-height: var(--control);
-  padding-block: 7px;
+  padding-block: 4px;
+  font-size: var(--text-sm);
 }
 @media (max-width: 800px) {
   .app {

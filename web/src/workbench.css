@@ -1059,8 +1059,7 @@ main.page-main:has(> .relay-conversations) {
   padding: 0 12px 0 0;
 }
 .chat-navigation > .section-heading {
-  margin: 0 0 12px;
-  min-height: var(--control);
+  margin: 0 0 4px 8px;
 }
 .chat-navigation > .section-heading > strong {
   font-size: var(--text-md);
@@ -1076,7 +1075,7 @@ main.page-main:has(> .relay-conversations) {
 .new-chat-button {
   justify-content: flex-start;
   width: 100%;
-  margin-bottom: 12px;
+  margin-bottom: 6px;
 }
 .chat-search {
   position: relative;
@@ -1101,7 +1100,7 @@ main.page-main:has(> .relay-conversations) {
 .chat-list strong {
   font-size: var(--text-md);
   font-weight: 600;
-  line-height: 1.5;
+  line-height: 1.35;
 }
 .chat-list small {
   font-size: var(--text-xs);
@@ -1114,7 +1113,7 @@ main.page-main:has(> .relay-conversations) {
   padding: 0;
   border: 0;
   min-height: var(--control);
-  margin-bottom: 12px;
+  margin-bottom: 6px;
   justify-content: flex-start;
   gap: 12px;
   flex-wrap: wrap;
@@ -1226,13 +1225,13 @@ main.page-main:has(> .relay-conversations) {
 /* Relay agent page: a plain chat list beside one reading column, with the composer on the
    same measure as the messages. Scoped with :where() so narrow-screen rules below still win. */
 :where(.relay-conversations:not(.compact)) .chat-navigation {
-  padding: 12px 12px 12px;
+  padding: 8px;
 }
 :where(.relay-conversations:not(.compact)) .chat-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  margin-top: 12px;
+  gap: 1px;
+  margin-top: 8px;
 }
 .chat-list > div {
   margin: 0;
@@ -1252,7 +1251,7 @@ main.page-main:has(> .relay-conversations) {
 }
 .chat-list > div > button:first-child {
   justify-content: flex-start;
-  padding: 6px 4px 6px 8px;
+  padding: 3px 4px 3px 8px;
 }
 .chat-list > div > button:first-child > span {
   display: grid;
@@ -1261,8 +1260,12 @@ main.page-main:has(> .relay-conversations) {
   white-space: nowrap;
 }
 .chat-list strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
   font-weight: 550;
 }
 .chat-list small {
@@ -1279,13 +1282,13 @@ main.page-main:has(> .relay-conversations) {
 :where(.relay-conversations:not(.compact)) .chat-header {
   justify-content: space-between;
   flex-wrap: nowrap;
-  min-height: 56px;
+  min-height: 44px;
   margin: 0;
-  padding: 8px 16px;
+  padding: 4px 16px;
   border-bottom: 1px solid var(--line);
 }
 :where(.relay-conversations:not(.compact)) .chat-scroll {
-  padding: 20px 16px 12px;
+  padding: 14px 16px 12px;
   scrollbar-gutter: stable both-edges;
 }
 :where(.relay-conversations:not(.compact)) .chat-navigation > .text-button {
@@ -1329,6 +1332,7 @@ main.page-main:has(> .relay-conversations) {
   display: block;
   width: max-content;
   max-width: 100%;
+  margin-block: 4px 12px;
   overflow-x: auto;
 }
 .chat-assistant-message .prose :is(th, td) {
@@ -1370,7 +1374,7 @@ main.page-main:has(> .relay-conversations) {
   display: flex;
   flex: 1;
   min-height: 0;
-  padding: 16px;
+  padding: 8px 14px 10px;
   overflow: hidden;
 }
 .orchestrator-dialog .relay-conversations.compact {
@@ -2504,9 +2508,9 @@ a.pr-chip:hover > span {
   overflow-wrap: anywhere;
 }
 .profile-detection {
-  margin: 16px 0 4px;
+  margin: 4px 0 0;
   border-top: 1px solid var(--line);
-  padding-top: 12px;
+  padding-top: 8px;
 }
 .profile-detection .section-heading h3 {
   margin: 0;
@@ -2527,17 +2531,18 @@ a.pr-chip:hover > span {
   margin-right: auto;
 }
 .profile-removal {
-  padding: 12px;
+  padding: 8px 12px;
   border: 1px solid var(--danger);
+  border-radius: var(--radius);
   background: var(--soft);
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 .profile-removal h3,
 .profile-removal p {
   margin: 0 0 8px;
 }
 .profile-access .check-row {
-  margin: 8px 0;
+  margin: 0;
 }
 @media (max-width: 600px) {
 }
@@ -5002,8 +5007,8 @@ span.notify-offer {
 .repository-add > h2 {
   margin: 0;
 }
-.repository-add form:last-of-type > .setting {
-  border-top: 1px solid var(--line);
+.repository-add form:first-of-type > .setting:first-child {
+  border-top: 0;
 }
 .repository-add .setting {
   grid-template-columns: 180px minmax(0, 520px) minmax(0, 1fr);
@@ -5017,6 +5022,9 @@ span.notify-offer {
   }
   .repository-list .overview-facts {
     white-space: normal;
+  }
+  .repository-add .setting-control > input {
+    flex-basis: 160px;
   }
   .repository-card-actions {
     grid-column: 2;

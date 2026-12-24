@@ -227,7 +227,7 @@
   width: min(560px, 94vw);
 }
 .jump-dialog header {
-  padding-block: 10px 6px;
+  padding-bottom: 2px;
   border-bottom: 0;
 }
 .jump-dialog .editor-modal-body {
@@ -261,9 +261,9 @@
   opacity: 1;
 }
 #jump-results {
-  max-height: min(49dvh, 430px);
+  max-height: min(60dvh, 520px);
   overflow: auto;
-  margin-block: 12px;
+  margin-block: 8px;
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
@@ -271,11 +271,11 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   color: var(--muted);
   cursor: pointer;
-  padding: 8px 8px;
-  border-radius: var(--radius);
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
 }
 #jump-results [role='option']:hover {
   background: var(--soft);
@@ -301,7 +301,7 @@
 #jump-results strong {
   color: var(--text);
   font-size: var(--text-md);
-  font-weight: 600;
+  font-weight: 550;
 }
 .jump-hint,
 #jump-results small {
@@ -400,7 +400,6 @@
 .monitor-tile,
 .pane,
 .board-task-card,
-.memory-entry,
 .chat-composer {
   border-radius: var(--radius);
   box-shadow: var(--lift);
