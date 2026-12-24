@@ -179,25 +179,36 @@ export function MemoryEditor({
             onChange={(kind) => update({ kind: kind as Memory['kind'] })}
           />
         </div>
-      </div>
-      {draft.scope !== 'global' && (
-        <div className="field">
-          {draft.scope === 'task' ? 'Task' : 'Repository'}
-          <Select
-            label={draft.scope === 'task' ? 'Memory task' : 'Memory repository'}
-            value={draft.targetId}
-            options={[{ value: '', label: 'Choose a target…', disabled: true }, ...targets]}
-            onChange={(targetId) => update({ targetId })}
+        {draft.scope !== 'global' && (
+          <div className="field">
+            {draft.scope === 'task' ? 'Task' : 'Repository'}
+            <Select
+              label={draft.scope === 'task' ? 'Memory task' : 'Memory repository'}
+              value={draft.targetId}
+              options={[{ value: '', label: 'Choose a target…', disabled: true }, ...targets]}
+              onChange={(targetId) => update({ targetId })}
+            />
+            {missing && (
+              <small>
+                {!targets.length
+                  ? 'No matching targets available.'
+                  : 'Choose a target before saving.'}
+              </small>
+            )}
+          </div>
+        )}
+        <label className="field">
+          Expires (optional)
+          <input
+            type="datetime-local"
+            value={expiry}
+            onChange={(e) => {
+              setError('');
+              setExpiry(e.target.value);
+            }}
           />
-          {missing && (
-            <small>
-              {!targets.length
-                ? 'No matching targets available.'
-                : 'Choose a target before saving.'}
-            </small>
-          )}
-        </div>
-      )}
+        </label>
+      </div>
       <label className="field">
         Content
         <textarea
@@ -224,20 +235,7 @@ export function MemoryEditor({
           value={draft.evidence}
           onChange={(e) => update({ evidence: e.target.value })}
         />
-      </label>
-      <p className="form-note">
-        Name repository files by path. Relay flags the memory when one changes.
-      </p>
-      <label className="field">
-        Expires at (local time, optional)
-        <input
-          type="datetime-local"
-          value={expiry}
-          onChange={(e) => {
-            setError('');
-            setExpiry(e.target.value);
-          }}
-        />
+        <small>Name repository files by path. Relay flags the memory when one changes.</small>
       </label>
       {moving && (
         <p className="memory-move">
@@ -253,7 +251,7 @@ export function MemoryEditor({
           : row
             ? 'Saving also confirms that this is still true. '
             : ''}
-        Keep credentials out of memory. Memory provides context and never grants permission.
+        Keep credentials out. A memory is context and never grants permission.
       </p>
       {(error || mutation.error) && <Notice>{error || mutation.error}</Notice>}
     </Modal>

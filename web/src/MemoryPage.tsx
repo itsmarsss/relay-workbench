@@ -11,7 +11,6 @@ import {
   filterMemories,
   kindNames,
   memorySearchText,
-  scopeNames,
   type Memory,
 } from './memory';
 import { stageNames } from './presentation';
@@ -164,34 +163,82 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
   return (
     <section className="memory-library">
       <div className="page-title">
-        <div>
-          <h1>Memory</h1>
+        <h1>Memory</h1>
+        {taskId ? (
           <p>
-            Approved memories apply to a task, a repository or all work. Manage shared goals and
-            notes in <a href="#projects">Projects</a>.
+            {selected
+              ? 'What the next stage of this task receives, in prompt order. A running stage keeps its original context.'
+              : ''}
           </p>
-        </div>
+        ) : (
+          <div className="memory-states" role="group" aria-label="Filter by memory status">
+            {stateKeys.map((state) => (
+              <button
+                key={state}
+                aria-pressed={status === state}
+                onClick={() => {
+                  setLimit(25);
+                  setStatus(state);
+                }}
+              >
+                {stateNames[state]} <span>{counts[state]}</span>
+              </button>
+            ))}
+          </div>
+        )}
         <button className="primary" disabled={missing || !bootstrap} onClick={() => start({})}>
           <Icon name="plus" size={16} />
           Add memory
         </button>
       </div>
-      <div className="memory-context">
-        <div>
-          <strong>
-            <Icon name="memory" size={17} />
-            {selected ? 'Next stage' : 'Task preview'}
-          </strong>
-          <p>
-            {selected
-              ? 'The current selection in prompt order. Running stages keep their original context.'
-              : 'Choose a task to see what its next stage would receive.'}
-          </p>
-        </div>
+      <div className="memory-tools">
+        <input
+          type="search"
+          aria-label="Search memories"
+          placeholder="Search titles, details, evidence or sources…"
+          value={query}
+          onChange={(e) => {
+            setLimit(25);
+            setQuery(e.target.value);
+          }}
+        />
+        <Select
+          label="Filter by scope"
+          value={scope}
+          options={[
+            { value: '', label: 'All scopes' },
+            { value: 'global', label: 'Global' },
+            { value: 'project', label: 'All repositories' },
+            { value: 'task', label: 'All tasks' },
+            ...repos.map((repo) => ({
+              value: 'project/' + repo.value,
+              label: repo.label,
+              detail: 'Repository',
+            })),
+            ...taskOptions
+              .filter((task) => memoryTasks.has(task.value))
+              .map((task) => ({
+                ...task,
+                value: 'task/' + task.value,
+                detail: 'Task · ' + task.detail,
+              })),
+          ]}
+          onChange={(value) => {
+            setLimit(25);
+            setScope(value);
+          }}
+        />
         <Select
           label="Preview for task"
           value={taskId}
-          options={[{ value: '', label: 'All memories' }, ...taskOptions]}
+          options={[
+            {
+              value: '',
+              label: 'Preview for a task…',
+              detail: 'See what its next stage receives',
+            },
+            ...taskOptions,
+          ]}
           onChange={(value) => {
             location.hash = value ? 'memory?task=' + encodeURIComponent(value) : 'memory';
           }}
@@ -230,60 +277,6 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
               their evidence to make room.
             </p>
           )}
-          <div className="memory-tools">
-            <input
-              type="search"
-              aria-label="Search memories"
-              placeholder="Search titles, details, evidence or sources…"
-              value={query}
-              onChange={(e) => {
-                setLimit(25);
-                setQuery(e.target.value);
-              }}
-            />
-            <Select
-              label="Filter by scope"
-              value={scope}
-              options={[
-                { value: '', label: 'All scopes' },
-                { value: 'global', label: 'Global' },
-                { value: 'project', label: 'All repositories' },
-                { value: 'task', label: 'All tasks' },
-                ...repos.map((repo) => ({
-                  value: 'project/' + repo.value,
-                  label: repo.label,
-                  detail: 'Repository',
-                })),
-                ...taskOptions
-                  .filter((task) => memoryTasks.has(task.value))
-                  .map((task) => ({
-                    ...task,
-                    value: 'task/' + task.value,
-                    detail: 'Task · ' + task.detail,
-                  })),
-              ]}
-              onChange={(value) => {
-                setLimit(25);
-                setScope(value);
-              }}
-            />
-          </div>
-          {!selected && (
-            <div className="memory-states" role="group" aria-label="Filter by memory status">
-              {stateKeys.map((state) => (
-                <button
-                  key={state}
-                  aria-pressed={status === state}
-                  onClick={() => {
-                    setLimit(25);
-                    setStatus(state);
-                  }}
-                >
-                  {stateNames[state]} <span>{counts[state]}</span>
-                </button>
-              ))}
-            </div>
-          )}
           {!!notice && (
             <p className="memory-notice" role="status">
               {notice}
@@ -305,7 +298,7 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
                   <p>
                     {selected
                       ? 'Add task context here or review suggestions in the library.'
-                      : 'Save a repository convention, a task decision or a preference for all your work.'}
+                      : 'Save a repository convention, a task decision or a preference for all your work. Shared goals and notes belong in Projects.'}
                   </p>
                 </>
               )}
@@ -318,12 +311,6 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
               const doubtful = !!row.check && row.check.state !== 'checked';
               return (
                 <article className="memory-entry" key={row.id}>
-                  <div className="memory-meta">
-                    <span data-state={state}>{stateNames[state]}</span>
-                    <b>{scopeNames[row.scope]}</b>
-                    {row.scope !== 'global' && <span>{target(row)}</span>}
-                    <span>{kindNames[row.kind]}</span>
-                  </div>
                   <h2>{row.title}</h2>
                   {check && (
                     <p className="memory-check" data-doubtful={doubtful}>
@@ -335,13 +322,12 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
                   ) : (
                     <p className="memory-raw">{row.content}</p>
                   )}
-                  {row.evidence && (
-                    <details open={state === 'proposed'}>
-                      <summary>Evidence</summary>
-                      <p className="memory-raw">{row.evidence}</p>
-                    </details>
-                  )}
                   <div className="memory-provenance">
+                    <span className="memory-state" data-state={state}>
+                      {stateNames[state]}
+                    </span>
+                    <span>{row.scope === 'global' ? 'All work' : target(row)}</span>
+                    <span>{kindNames[row.kind]}</span>
                     <span>
                       {row.source?.type === 'agent'
                         ? 'Suggested by ' + (row.source.provider || 'an agent')
@@ -356,14 +342,20 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
                     ) : (
                       row.source?.taskId && <span>From a task that was removed</span>
                     )}
-                    <span>
-                      Revision {row.revision} · {new Date(row.updatedAt).toLocaleDateString()}
+                    <span title={'Revision ' + row.revision}>
+                      Updated {new Date(row.updatedAt).toLocaleDateString()}
                     </span>
                     {row.expiresAt && (
                       <span>
                         {state === 'expired' ? 'Expired' : 'Expires'}{' '}
                         {new Date(row.expiresAt).toLocaleDateString()}
                       </span>
+                    )}
+                    {row.evidence && (
+                      <details open={state === 'proposed'}>
+                        <summary>Evidence</summary>
+                        <p className="memory-raw">{row.evidence}</p>
+                      </details>
                     )}
                   </div>
                   <div className="memory-actions">
@@ -448,6 +440,7 @@ function MemoryLibrary({ tasks, taskId, add }: { tasks: Task[]; taskId: string; 
       {remove && (
         <Modal
           title="Delete memory?"
+          className="is-small"
           onClose={() => {
             if (!mutation.busy) {
               mutation.clearError();
