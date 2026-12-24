@@ -18,6 +18,7 @@ import (
 	"relay.local/relay/internal/notebook"
 	"relay.local/relay/internal/projects"
 	"relay.local/relay/internal/store"
+	"relay.local/relay/internal/tasksummary"
 )
 
 // SetTaskAgentURL connects interactive agents to the server that opened them.
@@ -114,7 +115,8 @@ func agentFields(row map[string]any, limit int, keys ...string) map[string]any {
 // Whitelist handoff fields. Whole attempts include old prompt snapshots,
 // provider output, and memory that may since have been revoked.
 func agentTaskContext(task, entry map[string]any) map[string]any {
-	out := agentFields(task, 400, "id", "title", "status", "stage", "ticket", "preset", "updatedAt")
+	out := agentFields(task, 400, "id", "title", "status", "stage", "ticket", "preset")
+	out["activityAt"] = tasksummary.ActivityAt(task)
 	out["description"] = agentFields(task, 5000, "description")["description"]
 	out["latest"] = agentFields(task, 1200, "latestSummary", "error")
 	out["repository"] = agentFields(object(entry["repository"]), 300, "id", "name")

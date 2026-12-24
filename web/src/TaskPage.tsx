@@ -40,7 +40,7 @@ import { TaskPanel } from './TaskPanel';
 import { canTalkToAgent } from './TerminalPanel';
 import { requestAgentTerminal, type TerminalRequest } from './route';
 import { asObject, asText, currentBlocker, latestPlan } from './task-data';
-import { isTask, statusLabel, taskViews, type Task, type TaskView } from './types';
+import { isTask, lastActivity, statusLabel, taskViews, type Task, type TaskView } from './types';
 import { Icon } from './Icons';
 import type { BlockerResolution } from './api';
 import { taskLane } from './board';
@@ -634,7 +634,7 @@ export function TaskPage({
                 <span>{task.ticket}</span>
               ))}
             <span className="task-id">{task.id.slice(0, 8)}</span>
-            {task.updatedAt && <span>Updated {ago(task.updatedAt).toLowerCase()}</span>}
+            {lastActivity(task) && <span>Updated {ago(lastActivity(task)).toLowerCase()}</span>}
             {task.currentRun?.role === 'debug' && task.currentRun.status === 'running' && (
               <span>
                 Debugger running · {task.currentRun.harness || 'Agent'} ·{' '}

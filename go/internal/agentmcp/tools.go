@@ -392,7 +392,7 @@ func runBoard(ctx context.Context, s *Server, args map[string]any) (any, string,
 		if text(t["status"]) != "draft" {
 			copyKeys(card, t, "stage")
 		}
-		copyKeys(card, t, "ticket", "preset", "updatedAt")
+		copyKeys(card, t, "ticket", "preset", "activityAt")
 		if len(repositories) > 0 {
 			card["repositories"] = repositories
 		}

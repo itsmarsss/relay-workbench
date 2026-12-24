@@ -1,5 +1,5 @@
 import { inTaskScope, isQueued } from './board.ts';
-import type { Task, TaskView } from './types.ts';
+import { lastActivity, type Task, type TaskView } from './types.ts';
 export type Pane = { type: 'pane'; id: string; taskId: string; view: TaskView };
 export type Split = {
   type: 'split';
@@ -50,7 +50,7 @@ export const isLive = (task: Task) =>
 // short tail of recent tasks so the deck is never blank while work exists.
 // With `include`, that task is shown even when it would not make the short tail.
 export function liveGroups(tasks: Task[], tail = 6, include = '') {
-  const updated = (task: Task) => Date.parse(task.updatedAt || '') || 0;
+  const updated = (task: Task) => Date.parse(lastActivity(task)) || 0;
   const recent = (a: Task, b: Task) => updated(b) - updated(a) || a.id.localeCompare(b.id);
   const needs: Task[] = [],
     running: Task[] = [],

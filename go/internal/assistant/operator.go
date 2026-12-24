@@ -128,7 +128,7 @@ func (s *Service) operatorState(chat Chat, message Message) map[string]any {
 		if err != nil {
 			continue
 		}
-		row := pick(summary, "id", "title", "status", "stage", "updatedAt", "repository")
+		row := pick(summary, "id", "title", "status", "stage", "activityAt", "repository")
 		if failure := clip(summary["error"], 300); failure != "" {
 			row["error"] = failure
 		}

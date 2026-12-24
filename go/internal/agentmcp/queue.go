@@ -156,7 +156,7 @@ func runWorkQueue(ctx context.Context, s *Server, args map[string]any) (any, str
 			return p < q
 		}
 		a, b := queue[i].task, queue[j].task
-		if x, y := text(a["updatedAt"]), text(b["updatedAt"]); x != y {
+		if x, y := text(a["activityAt"]), text(b["activityAt"]); x != y {
 			return x > y
 		}
 		return text(a["id"]) < text(b["id"])
@@ -179,7 +179,7 @@ func runWorkQueue(ctx context.Context, s *Server, args map[string]any) (any, str
 	cards, groups := []any{}, []any{}
 	for _, item := range queue[start:end] {
 		task := item.task
-		card := briefFields(task, 200, "id", "title", "status", "stage", "directTerminal", "updatedAt", "taskRevision")
+		card := briefFields(task, 200, "id", "title", "status", "stage", "directTerminal", "activityAt", "taskRevision")
 		card["state"] = item.state
 		if assigned != nil {
 			card["assignee"] = assigned[text(task["id"])]

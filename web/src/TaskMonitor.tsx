@@ -1,7 +1,7 @@
 import { Icon, ProviderIcon } from './UI';
 import { TaskPicker } from './TaskPicker';
 import { ago, currentStage, nextStep, stageNames, plainSummary } from './presentation';
-import { statusLabel, type Task, type TaskView } from './types';
+import { lastActivity, statusLabel, type Task, type TaskView } from './types';
 import { columns, taskLane, isQueued } from './board';
 import { isLive, needsDecision, type Pane } from './deck';
 
@@ -159,9 +159,9 @@ export function TaskMonitor({
               className="monitor-time"
               data-seconds={time?.seconds}
               data-live={!!time}
-              aria-label={time ? 'Run time' : 'Last update'}
+              aria-label={time ? 'Run time' : 'Last activity'}
             >
-              {time?.label || ago(task.updatedAt)}
+              {time?.label || ago(lastActivity(task))}
             </time>
             <div className="monitor-actions">
               {(

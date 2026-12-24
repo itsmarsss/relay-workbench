@@ -1,4 +1,4 @@
-import type { Task } from './types.ts';
+import { lastActivity, type Task } from './types.ts';
 // Exceptions that need a person lead; the rest follow workflow order.
 export const columns = [
   ['attention', 'Needs attention', 'blocked'],
@@ -222,7 +222,7 @@ export function filteredTasks(
         : taskLane(task) === 'backlog'
           ? 2
           : 3;
-  const updated = (task: Task) => Date.parse(task.updatedAt || '') || 0;
+  const updated = (task: Task) => Date.parse(lastActivity(task)) || 0;
   const terms = filters.query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const repositories = new Set(filters.repositories);
   return tasks

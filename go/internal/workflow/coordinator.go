@@ -1509,6 +1509,7 @@ func (c *Coordinator) finishError(id string, failure error) {
 		} else {
 			value["status"], value["error"] = "blocked", failure.Error()
 		}
+		value["touchedAt"] = timestamp(time.Now())
 		return nil
 	}, map[string]any{"type": kind, "summary": summary})
 	if err != nil && !errors.Is(err, errTaskNoLongerActive) {

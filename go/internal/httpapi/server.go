@@ -281,7 +281,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				respond(w, 500, map[string]string{"error": "Invalid task summary"})
 				return
 			}
-			for _, key := range []string{"currentRun", "latestSummary"} {
+			for _, key := range []string{"currentRun", "latestSummary", "activityAt"} {
 				if value, exists := summary[key]; exists {
 					body[key], _ = json.Marshal(value)
 				}

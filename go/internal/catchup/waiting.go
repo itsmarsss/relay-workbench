@@ -5,6 +5,7 @@ package catchup
 
 import (
 	"relay.local/relay/internal/harness"
+	"relay.local/relay/internal/tasksummary"
 	"relay.local/relay/internal/workflow"
 )
 
@@ -111,7 +112,7 @@ func Waiting(task map[string]any) []Decision {
 	if setAside(task) {
 		return nil
 	}
-	status, updated := text(task["status"]), task["updatedAt"]
+	status, updated := text(task["status"]), tasksummary.ActivityAt(task)
 	if status != "completed" && landed(task) {
 		return nil
 	}
@@ -127,7 +128,7 @@ func Waiting(task map[string]any) []Decision {
 		}
 		return []Decision{{Kind: "stopped", At: first(lastFinished(task), updated)}}
 	case "paused", "interrupted", "manual":
-		return []Decision{{Kind: "stopped", At: text(updated)}}
+		return []Decision{{Kind: "stopped", At: updated}}
 	case "completed":
 	default:
 		return nil

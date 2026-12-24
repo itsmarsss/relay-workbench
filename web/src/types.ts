@@ -51,7 +51,9 @@ export type Task = {
   };
   latestSummary?: string;
   error?: string | null;
+  // The last write of any kind, including pull request checks. Show and sort by lastActivity.
   updatedAt?: string;
+  activityAt?: string;
   taskRevision?: string;
   ticket?: string;
   statusOverride?: { value: string; lane?: string } | null;
@@ -62,6 +64,8 @@ export type Task = {
   // Set while a task waits after a Relay restart stopped it.
   interruption?: { reason?: string; at?: string; stage?: string } | null;
 };
+// When something last happened on the task: a run, a decision or a message.
+export const lastActivity = (task: Task): string => task.activityAt || task.updatedAt || '';
 export type TaskView = 'overview' | 'thread' | 'terminals' | 'diff' | 'handoffs' | 'transcript';
 export const taskViews: { id: TaskView; label: string }[] = [
   { id: 'overview', label: 'Overview' },
@@ -97,7 +101,7 @@ export function isTask(value: unknown): value is Task {
     typeof record.status !== 'string'
   )
     return false;
-  for (const key of ['stage', 'latestSummary', 'updatedAt'])
+  for (const key of ['stage', 'latestSummary', 'updatedAt', 'activityAt'])
     if (record[key] != null && typeof record[key] !== 'string') return false;
   if (record.error != null && typeof record.error !== 'string') return false;
   if (

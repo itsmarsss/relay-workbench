@@ -95,10 +95,10 @@ func laneRank(lane string) int {
 }
 
 // sortBoard orders cards as the board does with saved placement: cards never placed lead, placed
-// cards keep their saved rank, the rest go by priority then most recently updated.
+// cards keep their saved rank, the rest go by priority then most recent activity.
 func sortBoard(tasks []map[string]any) {
 	updated := func(t map[string]any) int64 {
-		at, err := time.Parse(time.RFC3339Nano, text(t["updatedAt"]))
+		at, err := time.Parse(time.RFC3339Nano, text(t["activityAt"]))
 		if err != nil {
 			return 0
 		}

@@ -78,6 +78,9 @@ func FromTask(task map[string]any) (map[string]any, error) {
 			result[key] = v
 		}
 	}
+	if at := ActivityAt(task); at != "" {
+		result["activityAt"] = at
+	}
 	if repo := object(task["repository"]); repo != nil {
 		result["repository"] = map[string]any{"id": repo["id"], "name": repo["name"]}
 	}
