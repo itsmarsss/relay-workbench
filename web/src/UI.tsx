@@ -263,14 +263,14 @@ export function Select({
     </div>
   );
 }
-export function CopyButton({ text }: { text: string }) {
+export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
   const [done, setDone] = useState(false);
   return (
     <button
       type="button"
       className="icon-button"
-      title={done ? 'Copied' : 'Copy'}
-      aria-label={done ? 'Copied' : 'Copy'}
+      title={done ? 'Copied' : label}
+      aria-label={done ? 'Copied' : label}
       onClick={() =>
         void navigator.clipboard
           .writeText(text)
