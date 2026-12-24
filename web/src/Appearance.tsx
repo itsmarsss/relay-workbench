@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import { Setting } from './UI';
 export type Theme = 'system' | 'light' | 'dark';
 export const Appearance = createContext({
   theme: 'system' as Theme,
@@ -12,11 +13,9 @@ export function AppearanceSettings() {
   const { theme, setTheme, lowMotion, setLowMotion, shortcuts, setShortcuts } =
     useContext(Appearance);
   return (
-    <section className="surface appearance-settings">
-      <h2>Appearance</h2>
-      <div className="field">
-        <span id="theme-label">Theme</span>
-        <div className="segmented theme-switch" role="group" aria-labelledby="theme-label">
+    <>
+      <Setting label={<span id="theme-label">Theme</span>} plain>
+        <div className="segmented" role="group" aria-labelledby="theme-label">
           {(['system', 'light', 'dark'] as const).map((value) => (
             <button
               type="button"
@@ -28,31 +27,26 @@ export function AppearanceSettings() {
             </button>
           ))}
         </div>
-      </div>
-      <label className="check-row permission-row">
+      </Setting>
+      <Setting label="Low motion" hint="Turns off animations and transitions.">
         <input
           type="checkbox"
           aria-label="Low motion"
           checked={lowMotion}
           onChange={(event) => setLowMotion(event.target.checked)}
         />
-        <span>
-          Low motion
-          <small>Turn off animations and transitions. Saved in this browser.</small>
-        </span>
-      </label>
-      <label className="check-row permission-row">
+      </Setting>
+      <Setting
+        label="Single-key shortcuts"
+        hint="/ jumps to work and N creates a task. Turn off if you use dictation."
+      >
         <input
           type="checkbox"
           aria-label="Single-key shortcuts"
           checked={shortcuts}
           onChange={(event) => setShortcuts(event.target.checked)}
         />
-        <span>
-          Single-key shortcuts
-          <small>Use / to jump to work and N to create a task. Turn these off for dictation.</small>
-        </span>
-      </label>
-    </section>
+      </Setting>
+    </>
   );
 }

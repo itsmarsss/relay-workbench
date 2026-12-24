@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Setting } from './UI';
 import type { Task } from './types';
 import type { InboxItem } from './approvals';
 const key = 'relay-desktop-notifications';
@@ -99,18 +100,24 @@ export function NotificationSettings() {
     }
   }
   return (
-    <section className="surface notification-settings">
-      <div className="section-heading">
-        <div>
-          <h2>Notifications</h2>
-          <p>Decisions and completed pipelines, while Relay is open.</p>
-        </div>
-        <button type="button" disabled={busy} aria-pressed={active} onClick={() => void toggle()}>
-          {active ? 'Disable notifications' : 'Enable notifications'}
-        </button>
-      </div>
-      {message && <p role="status">{message}</p>}
-    </section>
+    <Setting
+      label="Desktop notifications"
+      hint={
+        message ? (
+          <span role="status">{message}</span>
+        ) : (
+          'When a task needs you or finishes, while Relay is open.'
+        )
+      }
+    >
+      <input
+        type="checkbox"
+        aria-label="Desktop notifications"
+        checked={active}
+        disabled={busy}
+        onChange={() => void toggle()}
+      />
+    </Setting>
   );
 }
 

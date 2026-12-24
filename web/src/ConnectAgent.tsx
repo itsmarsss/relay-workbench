@@ -18,9 +18,8 @@ export function ConnectAgent() {
         <div>
           <h2>Connect an agent</h2>
           <p>
-            Let Claude Code, Codex or another MCP client manage this board through Relay's own API.
-            A connected agent can approve plans and accept results on your behalf. Only connect
-            agents you trust.
+            Lets an MCP client run this board. It can approve plans and accept results for you, so
+            connect only agents you trust.
           </p>
         </div>
       </div>
