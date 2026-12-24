@@ -344,25 +344,31 @@ An operator chat runs plain reads and local work at once. Relay reads each comma
 pipes, loops, substitutions, `sh -c`, `xargs` and `find -exec`, and asks before the rest. Each ask
 says what will happen, where, and whether it can be undone.
 
-| Answer                     | Steps                                                                                                                                                                                          |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Runs at once               | Reading files, Git and pull requests. Editing, committing, building and testing here.                                                                                                          |
-| May be allowed for 8 hours | Deleting folders such as `node_modules`, removing a clean worktree, requests to another server on this machine, updating a notebook. For one task, one repository, or one chat without a task. |
-| Asks until you trust it    | A program Relay does not know, unless it only reads, such as `tool status`.                                                                                                                    |
-| Asks every time            | Approving a plan, accepting a result, publishing, pushing, posting, deleting a task or work Git has no copy of, sending a login, and any command Relay cannot read.                            |
-| Never runs                 | Merging a pull request and force pushing.                                                                                                                                                      |
+| Answer                     | Steps                                                                                                                                                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Runs at once               | Reading files, Git and pull requests. Editing, committing, building and testing here. Other commands, unless a row below applies.                                                                             |
+| May be allowed for 8 hours | Deleting folders such as `node_modules`, removing a clean worktree, requests to another server on this machine, updating a notebook. For one task, one repository, or one chat without a task.                |
+| Asks every time            | Approving a plan, accepting a result, publishing, pushing, posting, deleting a task or work Git has no copy of, sending a login, any command Relay cannot read, and one that looks like it does any of these. |
+| Never runs                 | Merging a pull request and force pushing.                                                                                                                                                                     |
 
 Answer in the chat, in **Approval inbox**, or from any other page with **A** to allow and **D** to
 deny. Plans, results and publishing open first, because you decide on what they show. Several
 waiting steps can be answered together. **Settings → Relay agent → Allowed for now** lists the
 8-hour answers and ends them.
 
-When the only question is a program Relay does not know, **Don't ask again** saves that program and
-its subcommand, such as `tool report`. Edit the list in **Settings → Relay agent → Trusted
-commands**. Agents, proposed settings and imports cannot add to it. An entry works only for the real
-program on Relay's `PATH`, outside the checkout, written plainly without a wrapper or variables in
-front. Relay still asks when the command would send, publish or delete something, uses a login, or
-writes outside the checkout. Relay goes by the words of a command, so trust only what you know.
+A program Relay does not know runs unless its words suggest that it sends, publishes, submits,
+approves or deletes something, uses a login, or writes outside the checkout and temporary folders.
+Relay reads through `shadowenv exec --` and `direnv exec` to the command behind them. It goes by a
+command's words, so a tool that publishes under an unusual name is not caught. List such a command
+in **Settings → Relay agent → Also ask before**.
+
+Turn on **Ask about unfamiliar commands** there to be asked about every program Relay does not know,
+except plain reads such as `tool status`. **Don't ask again** then saves the program and its
+subcommand, such as `tool report`, or the whole phrase with its environment runner. Edit them under
+**Trusted commands**. An entry works only for the real program on Relay's `PATH`, outside the
+checkout and written plainly, and it covers no other reason to ask. With a runner, the repository's
+environment picks the program. Agents, proposed settings and imports cannot change this setting or
+the list.
 
 While a step waits, the agent goes on with other work. The ask stays open when the page closes, the
 turn ends or Relay restarts. Allowing it later continues the chat. A late answer runs that exact

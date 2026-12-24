@@ -1,6 +1,6 @@
 import { AppearanceSettings } from './Appearance';
 import { NotificationSettings } from './Notifications';
-import { RememberedPermissions, TrustedCommands } from './Asks';
+import { RememberedPermissions, UnfamiliarCommands } from './Asks';
 import { UpdateSettings } from './UpdateSettings';
 import { ConnectAgent } from './ConnectAgent';
 import { SetupList } from './SetupList';
@@ -322,14 +322,7 @@ export function SettingsPage({
                 }
               />
             </Setting>
-            <Setting
-              plain
-              wide
-              label="Trusted commands"
-              hint="A program Relay does not know and its subcommand, saved until you remove it. Relay still asks when one would send, publish or delete something, or uses a login."
-            >
-              <TrustedCommands />
-            </Setting>
+            <UnfamiliarCommands />
             <Setting
               plain
               wide

@@ -78,6 +78,7 @@ func TestAWriteHiddenInAReadStillAsks(t *testing.T) {
 		"for P in status; do :; done; git $P push origin main",
 		"P=status; read P < f; git $P",
 		"X=push; eval git $X origin main",
+		"IFS=x; C=gitxpush; $C origin main",
 		"{git,push,origin,main}",
 		"/usr/bin/g?t push",
 		"=git push origin main",

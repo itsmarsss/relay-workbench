@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { request, useMutation, useResource, useSession, Notice } from './Session';
-import { Icon } from './UI';
+import { Icon, Setting } from './UI';
 import {
   approvalText,
   askSteps,
@@ -251,9 +251,50 @@ export function RememberedPermissions() {
   );
 }
 
+// UnfamiliarCommands turns on asking about commands only because Relay does not know them, and
+// shows the trusted list that goes with it. It is saved at once and kept apart from the settings
+// agents can propose.
+export function UnfamiliarCommands() {
+  const { data, error, refresh } = useResource<{ askUnfamiliar?: boolean }>('/api/permissions');
+  const mutation = useMutation();
+  const on = data?.askUnfamiliar === true;
+  return (
+    <>
+      <Setting
+        label="Ask about unfamiliar commands"
+        hint="Also ask before a program Relay does not know, unless it only reads. Off, such a command runs unless it looks like it sends, publishes or deletes something, or uses a login."
+      >
+        <input
+          type="checkbox"
+          aria-label="Ask about unfamiliar commands"
+          disabled={!data || mutation.busy}
+          checked={on}
+          onChange={(event) =>
+            void mutation
+              .run('/api/permissions', { askUnfamiliar: event.target.checked })
+              .catch(() => {})
+              .then(refresh)
+          }
+        />
+      </Setting>
+      {(error || mutation.error) && <Notice>{error || mutation.error}</Notice>}
+      {on && (
+        <Setting
+          plain
+          wide
+          label="Trusted commands"
+          hint="A program Relay does not know and its subcommand, saved until you remove it. Relay still asks when one would send, publish or delete something, or uses a login."
+        >
+          <TrustedCommands />
+        </Setting>
+      )}
+    </>
+  );
+}
+
 // TrustedCommands is the person's own list of commands Relay stops asking about only because it
 // does not know them. Every change is saved at once, apart from the other settings.
-export function TrustedCommands() {
+function TrustedCommands() {
   const { data, error, refresh } = useResource<{ trusted: string[] }>('/api/permissions');
   const mutation = useMutation();
   const [draft, setDraft] = useState(''),

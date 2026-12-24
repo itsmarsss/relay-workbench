@@ -808,8 +808,23 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   await clean.getByRole('button', { name: 'Deny', exact: true }).click();
   await clean.getByRole('button', { name: 'Deny with reason', exact: true }).click();
   await page.getByText(/Cleanup denied/).waitFor();
-  // A program Relay does not know: one click stops the question for exactly this command.
+  // A program Relay does not know runs. The strict setting asks, and then one click stops the
+  // question for exactly this command.
   const report = page.getByRole('group', { name: 'Confirm: fixturetool report', exact: true });
+  await operatorInput.fill('TOOL-TEST by default');
+  await operatorInput.press('Enter');
+  await page.getByText('Report allowed.', { exact: true }).waitFor();
+  await page.goto(origin + '/#settings');
+  const unfamiliar = page.getByRole('checkbox', {
+    name: 'Ask about unfamiliar commands',
+    exact: true,
+  });
+  await until(async () => await unfamiliar.isEnabled(), 'the unfamiliar commands setting');
+  assert.equal(await unfamiliar.isChecked(), false, 'Unfamiliar commands run by default');
+  assert.equal(await page.getByRole('textbox', { name: 'Command to trust' }).count(), 0);
+  await unfamiliar.click();
+  await page.getByRole('textbox', { name: 'Command to trust', exact: true }).waitFor();
+  await openPushChat();
   await operatorInput.fill('TOOL-TEST once');
   await operatorInput.press('Enter');
   await report
@@ -817,11 +832,14 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
     .waitFor();
   await capture(page, 'trust-command');
   await report.getByRole('button', { name: /^Don’t ask again/ }).click();
-  await page.getByText('Report allowed.', { exact: true }).waitFor();
+  await until(
+    async () => (await page.getByText('Report allowed.', { exact: true }).count()) === 2,
+    'an allowed command',
+  );
   await operatorInput.fill('TOOL-TEST again');
   await operatorInput.press('Enter');
   await until(
-    async () => (await page.getByText('Report allowed.', { exact: true }).count()) === 2,
+    async () => (await page.getByText('Report allowed.', { exact: true }).count()) === 3,
     'trusted command',
   );
   assert.equal(await report.count(), 0, 'A trusted command does not ask again');
@@ -850,6 +868,10 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
       (await (await fetch(origin + '/api/permissions', { headers })).json()).trusted.length === 0,
     'an empty list',
   );
+  await unfamiliar.click();
+  await page
+    .getByRole('textbox', { name: 'Command to trust', exact: true })
+    .waitFor({ state: 'detached' });
   // Decisions: plans waiting for approval are in the inbox with their recommendation inline.
   const taskState = async (id) => (await (await fetch(origin + '/api/tasks/' + id)).json()).status;
   const batch = [];

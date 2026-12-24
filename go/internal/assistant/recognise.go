@@ -18,12 +18,41 @@ func knownProgram(name string) bool {
 }
 
 // remoteWrite is a word that suggests a change to something outside this machine.
+// maybeRemote are words for changes that are as often local ("checkout add"). They count only
+// beside something kept on a server ("reviewer add").
+var maybeRemote = set(`add put insert replace update sync register`)
+var remoteThings = set(`pr prs mr mrs pull pulls pull-request issue issues ticket tickets review reviewer reviewers release releases label labels comment comments workflow workflows pipeline team teams member members user users secret secrets variable webhook wiki gist repo repository remote cloud cluster service dns incident queue project projects channel message`)
+
+func namesRemote(words []string) bool {
+	for _, word := range words {
+		if remoteThings[word] {
+			return true
+		}
+	}
+	return false
+}
+
+// addsRemotely judges words[i] with the words around it, taking "add-label" apart.
+func addsRemotely(words []string, i int) bool {
+	near := []string{}
+	for _, word := range words[:min(4, len(words))] {
+		near = append(near, word)
+		near = append(near, nameWords(word)...)
+	}
+	for _, part := range nameWords(words[i]) {
+		if maybeRemote[part] && i < 4 {
+			return namesRemote(near)
+		}
+	}
+	return false
+}
+
 func remoteWrite(word string) bool {
 	return outwardWords[word] || unknownWrites[word] || outwardWord(word) != ""
 }
 
 // localChange is a word that suggests a change of some kind, so the command is no plain read.
-var localChange = set(`start stop restart up down install uninstall clean init migrate seed reset open build test lint format fmt fix write save commit checkout use switch kill serve watch exec run`)
+var localChange = set(`add put insert replace update sync register start stop restart up down install uninstall clean init migrate seed reset open build test lint format fmt fix write save commit checkout use switch kill serve watch exec run`)
 
 // plainReads are subcommands that by common use only look.
 var plainReads = set(`status list ls view show get log logs diff info describe search find history inspect explain whoami version help checks details files summary overview comments reviews`)
@@ -124,7 +153,13 @@ func (s *shellCheck) unknownProgram(name string, args []string) verdict {
 	}
 	words := subcommands(args)
 	label := strings.Join(append([]string{name}, words[:min(2, len(words))]...), " ")
-	if anyStartsUnknown(args) {
+	unclear := false
+	for _, arg := range args {
+		// "$folder/file" is a path wherever the folder is; "$x" could be any option.
+		path := strings.HasPrefix(arg, string(unknownText)+"/") && !strings.ContainsRune(arg, unknownWords)
+		unclear = unclear || startsUnknown(arg) && !path
+	}
+	if unclear {
 		return needs(label, "Runs “"+show(label)+"” with options that are worked out while it runs", "", undoMaybe)
 	}
 	if !s.strict {
@@ -170,14 +205,14 @@ func (s *shellCheck) reachesOut(name string, args []string) (verdict, bool) {
 		words = append(words, arg)
 	}
 	for i, word := range words {
-		if secretWord.MatchString(word) && !(i+1 < len(words) && set("status list")[words[i+1]]) {
+		if secretWord.MatchString(word) && !(i > 0 && checkWords[words[0]]) && !(i+1 < len(words) && set("status list")[words[i+1]]) {
 			s.secrets = true
 			return needs(name+" "+word, "Runs “"+show(name+" "+word)+"”, which handles a login", placeLocal, undoMaybe), true
 		}
 		if i+1 < len(words) && nounBeforeRead(word, words[i+1]) {
 			continue
 		}
-		if outwardWords[word] || unknownWrites[word] || i < 3 && outwardWord(word) != "" {
+		if outwardWords[word] || unknownWrites[word] || addsRemotely(words, i) || i < 3 && outwardWord(word) != "" {
 			return s.maybeOutward(strings.Join(append([]string{name}, words[:min(i+1, 3)]...), " "), word), true
 		}
 	}

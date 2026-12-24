@@ -72,7 +72,7 @@ func TestATrustedCommandKeepsEveryOtherReasonToAsk(t *testing.T) {
 	}
 	// By default too, whatever the trusted list says: only "not recognised" stops being a reason.
 	for _, command := range []string{
-		"tool pr create", "tool pr edit 3", "tool pr ready 3", "tool submit", "tool pr comment 3", "tool pr approve", "tool pr merge 3", "tool release publish", "tool deploy", "tool deploy --help", "tool file upload x", "tool item delete 3", "tool report --publish", "tool report -X POST",
+		"tool pr create", "tool pr update 3", "tool reviewer add x", "tool pr add-label", "tool issue sync", "python3 scripts/test_publish.py", "./merge-pr.sh", "./scripts/deploy.py", "tool pr edit 3", "tool pr ready 3", "tool submit", "tool pr comment 3", "tool pr approve", "tool pr merge 3", "tool release publish", "tool deploy", "tool deploy --help", "tool file upload x", "tool item delete 3", "tool report --publish", "tool report -X POST",
 		"tool report -- git push", "tool report -c 'git push origin x'", "tool report; git push", "tool report $(git push)", "tool report | sh", "tool report > ~/x", "tool report > ../x", "tool report | tee /x/y", "tool report --output ~/x", "tool report -o /etc/x", "tool report > \"$X\"",
 		"tool report --token x", "tool report .env", "tool report \"$API_TOKEN\"", "cat ~/.aws/credentials | tool report", "tool token", "tool $X", "$T report", "tool report $X",
 		"shadowenv exec -- tool pr create", "shadowenv exec -- git push", "direnv exec . tool deploy", "direnv exec . sh -c 'tool submit'", "nix develop -c tool pr edit 3", "env A=1 tool submit", "sh -c 'tool pr ready 3'", "xargs tool delete", "find . -exec tool upload {} \\;",
@@ -83,7 +83,7 @@ func TestATrustedCommandKeepsEveryOtherReasonToAsk(t *testing.T) {
 		}
 	}
 	for _, command := range []string{
-		"tool report", "tool frobnicate x --fast", "tool Report", "tool build", "tool up", "tool report > out.txt", "tool report > /tmp/relay-out.txt", "tool report -o json", "tool review diagnose 3", "tool api /x", "timeout 5 tool report | tail",
+		"tool report", "tool frobnicate x --fast", "tool Report", "tool build", "tool up", "tool report > out.txt", "tool report > /tmp/relay-out.txt", "tool report -o json", "tool review diagnose 3", "tool checkout add //x", "tool test token_parser", "tool tree add x", "python3 tests/deploy_gate_test.py", "./merge-results.sh", "while IFS=, read a b; do echo $a; done < f", "tool resize \"$D/a.png\"", "tool api /x", "timeout 5 tool report | tail",
 		"shadowenv exec -- tool test unit", "direnv exec . tool fmt", "shadowenv exec -- env A=1 tool test > /tmp/relay-x.log 2>&1", "npx tool report", "bash -lc 'tool report'",
 		"/x/relay-go --internal-check --socket s --token t --repository r --cwd /x -- tool test", "/x/relay-go --internal-check --socket=s --token=t --repository=r -- go test ./...",
 	} {

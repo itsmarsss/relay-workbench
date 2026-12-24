@@ -50,7 +50,10 @@ func parseTrusted(line string) (string, error) {
 	if outwardWord(words[0]) != "" {
 		return "", errors.New("“" + words[0] + "” looks like it sends or deletes something, so it asks every time")
 	}
-	for _, word := range words[1:] {
+	for i, word := range words[1:] {
+		if addsRemotely(words[1:], i) {
+			return "", errors.New("“" + strings.Join(words, " ") + "” looks like it changes something elsewhere, so it asks every time")
+		}
 		if !trustedSubcommand.MatchString(word) {
 			return "", errors.New("“" + word + "” is not a subcommand; leave out options, paths and wildcards")
 		}

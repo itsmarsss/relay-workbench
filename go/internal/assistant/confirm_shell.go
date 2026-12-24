@@ -203,7 +203,7 @@ var (
 	}
 	outwardWords = set(`publish unpublish deploy release push upload ship submit merge comment post send announce notify promote rollback login logout approve review reply close reopen create delete remove destroy apply invite transfer yank tweet email`)
 	// unknownWrites are more of these, for a program Relay does not know.
-	unknownWrites = set(`edit cancel archive enable disable trigger rerun retry rename assign resolve share mark register enqueue dequeue land unland update add put insert replace grant revoke rotate rollout sync purge wipe drop ready draft label request react subscribe accept reject abandon schedule launch provision scale dispatch requeue`)
+	unknownWrites = set(`edit cancel archive enable disable trigger rerun retry rename assign resolve share mark enqueue dequeue land unland grant revoke rotate rollout purge wipe drop ready draft label request react subscribe accept reject abandon schedule launch provision scale dispatch requeue`)
 	// Folders tools make again when they need them.
 	generatedFolders = set(`node_modules __pycache__ .pytest_cache .mypy_cache .ruff_cache .turbo .next .nuxt .parcel-cache .nyc_output htmlcov .tox .gradle`)
 )
@@ -211,7 +211,7 @@ var (
 var trustedBin = regexp.MustCompile(`^(/usr|/usr/local|/opt/homebrew|/run/current-system/sw)?/s?bin/|^/nix/store/[^/]+/bin/|^/opt/homebrew/(opt|Cellar)/|(^|/)(node_modules/\.bin|CommandLineTools/usr/bin|\.rustup/toolchains/[^/]+/bin|\.local/bin|\.cargo/bin|\.nix-profile/bin|\.?venv/bin)/`)
 
 // Variables that make an ordinary command run or load something else.
-var loadingVariable = regexp.MustCompile(`^(GIT_(SSH|SSH_COMMAND|EXTERNAL_DIFF|EDITOR|SEQUENCE_EDITOR|ASKPASS|CONFIG.*|EXEC_PATH|PROXY_COMMAND|TEMPLATE_DIR|DIR|ALTERNATE.*)|SSH_ASKPASS|EDITOR|VISUAL|LESSOPEN|LESSCLOSE|GH_EDITOR|GH_HOST|GH_CONFIG_DIR|BROWSER|BASH_ENV|ENV|ZDOTDIR|HOME|XDG_CONFIG_HOME|LD_.*|DYLD_.*|PROMPT_COMMAND|RUSTC|RUSTC_WRAPPER|RUSTC_WORKSPACE_WRAPPER|MAKEFLAGS|npm_config_.*|NODE_OPTIONS|PYTHONSTARTUP|PYTHONPATH|PERL5OPT|PERL5LIB|RUBYOPT|SHELLOPTS|BASHOPTS|IFS|PS4|https?_proxy|HTTPS?_PROXY|ALL_PROXY|all_proxy)$`)
+var loadingVariable = regexp.MustCompile(`^(GIT_(SSH|SSH_COMMAND|EXTERNAL_DIFF|EDITOR|SEQUENCE_EDITOR|ASKPASS|CONFIG.*|EXEC_PATH|PROXY_COMMAND|TEMPLATE_DIR|DIR|ALTERNATE.*)|SSH_ASKPASS|EDITOR|VISUAL|LESSOPEN|LESSCLOSE|GH_EDITOR|GH_HOST|GH_CONFIG_DIR|BROWSER|BASH_ENV|ENV|ZDOTDIR|HOME|XDG_CONFIG_HOME|LD_.*|DYLD_.*|PROMPT_COMMAND|RUSTC|RUSTC_WRAPPER|RUSTC_WORKSPACE_WRAPPER|MAKEFLAGS|npm_config_.*|NODE_OPTIONS|PYTHONSTARTUP|PYTHONPATH|PERL5OPT|PERL5LIB|RUBYOPT|SHELLOPTS|BASHOPTS|PS4|https?_proxy|HTTPS?_PROXY|ALL_PROXY|all_proxy)$`)
 var pagerVariable = regexp.MustCompile(`^(PAGER|GIT_PAGER|GH_PAGER|MANPAGER)$`)
 var plainPagers = set(`cat less more head tail true : delta bat`)
 
@@ -822,7 +822,11 @@ func sedCommandRuns(script string) bool {
 
 // outwardWord finds a word in a script or target name that says it sends something out.
 func outwardWord(name string) string {
-	parts := nameWords(filepath.Base(name))
+	name = filepath.Base(name)
+	if extension := filepath.Ext(name); set(".sh .bash .zsh .py .rb .js .mjs .ts .pl .php")[extension] {
+		name = strings.TrimSuffix(name, extension)
+	}
+	parts := nameWords(name)
 	// "deploy_test" tests a deploy; "test-publish" still publishes.
 	if n := len(parts); n > 0 && (set("test tests check checks verify validate lint status spec")[parts[n-1]] || set("dry preview")[parts[0]]) {
 		return ""
@@ -830,6 +834,9 @@ func outwardWord(name string) string {
 	for i, word := range parts {
 		if (word == "post" || word == "close" || word == "create" || word == "remove" || word == "apply" || word == "review" || word == "delete") && len(parts) > 1 && i == 0 {
 			continue
+		}
+		if word == "merge" && len(parts) > 1 && !namesRemote(parts) {
+			continue // "merge-results" joins files; "merge-pr" does not.
 		}
 		if outwardWords[word] {
 			return word
