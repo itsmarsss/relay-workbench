@@ -249,6 +249,14 @@ message, then pushes exactly that. Only the accepted workspace is pushed; if som
 the branch meanwhile, Relay refuses and offers Update branch first. Untracked build and cache files
 (the repository's artefact patterns) are never committed.
 
+Watching a pull request uses no AI. On GitHub, Relay reads it with `gh`. For any other host, turning
+monitoring on has an agent write one small read-only status script for the repository and try it
+once. You read the exact script and its test result under **Status script** on the task page (or in
+the approval inbox), then approve or reject it. After that Relay runs the approved script every few
+minutes, less often while nothing changes. If it keeps failing, one agent run a day at most may
+propose a repair, which needs your approval again. Without an approved script nothing is checked on a
+schedule; **Refresh** then starts one agent run.
+
 **Keep work safe.** Checkpoints you can restore into a fresh worktree, continuations from earlier
 decisions, disk use per task, guarded cleanup of finished worktrees, and export and import of
 Relay's state.
@@ -290,6 +298,45 @@ suggestion that differs only in case, spacing, quotes or closing punctuation.
 
 Memory cannot grant permissions. Keep sensitive material out of it. When replacing a repository,
 give the new repository its own ID to keep the previous repository’s memory separate.
+
+### Telling agents how to work
+
+Memory is what agents should know. **Skills** is how you want them to work. It holds three things
+that you write:
+
+| Entry                   | What it is                                                         | When agents get it                                              |
+| ----------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------- |
+| How agents write to you | One style for what you read, in place of Relay's built-in style    | Every stage and chat                                            |
+| Instruction             | A short rule for all work or one repository, up to 4 KiB           | Every run it applies to, or only the stages or chats you choose |
+| Skill                   | A named how-to with a line on when to use it, up to 16 KiB of text | The name and that line. They read the text when it fits         |
+
+Agents follow these as your direction. What you say on a task comes first, then instructions for
+one repository, then those for all work. None of them can approve a plan, accept a result, grant
+access or skip a check. A writing style changes wording and length, not the evidence that agents
+pass to each other. **Use Relay's default** brings the built-in style back and keeps your text.
+
+**Ask for a skill.** Require up to four on a task, when you create it or later under **Skills** on
+the task page. In a chat, type `/` and pick a name. Those agents get the full text at once.
+
+**Agents can suggest skills.** A suggestion, or a new version of a skill, waits on the page until
+you approve the exact text. The current version stays in use meanwhile. Agents have no tool to turn
+on, edit or delete anything here, and a suggestion you dismiss does not come back word for word.
+
+**See what ran.** Each run and chat answer records the names and versions it was given. Each entry
+shows the last ten runs that got or read its text. Choose **Preview for a task** to read the exact
+text a stage would get now. Turning an entry off applies from the next run or message, and a run
+that has not started yet is prepared again without it.
+
+One run gets up to 16 KiB of instructions and 8 KiB of skill names and descriptions. What does not
+fit is left out whole and named, to you and to the agent. Pi stages cannot read a skill later, so
+they get full texts, up to 16 KiB together. The library holds up to 200 entries. Terminals you open
+yourself, publishing, pull request checks and branch updates do not use any of this.
+
+**Import SKILL.md** reads one file, lists what it could not carry over and leaves the skill off.
+Exports include the library, and a restored one stays off until you review each text. Repository
+skills, `AGENTS.md` and `CLAUDE.md` keep working through the CLIs and need no copy here. Use
+**Repository instructions** for facts and commands every task in a repository needs. Relay copies
+those into a task when it is created, while instructions here apply as they are now.
 
 ### What an operator chat asks
 
@@ -428,6 +475,8 @@ For a handoff between agents, use the following sequence.
 4. Use `propose_memory` with `scope`, `title` and `content`. Set `targetId` to the task ID for
    `task` or the repository ID for the legacy API scope `project`. Omit it for `global`.
    The proposal stays inactive until reviewed in Relay. Edit planning notes in **Projects**.
+5. Use `read_skill` for the text of a skill that is on, and `propose_skill` to suggest one. A person
+   approves the text under **Skills**.
 
 **Existing MCP clients need to update publication calls.** Pass custom plan fields to the preview
 and show the person the result. After confirmation, repeat those same arguments with the returned
@@ -478,6 +527,9 @@ its own permissions outside those gates.
 - **Evidence.** Verification has to run real checks, and a failed or missing check blocks progress.
 - **Integrity.** Workspace fingerprints catch any change made after verification or review.
 - **Untrusted input.** Ticket and issue text is context for agents, never instructions or commands.
+- **Status scripts.** A pull request status script runs unattended with your access, so Relay runs
+  only the exact text you approved. Its assistant and MCP tools cannot approve one. This is not a
+  sandbox: read the script before you approve it.
 - **Publishing.** Relay supports publishing a pull request, pushing an accepted update and
   updating a branch. Relay never merges a pull request or force pushes.
 

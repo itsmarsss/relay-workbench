@@ -43,7 +43,7 @@ func TestFollowupAnswersWithoutRestartingAcceptedWorkflow(t *testing.T) {
 }
 func TestFollowupChangesResumeImplementationAndRequireNewReview(t *testing.T) {
 	c, db, id, _, program := acceptedPublicationFixture(t)
-	script := "#!/bin/sh\ninput=$(cat)\ncase \"$input\" in *'You are the follow-up working agent'*) printf '%s\\n' '" + followupFinal("changes") + "';; *) printf '%s\\n' '" + stageFinal() + "';; esac\n"
+	script := "#!/bin/sh\ninput=$(cat)\ncase \"$input\" in *'You are the follow-up agent'*) printf '%s\\n' '" + followupFinal("changes") + "';; *) printf '%s\\n' '" + stageFinal() + "';; esac\n"
 	if err := os.WriteFile(program, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}

@@ -14,6 +14,7 @@ const assistants = [
   ['direct', 'Direct agent', 'terminal'],
   ['relay', 'Relay agent', 'relay'],
   ['memory', 'Memory', 'memory'],
+  ['skills', 'Skills', 'skill'],
 ] as const;
 const tools = [
   ['repositories', 'Repositories', 'repository'],
@@ -27,6 +28,7 @@ export function WorkspaceNav({
   active,
   waiting,
   reviews,
+  skillReviews,
   onOpen,
   mobile = false,
   collapsed = false,
@@ -38,6 +40,7 @@ export function WorkspaceNav({
   active: Route['kind'];
   waiting: number;
   reviews: number;
+  skillReviews: number;
   onOpen: (hash: string) => void;
   mobile?: boolean;
   collapsed?: boolean;
@@ -54,7 +57,7 @@ export function WorkspaceNav({
     }
   });
   const destination = ([kind, label, icon]: Page) => {
-    const count = kind === 'inbox' ? waiting : kind === 'memory' ? reviews : 0;
+    const count = { inbox: waiting, memory: reviews, skills: skillReviews }[kind as string] || 0;
     const text = !mobile && !collapsed && kind === 'repositories' ? 'Repos' : label;
     const description =
       kind === 'inbox' ? (count === 1 ? ' needs you' : ' need you') : ' for review';

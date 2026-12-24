@@ -49,7 +49,7 @@ func TestTaskAgentCoordination(t *testing.T) {
 			t.Fatalf("unexpected success: %s", name)
 		}
 	}
-	if len(a.tools) != 9 {
+	if len(a.tools) != 11 {
 		t.Fatalf("unexpected task tool surface: %d", len(a.tools))
 	}
 	deny("start_task", map[string]any{"taskId": first})

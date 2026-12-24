@@ -19,6 +19,7 @@ import (
 	"relay.local/relay/internal/notebook"
 	"relay.local/relay/internal/process"
 	"relay.local/relay/internal/projects"
+	"relay.local/relay/internal/skills"
 	"relay.local/relay/internal/storage"
 	"relay.local/relay/internal/task"
 	"relay.local/relay/internal/tasksummary"
@@ -66,6 +67,8 @@ func tools() []tool {
 		makeTool("read_storage", "Read the disk policy, the Relay data volume's capacity and free space, and each task workspace's measured size on disk.", map[string]any{}),
 		makeTool("read_configuration", "Read current provider, repository and execution settings; credentials are excluded.", map[string]any{}),
 		makeTool("read_memory", "Read approved global and task/project memory.", map[string]any{"taskId": str}),
+		makeTool("read_skill", skills.ReadTool, map[string]any{"name": str}, "name"),
+		makeTool("propose_skill", skills.ProposeTool, map[string]any{"name": str, "description": str, "content": str, "reason": str, "repositoryId": str}, "name", "description", "content", "reason"),
 		makeTool("read_model_catalog", "Discover actual provider models.", map[string]any{}),
 		makeTool("read_attachment", "View a local image referenced in this conversation or a selected task. Supply its /api/attachments URL.", map[string]any{"url": str, "taskId": str}, "url"),
 		makeTool("search_conversation", "Find older conversation exchanges.", map[string]any{"query": str}, "query"),
@@ -498,6 +501,10 @@ func (s *Service) call(ctx context.Context, chat Chat, name string, input map[st
 			}
 		}
 		return memory.Select(s.Store, taskID, ids)
+	case "read_skill":
+		return s.readSkill(chat, text(input["name"]))
+	case "propose_skill":
+		return s.proposeSkill(chat, input, config)
 	case "search_conversation":
 		current, err := s.Get(chat.ID)
 		if err != nil {

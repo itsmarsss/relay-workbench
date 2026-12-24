@@ -5,6 +5,7 @@ import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import axe from 'axe-core';
 import { chromium } from 'playwright';
 
 const webRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -1136,6 +1137,143 @@ console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_messag
     await page.getByText(/Last update pushed/).waitFor({ timeout: 20000 });
     assert.equal(await page.getByRole('button', { name: 'Review and push update…' }).count(), 0);
   }
+  // A host Relay has no tool for: one agent writes a status script, a person reads and approves it,
+  // and checks run it with no agent.
+  {
+    const settings = await (await fetch(`${base}/api/bootstrap`)).json();
+    delete settings.config.repositories[0].prCommand;
+    response = await fetch(`${base}/api/config`, {
+      method: 'PUT',
+      headers: { ...headers, 'If-Match': settings.configRevision },
+      body: JSON.stringify(settings.config),
+    });
+    assert.equal(response.status, 200, await response.text());
+    const agentRuns = join(temporary, 'script-agent-runs'),
+      scriptBroken = join(temporary, 'script-broken'),
+      linkedURL = 'https://code.example/fixture/repo/pull/9';
+    const statusScript = `#!${process.execPath}
+// Reads one pull request and prints what it saw.
+const fs = require('node:fs');
+if (fs.existsSync(${JSON.stringify(scriptBroken)})) { console.error('the answer changed shape'); process.exit(3); }
+const publication = { url: process.argv[2], number: '9', title: 'Watched by a script', state: 'open', draft: false, checks: 'passing', review: 'required' };
+console.log(JSON.stringify({ publication, feedback: [] }));
+`;
+    const written = {
+      ...handoff,
+      summary: 'Reads the pull request with the fixture tool.',
+      options: [],
+      script: statusScript,
+    };
+    await writeFile(
+      agent,
+      `#!/usr/bin/env node
+const fs = require('node:fs');
+fs.readFileSync(0, 'utf8');
+fs.appendFileSync(${JSON.stringify(agentRuns)}, 'run\\n');
+console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: ${JSON.stringify(JSON.stringify(written))} } }));
+`,
+      { mode: 0o700 },
+    );
+    const runs = async () => (await readFile(agentRuns, 'utf8')).trim().split('\n').length;
+    const task = async () => (await fetch(`${base}/api/tasks/${forkID}`)).json();
+    response = await fetch(`${base}/api/tasks/${forkID}/pull-request`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        taskRevision: (await task()).taskRevision,
+        repositoryId: 'fixture',
+        url: linkedURL,
+        state: 'open',
+        draft: false,
+      }),
+    });
+    assert.equal(response.status, 200, await response.text());
+    await page.goto(`${base}/#task/${forkID}/overview`);
+    const panel = page.locator('.publication-panel');
+    await panel.getByText(/Feedback & automation/).click();
+    await panel.getByLabel(/Watch PR status \(runs a script you approve/).click();
+    const card = panel.getByRole('group', { name: 'Status script' });
+    await card.getByText('Needs your approval').waitFor({ timeout: 45000 });
+    const scriptPath = `${base}/api/status-script?repositoryId=fixture&taskId=${forkID}`;
+    const proposal = (await (await fetch(scriptPath, { headers })).json()).script.proposed;
+    assert.equal(proposal.text, statusScript);
+    // The session token alone, which is what an agent's tools have, does not approve.
+    response = await fetch(`${base}/api/status-script`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        action: 'approve',
+        repositoryId: 'fixture',
+        taskId: forkID,
+        hash: proposal.hash,
+      }),
+    });
+    assert.equal(response.status, 403, 'only the page approves a script');
+    const waiting = await (await fetch(`${base}/api/inbox`)).json();
+    assert.ok(
+      waiting.items.some((item) => item.kind === 'status-script' && item.taskId === forkID),
+      'the inbox offers the script',
+    );
+    await card.getByRole('button', { name: 'Review script…' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Pull request status script' });
+    assert.equal(
+      (await sheet.getByLabel('Script text').textContent()).trim(),
+      statusScript.trim(),
+      'the person reads the exact text',
+    );
+    await sheet.getByText('Open · ready for review · checks passing · review required.').waitFor();
+    const viewport = page.viewportSize();
+    await page.evaluate(axe.source);
+    for (const width of [viewport.width, 390]) {
+      await page.setViewportSize({ width, height: viewport.height });
+      await page.waitForTimeout(500);
+      if (process.env.RELAY_E2E_SHOTS)
+        await page.screenshot({
+          path: join(process.env.RELAY_E2E_SHOTS, `status-script-${width}.png`),
+        });
+      assert.ok(
+        await sheet.evaluate((el) =>
+          [el, ...el.querySelectorAll('pre, footer button')].every((node) => {
+            const box = node.getBoundingClientRect();
+            return (
+              box.left >= 0 && box.right <= innerWidth + 1 && node.scrollWidth <= box.width + 1
+            );
+          }),
+        ),
+        `the whole script is in view at ${width}px`,
+      );
+      const problems = await page.evaluate(async () =>
+        (
+          await axe.run(document.querySelector('dialog[open]'), {
+            runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+          })
+        ).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(', ')}`),
+      );
+      assert.deepEqual(problems, []);
+    }
+    await page.setViewportSize(viewport);
+    await sheet.getByRole('button', { name: 'Approve this script' }).click();
+    await card.getByText(/use no AI\. Last result/).waitFor({ timeout: 30000 });
+    const watched = await until(async () => {
+      const t = await task();
+      return t.publicationMonitor?.tool === 'script' && t.publicationMonitor.status === 'complete'
+        ? t
+        : null;
+    }, 'scheduled script check');
+    assert.equal(watched.pullRequestLink.title, 'Watched by a script');
+    assert.ok(watched.publicationMonitor.nextCheckAt, 'the next check is scheduled');
+    assert.equal(await runs(), 1, 'one agent run wrote the script');
+    await writeFile(scriptBroken, '');
+    await panel.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await card.getByText(/failing.*the answer changed shape.*It last worked/).waitFor();
+    if (process.env.RELAY_E2E_SHOTS)
+      await panel.screenshot({ path: join(process.env.RELAY_E2E_SHOTS, 'status-script-card.png') });
+    await card.getByRole('button', { name: 'View script…' }).click();
+    await sheet.getByRole('button', { name: 'Remove…' }).click();
+    await sheet.getByRole('button', { name: 'Remove script' }).click();
+    await card.getByText(/You removed it\./).waitFor();
+    assert.equal(await runs(), 1, 'neither a check nor a failure started an agent');
+  }
   // A Relay restart stops running work and says so; nothing resumes until a person asks.
   const restartMarker = join(temporary, 'restart-started');
   await writeFile(agent, `#!/bin/sh\ntouch "${restartMarker}"\nsleep 30\n`, { mode: 0o700 });
@@ -1189,7 +1327,7 @@ console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_messag
   await restartBanner.waitFor({ state: 'detached', timeout: 20000 });
   assert.deepEqual(errors, []);
   console.log(
-    'React/Go workflow: issue import, approval, verification, repair, debugger recovery, blocker decisions, review, diff, acceptance, pause and resume, confirmed publication, mark ready and pushing a re-accepted update passed.',
+    'React/Go workflow: issue import, approval, verification, repair, debugger recovery, blocker decisions, review, diff, acceptance, pause and resume, confirmed publication, mark ready, pushing a re-accepted update and an approved status script passed.',
   );
 } catch (error) {
   const page = browser?.contexts()[0]?.pages()[0];

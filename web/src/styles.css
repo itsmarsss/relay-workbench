@@ -1055,7 +1055,7 @@ input + .repository-choices {
   --danger: #b3261e;
   --success: #1c6b3a;
   /* The only sizes controls, text and corners use. */
-  --control: 28px;
+  --control: 30px;
   --control-sm: 24px;
   --text-xs: 11px;
   --text-sm: 12px;

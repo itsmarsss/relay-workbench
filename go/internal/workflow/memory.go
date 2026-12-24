@@ -17,7 +17,7 @@ func withoutRetainedMemory(value any) any {
 		next := make(map[string]any, len(current))
 		for key, item := range current {
 			switch key {
-			case "memorySuggestions", "memorySnapshot", "memoryRules", "omittedMemories":
+			case "memorySuggestions", "memorySnapshot", "memoryRules", "omittedMemories", "givenSkills":
 				continue
 			case "finalMessage":
 				// Unparseable responses can still contain raw suggestions.
@@ -38,7 +38,7 @@ func withoutRetainedMemory(value any) any {
 	return value
 }
 
-const suggestionInstructions = " Use memorySuggestions only for durable knowledge worth human review. Prefer the narrowest scope. Set repositoryId to a task repository ID for project suggestions and to the empty string otherwise. Use an empty expiresAt for no expiry. Never include credentials."
+const suggestionInstructions = "Use memorySuggestions only for durable knowledge worth a person's review, usually none: narrowest scope, repositoryId only for project scope, empty expiresAt for no expiry, never credentials."
 
 // Store a receipt, never a second copy of approved memory content or evidence.
 func memoryReceipt(memories []memory.Record) []map[string]any {

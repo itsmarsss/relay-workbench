@@ -143,6 +143,8 @@
   color: var(--text);
   text-decoration: none;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
 }
 .catch-up-action:hover {
   border-color: var(--accent);

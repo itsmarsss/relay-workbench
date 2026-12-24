@@ -59,6 +59,15 @@ func (c *Coordinator) Control(ctx context.Context, id, operation string, body ma
 	if operation == "message" && text(body["taskRevision"]) == "" {
 		return c.message(ctx, id, body)
 	}
+	if (operation == "publication" || operation == "feedback") && body["enabled"] == true {
+		repositoryID := text(body["repositoryId"])
+		on := c.monitoring(id, repositoryID)
+		result, err := c.control(ctx, id, operation, body, nil)
+		if err == nil && !on {
+			c.wantStatusScript(ctx, id, repositoryID)
+		}
+		return result, err
+	}
 	return c.control(ctx, id, operation, body, nil)
 }
 

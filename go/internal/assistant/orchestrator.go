@@ -167,7 +167,7 @@ func allowedTool(c Chat, name string) bool {
 	switch name {
 	case "list_tasks", "get_task", "read_task_activity", "read_task_changes", "read_task_history",
 		"read_attachment", "read_memory", "search_conversation", "list_files", "read_file", "search", "git_inspect",
-		"create_draft", "run_task_action":
+		"create_draft", "run_task_action", "read_skill":
 		return true
 	}
 	return false

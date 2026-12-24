@@ -78,6 +78,7 @@ export type InboxItem = {
     | 'publish'
     | 'branch-update'
     | 'push-update'
+    | 'status-script'
     | 'stopped'
     | 'proposal'
     | 'confirmation'
@@ -151,6 +152,7 @@ export const kindLabels: Record<string, string> = {
   publish: 'Ready to publish',
   'branch-update': 'Branch update to push',
   'push-update': 'Accepted update to push',
+  'status-script': 'Status script to approve',
   stopped: 'Stopped',
   proposal: 'Chat proposal',
   confirmation: 'Waiting in a chat',
@@ -255,6 +257,8 @@ export function primaryLabel(item: InboxItem): string {
       return 'Push update';
     case 'push-update':
       return 'Review and push update…';
+    case 'status-script':
+      return 'Review script…';
     case 'proposal':
       return item.proposal?.status === 'pending'
         ? 'Approve'
@@ -275,6 +279,8 @@ export const selectable = (item: InboxItem) =>
   // Pushing needs its sheet: what goes to the pull request is seen before it goes.
   item.kind !== 'push-update' &&
   item.kind !== 'publish' &&
+  // A script is approved after reading it, never in bulk.
+  item.kind !== 'status-script' &&
   !item.stale &&
   ((item.confirmation || item).approval?.preview?.items?.length || 0) <= 1 &&
   !!primaryRequest(item);

@@ -63,6 +63,9 @@ func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
 	if s.agentRoute(w, r) {
 		return true
 	}
+	if s.skillRoute(w, r) {
+		return true
+	}
 	if s.catchUpRoute(w, r) {
 		return true
 	}
@@ -197,6 +200,10 @@ func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
 		default:
 			respond(w, 405, map[string]string{"error": "Unsupported memory method"})
 		}
+		return true
+	}
+	if path == "/api/status-script" {
+		s.statusScript(w, r)
 		return true
 	}
 	if path == "/api/inbox" && r.Method == "GET" {

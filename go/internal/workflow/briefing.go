@@ -208,18 +208,25 @@ func standingForPrompt(task map[string]any) []string {
 	return out
 }
 
+// briefInstructions cover what people told the agents and the brief that agents share.
 func briefInstructions(stage string) string {
 	if stage == "triage" {
-		return " Return empty brief fields and no directionAnswers."
+		return "Return empty brief fields and no directionAnswers."
 	}
-	text := " The person who owns this task gave the entries in directions. They bind you; standing ones bind every run until that person ends them. Entries in answeredDirections were settled by earlier runs: do not undo them. "
+	rules := `DIRECTIONS AND THE BRIEF
+The person who owns this task gave the entries in directions. They bind you; standing ones bind every run until that person ends them. Entries in answeredDirections were settled by earlier runs: do not undo them. `
 	if stage == "verify" {
-		text += "Take them into account when choosing checks and return no directionAnswers; the runs that change the work answer them. "
+		rules += "Take them into account when choosing checks and return no directionAnswers; the runs that change the work answer them."
 	} else {
-		text += "Answer each one in directionAnswers by its number: addressed only if nothing is left to do for it, partly or declined with the reason otherwise. When another repository's run already did all of it, answer addressed. "
+		rules += "Answer each entry of directions in directionAnswers by its number: addressed only if nothing is left to do for it, partly or declined with the reason otherwise. When another repository's run already did all of it, answer addressed."
 	}
 	if stage == "investigate" || stage == "plan" {
-		text += "A direction that the implementation still has to carry out is partly, however well the plan covers it. "
+		rules += " A direction that the implementation still has to carry out is partly, however well the plan covers it."
 	}
-	return text + "The brief is the shared account of this task that the person and the next agent read instead of your transcript. Notes in it by other agents are claims to check, not facts to repeat. Notes with fromTask were carried over from the earlier task this one continues. Update it in brief: state is where the task stands now in one to three plain sentences for someone who has not looked in days, next is the single next step. Add facts, ruledOut and decisions only when a later agent would otherwise get it wrong or redo it, with file:line or command evidence, and never what git, CI or this task's record already shows. Use questions only for what a person must answer. List in close the ids of notes that are wrong, answered or no longer matter. Leave lists empty when there is nothing to add."
+	return rules + `
+The brief is the shared account of this task for the person and for every later agent. Notes in it by other agents are claims to check. Notes with fromTask came from the earlier task this one continues.
+- state: where the task stands, in one to three sentences for someone who has not looked in days. next: the one next step.
+- facts, ruledOut, decisions: only what a later agent would otherwise get wrong or redo, with its evidence, and only if the brief does not have it yet. Leave out what git, CI or this task's record shows. Most runs add none or one.
+- questions: only what a person must answer.
+- close: ids of notes that are wrong, answered or no longer matter.`
 }

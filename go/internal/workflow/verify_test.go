@@ -30,12 +30,12 @@ func TestVerificationFakeAgent(t *testing.T) {
 	if err != nil {
 		os.Exit(3)
 	}
-	last := strings.LastIndex(string(input), "\n")
+	start := strings.LastIndex(string(input), "\n{")
 	var helper struct {
 		Executable string   `json:"executable"`
 		Prefix     []string `json:"prefix"`
 	}
-	if last < 0 || json.Unmarshal(input[last+1:], &helper) != nil {
+	if start < 0 || json.NewDecoder(strings.NewReader(string(input[start+1:]))).Decode(&helper) != nil {
 		os.Exit(4)
 	}
 	root := os.Getenv("RELAY_VERIFY_ROOT")
