@@ -356,3 +356,20 @@ main.deck-main {
 .task-card-meta .task-ticket {
   min-width: 24px;
 }
+
+/* Without saved views the page actions fit beside the status tabs. */
+@media (min-width: 1200px) {
+  .task-queue:not(:has(.task-view-buttons .search-select)) {
+    position: relative;
+  }
+  .task-queue:not(:has(.task-view-buttons .search-select)) > .page-title {
+    position: absolute;
+    z-index: 1;
+    top: -5px;
+    right: 0;
+    margin: 0;
+  }
+  .task-queue:not(:has(.task-view-buttons .search-select)) > .task-scopes {
+    padding-right: 270px;
+  }
+}
