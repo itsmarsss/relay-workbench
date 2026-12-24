@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -30,9 +31,18 @@ type WorktreeError struct {
 }
 
 func (e *WorktreeError) Error() string {
+	if outOfSpace(e.Cause) {
+		return "There was not enough free disk space to create the workspace. Free some space, remove the partial checkout at " + e.Draft.Root + " if it is still there, then resume."
+	}
 	return fmt.Sprintf("worktree preparation needs inspection: %v", e.Cause)
 }
 func (e *WorktreeError) Unwrap() error { return e.Cause }
+
+// outOfSpace reports a command that failed because the disk is full. Commands only say so in
+// their output, once for each file they could not write.
+func outOfSpace(err error) bool {
+	return err != nil && (errors.Is(err, syscall.ENOSPC) || strings.Contains(strings.ToLower(err.Error()), "no space left on device"))
+}
 
 // NewWorktreeArea requires an open, exclusively owned experimental store.
 func NewWorktreeArea(state *store.Store) (*WorktreeArea, error) {

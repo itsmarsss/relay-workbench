@@ -164,3 +164,14 @@ func TestManagedWorkspaceRejectsReplacedParent(t *testing.T) {
 		t.Fatal("manager wrote into replacement parent")
 	}
 }
+
+func TestWorktreeErrorExplainsAFullDisk(t *testing.T) {
+	draft := WorktreeDraft{Root: "/tmp/checkout"}
+	full := &WorktreeError{draft, errors.New("error: failed to open file 'a': No space left on device\nerror: failed to open file 'b': No space left on device")}
+	if message := full.Error(); !strings.Contains(message, "Free some space") || !strings.Contains(message, draft.Root) || strings.Contains(message, "failed to open") {
+		t.Fatal(message)
+	}
+	if message := (&WorktreeError{draft, errors.New("wrong branch")}).Error(); !strings.Contains(message, "wrong branch") {
+		t.Fatal(message)
+	}
+}
