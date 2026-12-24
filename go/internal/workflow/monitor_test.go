@@ -157,6 +157,8 @@ func TestMonitorWatchesALinkedPullRequestWithoutActingOnIt(t *testing.T) {
 	if _, err := c.Control(context.Background(), id, "publication", body); err != nil {
 		t.Fatal("watching a linked pull request refused:", err)
 	}
+	// Turning it on asks an agent for a status script; this one answers without one.
+	awaitScript(t, c, id, "a failed writing run", func(script statusScript) bool { return script.Run != nil && script.Run.Status == "failed" })
 	feedback := []any{map[string]any{"id": "c1", "revision": "r1", "kind": "repair", "summary": "Fix it", "details": "Please"}}
 	if err := os.WriteFile(program, []byte("#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '"+monitorHandoff("https://code.example/team/repo/pull/7", feedback)+"'\n"), 0700); err != nil {
 		t.Fatal(err)
