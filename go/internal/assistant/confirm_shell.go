@@ -45,6 +45,7 @@ func classifyScript(source string, within checkContext, depth int, outer map[str
 		for _, r := range c.redirects {
 			if strings.HasPrefix(r.op, ">") || r.op == "<>" {
 				result = stricter(result, classifyWrite(r.target))
+				result.Unsure = result.Unsure || !strings.HasPrefix(r.target, "/dev/") && !isDigits(r.target)
 			}
 			secrets = secrets || secretPath(r.target)
 		}
@@ -54,6 +55,7 @@ func classifyScript(source string, within checkContext, depth int, outer map[str
 		secrets = secrets || s.secrets || c.secretVariable
 		network = network || s.network
 	}
+	result.Unsure = result.Unsure || secrets
 	if secrets && network {
 		result = stricter(result, needs("credentials", "Reads a credential and uses the network in one command", placeRemote, undoNo))
 	}
@@ -313,6 +315,9 @@ func (s *shellCheck) check(argv []string) verdict {
 	}
 	s.file = strings.Contains(word, "/") && !trustedBin.MatchString(word)
 	result = stricter(result, s.program(name, args))
+	if localPrograms[name] || set("curl wget http https xh xhs dig host nslookup ping traceroute whois rm srm shred tee")[name] || (name == "sed" || name == "gsed" || name == "yq") && hasOption(args, "-i", "--in-place") || (name == "sort" || name == "gsort") && hasOption(args, "-o", "--output") {
+		result.Unsure = true
+	}
 	if s.file {
 		// A file here may only share a name with the usual program.
 		result.Unsure = true
@@ -613,6 +618,7 @@ func (s *shellCheck) find(name string, args []string) verdict {
 			i = end
 		case !fd && set("-fprint -fprint0 -fprintf -fls")[arg] && i+1 < len(args):
 			i++
+			result.Unsure = true
 			result = stricter(result, classifyWrite(args[i]))
 		}
 	}
@@ -942,6 +948,8 @@ var gitSettings = regexp.MustCompile(`(?i)^(color\..*|column\..*|advice\..*|user
 
 func (s *shellCheck) git(args []string) verdict {
 	result := allowed()
+	// These reach a remote, which the words of the command choose.
+	result.Unsure = len(args) == 0 || set("clone fetch pull ls-remote submodule lfs")[args[0]] || strings.HasPrefix(args[0], "-") && !set("-C --no-pager --no-optional-locks -P")[args[0]]
 	for len(args) > 0 && (strings.HasPrefix(args[0], "-") || startsUnknown(args[0])) {
 		option := args[0]
 		args = args[1:]
@@ -971,6 +979,7 @@ func (s *shellCheck) git(args []string) verdict {
 	if len(args) == 0 {
 		return result
 	}
+	result.Unsure = result.Unsure || set("clone fetch pull ls-remote submodule lfs")[args[0]] || hasOption(args[1:], "--output")
 	return stricter(result, s.gitCommand(args[0], args[1:]))
 }
 

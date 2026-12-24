@@ -488,6 +488,9 @@ func (c *Coordinator) manualCommand(body map[string]any) (interactiveCommand, er
 		}
 		command = configs[provider].Command
 		args = nil
+		if provider == "claude" {
+			args = append(args, "--settings", c.directSettings(config.Value))
+		}
 		if model != "" {
 			args = append(args, "--model", model)
 		}

@@ -42,8 +42,8 @@ type verdict struct {
 	Steps    []askStep `json:"steps,omitempty"`
 	// Fix tells the agent how to write a refused step so that Relay can check it.
 	Fix string `json:"-"`
-	// Unsure marks a call that runs, but only because the person started this agent: it runs
-	// project code or a program Relay does not know. See DirectHook.
+	// Unsure marks a call that runs in an operator chat but is more than a plain read or a Git
+	// step: it runs project code, writes files, uses the network or touches a login (DirectHook).
 	Unsure bool `json:"-"`
 }
 
