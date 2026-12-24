@@ -406,3 +406,14 @@ func TestCommandsGetDefaultHangupEvenWhenRelayIgnoresIt(t *testing.T) {
 		t.Fatalf("HUP trap did not fire: exit %d", result.ExitCode)
 	}
 }
+
+func TestKilledSupervisorSaysWhatToDo(t *testing.T) {
+	worker := filepath.Join(t.TempDir(), "worker")
+	if err := os.WriteFile(worker, []byte("#!/bin/sh\nkill -9 $$\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Run(context.Background(), Options{WorkerExecutable: worker, Command: "true", Directory: t.TempDir(), Timeout: 10 * time.Second, MaxOutputBytes: 1024})
+	if !errors.Is(err, ErrCleanup) || !strings.Contains(err.Error(), "restart Relay") {
+		t.Fatalf("error: %v", err)
+	}
+}

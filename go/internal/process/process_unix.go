@@ -387,7 +387,13 @@ func Run(ctx context.Context, options Options) (Result, error) {
 		if pid > 1 {
 			_ = syscall.Kill(-pid, syscall.SIGKILL)
 		}
-		failure = errors.Join(failure, ErrCleanup)
+		cleanup := error(ErrCleanup)
+		if failure == nil && pid == 0 && code == nil && cmd.ProcessState != nil {
+			if status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+				cleanup = &notStartedError{status.Signal().String()}
+			}
+		}
+		failure = errors.Join(failure, cleanup)
 	}
 	c.finish()
 	result.Stdout, result.Stderr = c.result()

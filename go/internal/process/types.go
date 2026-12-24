@@ -24,6 +24,15 @@ var (
 	ErrUnsupported        = errors.New("process supervision is not supported on this platform")
 )
 
+// notStartedError is a supervisor that was killed before it launched anything, which macOS does to a
+// program whose file was replaced while it runs. Nothing can be verified, but the cause is known.
+type notStartedError struct{ signal string }
+
+func (e *notStartedError) Error() string {
+	return "Relay's helper process was stopped by the system before it could run the command (" + e.signal + "). Relay's program was probably replaced while it was running; restart Relay, then retry"
+}
+func (e *notStartedError) Unwrap() error { return ErrCleanup }
+
 type ProgressPolicy struct {
 	MaxTimeout             time.Duration
 	ProgressWindow         time.Duration
