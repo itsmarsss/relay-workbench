@@ -114,7 +114,9 @@ visits rejoin the live terminal or resume that checkout’s Claude conversation.
 asks before running setup or using an attached checkout. Pause a running stage first.
 
 Relay prepares the draft's checkouts and opens the CLI in tmux. Your messages go straight
-to the CLI under its own login and permissions. It can edit files immediately. An attached
+to the CLI under its own login and permissions. For this launch Relay answers Claude's permission
+question itself when a step only reads, is a Git step that can be undone, or edits a file inside the
+checkout. Claude asks about everything else, and your own deny and ask rules still apply. An attached
 checkout receives edits directly. Inspect retained files before retrying interrupted setup.
 MCP shows the checkout under manual control. Relay holds the task's workflow until the
 terminal closes. A draft stays a draft.
@@ -288,6 +290,32 @@ suggestion that differs only in case, spacing, quotes or closing punctuation.
 
 Memory cannot grant permissions. Keep sensitive material out of it. When replacing a repository,
 give the new repository its own ID to keep the previous repository’s memory separate.
+
+### What an operator chat asks
+
+An operator chat runs plain reads and local work at once. Relay reads each command first, through
+pipes, loops, substitutions, `sh -c`, `xargs` and `find -exec`, and asks before the rest. Each ask
+says what will happen, where, and whether it can be undone.
+
+| Answer                     | Steps                                                                                                                                                                                                      |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Runs at once               | Reading files, Git and pull requests. Editing, committing, building and testing here.                                                                                                                      |
+| May be allowed for 8 hours | Deleting folders such as `node_modules`, removing a clean worktree, requests to another server on this machine, updating a notebook. For one task, one repository, or one chat without a task.             |
+| Asks every time            | Approving a plan, accepting a result, publishing, pushing, posting, deleting a task or work Git has no copy of, sending a login, running a program Relay does not know, and any command Relay cannot read. |
+| Never runs                 | Merging a pull request and force pushing.                                                                                                                                                                  |
+
+Answer in the chat, in **Approval inbox**, or from any other page with **A** to allow and **D** to
+deny. Plans, results and publishing open first, because you decide on what they show. Several
+waiting steps can be answered together. **Settings → Relay agent → Allowed for now** lists the
+8-hour answers and ends them.
+
+While a step waits, the agent goes on with other work. The ask stays open when the page closes, the
+turn ends or Relay restarts. Allowing it later continues the chat. A late answer runs that exact
+call once, within an hour, and only if the branch, files or plan it acts on are unchanged. Stopping
+the response withdraws its asks.
+
+Relay judges commands by their text. It cannot see what a script or a test does when it runs, so
+this is a check on honest agents and not a sandbox.
 
 ## Getting started
 

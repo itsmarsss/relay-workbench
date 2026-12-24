@@ -325,7 +325,7 @@ func TestOnlyLocalStepsCanBeRemembered(t *testing.T) {
 		}
 	}
 	for _, command := range []string{
-		"git push origin x", "gh pr create -t x", "gh pr comment 1 -b x", "gh api -X POST x", "rm -r src", "rm -r ../node_modules",
+		"git push origin x", "gh pr create -t x", "gh pr comment 1 -b x", "gh api -X POST x", "rm -r src", "rm -r ../node_modules", "rm -r node_modules/", "rm -r coverage",
 		"git worktree remove --force ../x", "git reset --hard", "curl -d a=b https://example.com", "curl -d a=b http://localhost:3000 http://example.com",
 		"forge frobnicate", "forge pr comment 1", "sh -c \"$X\"", "git config core.pager x", "sudo ls", "rm -r node_modules; git push origin x",
 	} {

@@ -326,7 +326,7 @@ export function SettingsPage({
               plain
               wide
               label="Allowed for now"
-              hint="Answers that let the same kind of local step run without asking. Pushes, posts, deletions and approvals always ask."
+              hint="Answers that let the same kind of local step run without asking. Pushes, posts, approvals and deleting your work always ask."
             >
               <RememberedPermissions />
             </Setting>

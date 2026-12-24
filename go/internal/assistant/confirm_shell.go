@@ -164,7 +164,7 @@ var (
 	// unknownWrites are more of these, for a program Relay does not know.
 	unknownWrites = set(`edit cancel archive enable disable trigger rerun retry rename assign resolve share mark register enqueue dequeue land unland`)
 	// Folders tools make again when they need them.
-	generatedFolders = set(`node_modules __pycache__ .pytest_cache .mypy_cache .ruff_cache .turbo .next .nuxt .parcel-cache .nyc_output coverage htmlcov .tox .gradle`)
+	generatedFolders = set(`node_modules __pycache__ .pytest_cache .mypy_cache .ruff_cache .turbo .next .nuxt .parcel-cache .nyc_output htmlcov .tox .gradle`)
 )
 
 var trustedBin = regexp.MustCompile(`^(/usr|/usr/local|/opt/homebrew|/run/current-system/sw)?/s?bin/|^/nix/store/[^/]+/bin/|^/opt/homebrew/(opt|Cellar)/|(^|/)(node_modules/\.bin|CommandLineTools/usr/bin|\.rustup/toolchains/[^/]+/bin|\.local/bin|\.cargo/bin|\.nix-profile/bin|\.?venv/bin)/`)
@@ -665,7 +665,8 @@ func (s *shellCheck) remove(name string, args []string) verdict {
 	}
 	generated := exact
 	for _, path := range paths {
-		generated = generated && !filepath.IsAbs(path) && !strings.Contains(path, "..") && generatedFolders[filepath.Base(filepath.Clean(path))]
+		// A trailing slash would follow a link out of the folder.
+		generated = generated && filepath.Clean(path) == strings.TrimPrefix(path, "./") && !filepath.IsAbs(path) && !strings.Contains(path, "..") && generatedFolders[filepath.Base(filepath.Clean(path))]
 	}
 	if generated {
 		return stricter(result, needs("rm -r", "Deletes "+list+", which tools make again", placeLocal, "Can be made again").lasting("generated"))
