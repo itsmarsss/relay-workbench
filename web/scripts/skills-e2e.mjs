@@ -25,6 +25,7 @@ export async function auditSkills(page, origin) {
     .newPage({ viewport: { width: 1280, height: 940 }, reducedMotion: 'reduce' });
   tab.setDefaultTimeout(10000);
   const errors = [];
+  let chat;
   tab.on('pageerror', (error) => errors.push(error.message));
   const button = (name, root = tab) => root.getByRole('button', { name, exact: true });
   const dialog = tab.getByRole('dialog');
@@ -155,9 +156,9 @@ export async function auditSkills(page, origin) {
     await check('Preview', 'skills-preview');
 
     // Ask for a skill by name in a chat; the answer says what it was given.
-    await tab.goto(origin + '/#relay');
-    await tab.locator('.new-chat-button', { hasText: 'New chat' }).click();
-    await tab.locator('.chat-list .active').waitFor();
+    chat = await api('POST', '/api/chats', { name: 'Skill audit', mode: 'operator' });
+    await tab.goto(origin + '/#relay?chat=' + chat.id);
+    await tab.getByRole('heading', { name: 'Skill audit', exact: true }).waitFor();
     const composer = tab.getByRole('textbox', { name: 'Message Relay' });
     await composer.fill('/fix');
     await tab.getByRole('option', { name: /^fix-flaky-test/ }).waitFor();
@@ -199,6 +200,10 @@ export async function auditSkills(page, origin) {
         .screenshot({ path: join(process.env.RELAY_TEST_ARTIFACTS, 'skills-last.png') })
         .catch(() => {});
     await tab.close();
+    if (chat) {
+      const { revision } = await api('GET', '/api/chats/' + chat.id);
+      await api('DELETE', '/api/chats/' + chat.id, { revision });
+    }
     await api('PUT', '/api/tasks/' + task.id + '/skills', { required: [] });
     for (const row of (await api('GET', '/api/skills')).entries)
       await api('DELETE', '/api/skills/' + row.id, { revision: row.revision });
