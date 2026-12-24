@@ -404,3 +404,17 @@ func TestOtherToolsCannotCarryACommandPast(t *testing.T) {
 		}
 	}
 }
+
+func TestCommandsThatRunAnotherOrShowALogin(t *testing.T) {
+	check := func(want string, commands ...string) {
+		t.Helper()
+		for _, command := range commands {
+			if v := classify("Bash", map[string]any{"command": command}, nil); v.Decision != want {
+				t.Errorf("%s: %s, want %s", command, v.Decision, want)
+			}
+		}
+	}
+	check(verdictConfirm, "tar --to-command='git push' -xf a.tar", "tar -xf a.tar --use-compress-program=./x", "tar --checkpoint=1 --checkpoint-action=exec=id -cf a .",
+		"make -f <(echo 'x:;git push')", "echo x | make -f -", "make -f/dev/stdin < x", "cat ~/.netrc", "head -5 ~/.ssh/id_rsa", "base64 < ~/.aws/credentials", "grep token ~/.npmrc")
+	check(verdictAllow, "tar -xzf a.tar.gz -C out", "tar -cf a.tar src", "make -f build/rules.mk test", "make test", "ls ~/.ssh", "cat ~/.ssh/config", "cat ~/.ssh/id_ed25519.pub", "grep PORT .env", "cat README.md", "rg token src")
+}

@@ -360,6 +360,8 @@ func (s *shellCheck) check(argv []string) verdict {
 	}
 	s.file = strings.Contains(word, "/") && !trustedBin.MatchString(word)
 	result = stricter(result, s.program(name, args))
+	result = stricter(result, startsAnother(name, args))
+	result = stricter(result, s.showsLogin(name, args))
 	if localPrograms[name] || set("curl wget http https xh xhs dig host nslookup ping traceroute whois rm srm shred tee")[name] || (name == "sed" || name == "gsed" || name == "yq") && hasOption(args, "-i", "--in-place") || (name == "sort" || name == "gsort") && hasOption(args, "-o", "--output") {
 		result.Unsure = true
 	}
@@ -368,6 +370,52 @@ func (s *shellCheck) check(argv []string) verdict {
 		result.Unsure = true
 	}
 	return result
+}
+
+// startsAnother finds options of everyday tools that name a program to run.
+func startsAnother(name string, args []string) verdict {
+	switch name {
+	case "tar", "gtar", "bsdtar":
+		if hasOption(args, "--to-command", "--checkpoint-action", "--use-compress-program", "--rsh-command", "--info-script", "--new-volume-script") {
+			return needs(name, "Has "+name+" start another program", placeLocal, undoMaybe)
+		}
+	case "make", "gmake":
+		for i, arg := range args {
+			value := ""
+			if (arg == "-f" || arg == "--file" || arg == "--makefile") && i+1 < len(args) {
+				value = args[i+1]
+			} else if rest, ok := strings.CutPrefix(arg, "--file="); ok {
+				value = rest
+			} else if rest, ok := strings.CutPrefix(arg, "-f"); ok {
+				value = rest
+			}
+			if value == "-" || strings.HasPrefix(value, "/dev/") || value != "" && unknown(value) {
+				return needs("unclear command", "Has "+name+" run whatever another command prints", "", undoMaybe)
+			}
+		}
+	}
+	return allowed()
+}
+
+// showsLogin finds a command that prints a key or a saved login, which puts it in the conversation
+// and so sends it to the agent's provider. Project .env files are left to the rule that no line
+// both reads a secret and sends: reading them is ordinary work.
+func (s *shellCheck) showsLogin(name string, args []string) verdict {
+	if !set("cat bat head tail less more nl tac sed gsed awk gawk grep egrep fgrep rg strings base64 xxd od hexdump cut sort jq yq pbcopy")[name] {
+		return allowed()
+	}
+	words := append([]string{}, args...)
+	for _, r := range s.command.redirects {
+		if !strings.HasPrefix(r.op, ">") {
+			words = append(words, r.target)
+		}
+	}
+	for _, word := range words {
+		if secretPath(word) && !strings.HasPrefix(filepath.Base(word), ".env") && !strings.HasSuffix(word, ".pub") && !strings.HasSuffix(word, ".ssh/config") && !strings.HasSuffix(word, "known_hosts") {
+			return needs("credentials", "Shows "+show(word)+", which can hold a key or a saved login, to the agent", placeRemote, undoNo)
+		}
+	}
+	return allowed()
 }
 
 // unwrapOne removes one command that only runs another. The remaining words are the command it
