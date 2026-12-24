@@ -69,18 +69,15 @@ export function SetupList({ onlyProblems = false }: { onlyProblems?: boolean }) 
       <ul>
         {items.map((item) => (
           <li key={item.id} data-status={item.status}>
-            <span className="setup-status">{statusText[item.status]}</span>
-            <div>
-              <strong>
-                {item.label}
-                {item.required && item.status !== 'ok' && <small> · needed</small>}
-              </strong>
-              <p>
-                {item.why}
-                {item.detail && <span className="muted"> {item.detail}</span>}
-              </p>
-            </div>
-            <span className="inline">
+            <strong>{item.label}</strong>
+            <span className="setup-status">
+              {statusText[item.status]}
+              {item.required && item.status !== 'ok' && ' · needed'}
+            </span>
+            <p>
+              {item.why} {item.detail}
+            </p>
+            <span className="setup-actions">
               {item.login && (
                 <button
                   type="button"
@@ -150,6 +147,7 @@ export function SetupList({ onlyProblems = false }: { onlyProblems?: boolean }) 
       {confirm && chosen && (
         <Modal
           title={`${chosen.label}?`}
+          className="is-small"
           onClose={() => setConfirm(null)}
           onSubmit={(event) => {
             event.preventDefault();

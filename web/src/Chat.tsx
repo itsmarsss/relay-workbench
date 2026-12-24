@@ -1041,6 +1041,7 @@ export function ChatPanel({
       {settings && (
         <Modal
           title="Relay agent"
+          className="is-small"
           onClose={() => setSettings(false)}
           onSubmit={(e) => {
             e.preventDefault();
@@ -1117,6 +1118,7 @@ export function ChatPanel({
       {renaming && (
         <Modal
           title="Conversation settings"
+          className="is-small"
           onClose={() => setRenaming(null)}
           onSubmit={(e) => {
             e.preventDefault();
@@ -1169,6 +1171,7 @@ export function ChatPanel({
       {deleting && (
         <Modal
           title="Delete conversation?"
+          className="is-small"
           onClose={() => setDeleting(null)}
           onSubmit={(e) => {
             e.preventDefault();

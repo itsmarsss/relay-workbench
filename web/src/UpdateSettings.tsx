@@ -1,4 +1,5 @@
 import { Notice, useMutation, useResource } from './Session';
+import { Setting } from './UI';
 import { ago } from './presentation';
 
 type UpdateStatus = {
@@ -21,48 +22,50 @@ export function UpdateSettings() {
     await status.refresh();
   }
   return (
-    <section className="surface update-settings">
-      <div className="section-heading">
-        <div>
-          <h2>Updates</h2>
-          <p>
-            {value?.available === false
-              ? 'Automatic updates work when Relay runs from a clone of its repository.'
-              : 'Pulls new commits on main once their CI passes, then restarts when nothing is running.'}
-          </p>
-        </div>
-        {value?.available && (
-          <div className="inline">
-            <button
-              type="button"
-              disabled={mutation.busy || !value.enabled}
-              onClick={() => void send({ check: true }).catch(() => {})}
-            >
-              Check now
-            </button>
-            <button
-              type="button"
-              aria-pressed={value.enabled}
+    <>
+      <Setting
+        plain
+        label="Automatic updates"
+        hint={
+          !value ? (
+            ''
+          ) : value.available ? (
+            <span role="status" className="update-status" data-state={value.state}>
+              {value.enabled
+                ? value.summary || 'Waiting for the first check.'
+                : 'Off. When on, Relay takes new commits on main once their CI passes, then restarts when nothing is running.'}
+              {value.current && ` · running ${value.current}`}
+              {value.checkedAt && ` · checked ${ago(value.checkedAt).toLowerCase()}`}
+            </span>
+          ) : (
+            'Work when Relay runs from a clone of its repository.'
+          )
+        }
+      >
+        {value?.available ? (
+          <>
+            <input
+              type="checkbox"
+              aria-label="Automatic updates"
+              checked={value.enabled}
               disabled={mutation.busy}
-              onClick={() => void send({ enabled: !value.enabled }).catch(() => {})}
-            >
-              {value.enabled ? 'Turn off updates' : 'Turn on updates'}
-            </button>
-          </div>
+              onChange={() => void send({ enabled: !value.enabled }).catch(() => {})}
+            />
+            {value.enabled && (
+              <button
+                type="button"
+                disabled={mutation.busy}
+                onClick={() => void send({ check: true }).catch(() => {})}
+              >
+                Check now
+              </button>
+            )}
+          </>
+        ) : (
+          value && <span className="muted">Unavailable</span>
         )}
-      </div>
-      {value?.available && (
-        <p role="status" className="update-status" data-state={value.state}>
-          {value.enabled
-            ? value.summary || 'Waiting for the first check.'
-            : 'Automatic updates are off.'}
-          {value.current && <span className="muted"> · running {value.current}</span>}
-          {value.checkedAt && (
-            <span className="muted"> · checked {ago(value.checkedAt).toLowerCase()}</span>
-          )}
-        </p>
-      )}
+      </Setting>
       {(status.error || mutation.error) && <Notice>{status.error || mutation.error}</Notice>}
-    </section>
+    </>
   );
 }

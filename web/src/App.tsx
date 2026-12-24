@@ -756,7 +756,11 @@ export default function App() {
               />
             )}
             {deckFull && (
-              <Modal title="All ten deck tabs are in use" onClose={() => setDeckFull(false)}>
+              <Modal
+                className="is-small"
+                title="All ten deck tabs are in use"
+                onClose={() => setDeckFull(false)}
+              >
                 <p>
                   Close an unused tab in Task deck, then open your selection again. Your existing
                   layouts are unchanged.
@@ -827,6 +831,7 @@ export default function App() {
             {modal && (
               <Modal
                 title={modal.kind === 'rename' ? 'Rename workspace' : 'Close workspace?'}
+                className="is-small"
                 onClose={() => setModal(null)}
                 onSubmit={
                   modal.kind === 'rename'

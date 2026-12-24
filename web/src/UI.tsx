@@ -154,7 +154,7 @@ export function Select({
       >
         <span className="select-value">
           {selected?.icon}
-          {displayLabel}
+          <span>{displayLabel}</span>
         </span>
         <span className={`select-caret ${open ? 'is-open' : ''}`}>
           <Icon name="chevron" size={14} />
@@ -284,5 +284,32 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
       <Icon name="copy" size={14} />
       {done && <span>Copied</span>}
     </button>
+  );
+}
+
+// One setting: its name, its control, then what it does. Every page that lists settings uses this
+// row, so names, controls and explanations line up down the page.
+export function Setting({
+  label,
+  hint,
+  wide = false,
+  plain = false,
+  children,
+}: {
+  label: ReactNode;
+  hint?: ReactNode;
+  // Text boxes and lists of buttons go under the name on a narrow page.
+  wide?: boolean;
+  // Several controls, or none that a label could belong to.
+  plain?: boolean;
+  children?: ReactNode;
+}) {
+  const Row = plain ? 'div' : 'label';
+  return (
+    <Row className="setting" data-wide={wide || undefined}>
+      <span className="setting-label">{label}</span>
+      <span className="setting-control">{children}</span>
+      {hint && <small>{hint}</small>}
+    </Row>
   );
 }

@@ -128,6 +128,7 @@ export async function auditDraftRecovery(parent, origin) {
     await open();
     assert.equal(await button('Restore').count(), 0);
     await field('Title').fill('Private draft');
+    await dialog.getByText('More options', { exact: true }).click();
     await field('Keep a recovery copy in this tab').uncheck();
     await close();
     await open();

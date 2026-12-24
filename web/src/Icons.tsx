@@ -101,6 +101,7 @@ const paths: Record<string, ReactNode> = {
   code: <path d="m8 6-6 6 6 6m8-12 6 6-6 6m-5 3 2-18" />,
   pause: <path d="M8 5v14M16 5v14" />,
   stop: <rect x="5" y="5" width="14" height="14" rx="3" />,
+  refresh: <path d="M20 11a8 8 0 1 0-2 6.3M20 5v6h-6" />,
   close: <path d="m6 6 12 12M18 6 6 18" />,
   plus: <path d="M12 5v14M5 12h14" />,
   minus: <path d="M5 12h14" />,

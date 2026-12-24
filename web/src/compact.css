@@ -63,6 +63,11 @@ main.page-main {
   position: relative;
   min-height: var(--control);
 }
+/* With nothing beside the hidden name, the row takes no space. */
+.page-title:not(:has(button, a, p)) {
+  min-height: 0;
+  margin: 0;
+}
 .overview-heading {
   position: relative;
   margin: 0;
@@ -228,33 +233,8 @@ main.page-main {
 }
 
 /* Rows and cards elsewhere */
-.memory-list > .memory-entry {
-  padding: 8px 12px;
-  border-radius: 0;
-}
-.memory-list > .memory-entry:first-child {
-  border-radius: var(--radius) var(--radius) 0 0;
-}
-.memory-list > .memory-entry:last-child {
-  border-radius: 0 0 var(--radius) var(--radius);
-}
-.memory-list > .memory-entry:only-child {
-  border-radius: var(--radius);
-}
-.memory-entry details {
-  margin-top: 2px;
-}
-.memory-entry h2 {
-  margin: 2px 0;
-}
-.memory-entry .memory-provenance {
-  margin-top: 2px;
-}
 .catch-up-row {
   padding-block: 6px;
-}
-.direct-page .direct-resume {
-  margin-top: 14px;
 }
 
 /* Task list: two lines a task. */
@@ -354,9 +334,6 @@ main.page-main {
 
 /* Every panel has the same frame. */
 .surface,
-.repository-card,
-.storage-card,
-.storage-status,
 .plan-preview,
 .blocker-panel,
 .final-decision,
@@ -366,10 +343,6 @@ main.page-main {
 .monitor-tile,
 .plan-options article {
   border-radius: var(--radius);
-}
-.repository-card,
-.storage-card {
-  padding: 12px;
 }
 main.deck-main {
   padding: 14px 20px;

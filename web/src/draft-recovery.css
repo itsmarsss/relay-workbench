@@ -30,11 +30,6 @@
   color: var(--accent);
   background: var(--accent-soft);
 }
-.check-row.draft-recovery-option {
-  color: var(--muted);
-  font-size: var(--text-md);
-  margin-top: -12px;
-}
 .draft-recovery-row .draft-preview {
   display: block;
   white-space: nowrap;

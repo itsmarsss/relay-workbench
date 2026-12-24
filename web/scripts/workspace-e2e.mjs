@@ -519,7 +519,7 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
     await page.getByRole('button', { name: 'Save settings', exact: true }).click();
     await page.getByText('Settings saved.', { exact: true }).waitFor();
   }
-  await page.getByRole('heading', { name: 'Notifications', exact: true }).waitFor();
+  await page.getByRole('checkbox', { name: 'Desktop notifications', exact: true }).waitFor();
   // Appearance lives in Settings, persists, and follows the OS in System mode.
   await page.getByRole('checkbox', { name: 'Low motion', exact: true }).check();
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -532,7 +532,7 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
     .getByRole('button', { name: 'Light', exact: true })
     .click();
   await page.reload();
-  await page.getByRole('heading', { name: 'Appearance', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Preferences', exact: true }).waitFor();
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
   assert.ok(await page.getByRole('checkbox', { name: 'Low motion', exact: true }).isChecked());
   await page

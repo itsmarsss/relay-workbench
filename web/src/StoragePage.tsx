@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useWorkspaceSizes, type WorkspaceSize } from './useWorkspaceSizes';
+import { Setting } from './UI';
 import { statusLabel, type Task } from './types';
 import {
   availablePercent,
@@ -24,14 +25,14 @@ function TaskWorkspaces({ tasks }: { tasks: Task[] }) {
   const total = rows.reduce((sum, row) => sum + BigInt(row.size.allocatedBytes), 0n);
   if (!rows.length && !usage.measuring.length) return null;
   return (
-    <section className="storage-card">
+    <section className="surface">
       <div className="section-heading">
         <h2>Task workspaces</h2>
         {rows.length > 0 && <strong>{formatBytes(total)}</strong>}
       </div>
-      <p>
-        Source checkouts and their build output, per task. Build output is usually most of it and is
-        safe to delete once a task's work is pushed.
+      <p className="form-note">
+        Source and build output. Build output is usually most of it and is safe to delete once the
+        work is pushed. Relay never removes these on its own.
       </p>
       <ul className="workspace-sizes">
         {rows.map(({ task, size }) => (
@@ -76,23 +77,21 @@ export function StoragePage({
     key: 'warningPercent' | 'criticalPercent' | 'warningGiB' | 'criticalGiB',
     units: string,
   ) => (
-    <label className="field">
-      {label}
-      <div className="number-field">
-        <input
-          type="number"
-          min={0}
-          max={units === '%' ? 100 : 8388607}
-          step={units === '%' ? 1 : 'any'}
-          required
-          value={draft?.[key] || ''}
-          onChange={(event) =>
-            setDraft((current) => (current ? { ...current, [key]: event.target.value } : current))
-          }
-        />
-        <span>{units}</span>
-      </div>
-    </label>
+    <>
+      <input
+        type="number"
+        aria-label={`${label} (${units})`}
+        min={0}
+        max={units === '%' ? 100 : 8388607}
+        step={units === '%' ? 1 : 'any'}
+        required
+        value={draft?.[key] || ''}
+        onChange={(event) =>
+          setDraft((current) => (current ? { ...current, [key]: event.target.value } : current))
+        }
+      />
+      <span>{units}</span>
+    </>
   );
   const [scans, setScans] = useState<Record<string, StorageScan>>({}),
     [scanning, setScanning] = useState<string | null>(null);
@@ -140,7 +139,7 @@ export function StoragePage({
       <div className="page-title">
         <div>
           <h1>Storage</h1>
-          <p>Monitor free space before it disrupts work.</p>
+          {report && <p>{report.scope}. Repositories can be on other volumes.</p>}
         </div>
         <button type="button" onClick={() => void refresh()}>
           Refresh
@@ -156,11 +155,10 @@ export function StoragePage({
       ) : (
         <>
           <div className={`storage-status storage-${report.pressure.state}`}>
-            <div>
-              <span className="eyebrow">{report.scope}</span>
-              <h2>{formatBytes(report.pressure.space.availableBytes)} free</h2>
-              <p>{report.pressure.message}</p>
-            </div>
+            <h2>
+              {formatBytes(report.pressure.space.availableBytes)} free{' '}
+              <small>of {formatBytes(report.pressure.space.totalBytes)}</small>
+            </h2>
             <strong>
               {report.pressure.state === 'critical'
                 ? 'Critical'
@@ -170,6 +168,7 @@ export function StoragePage({
                     ? 'Warnings off'
                     : 'Healthy'}
             </strong>
+            {report.pressure.state !== 'normal' && <p>{report.pressure.message}</p>}
           </div>
           <div
             className="storage-meter"
@@ -187,19 +186,9 @@ export function StoragePage({
               }}
             />
           </div>
-          <p className="form-note">
-            Bar shows free space · {formatBytes(report.pressure.space.totalBytes)} total · This
-            checks the Relay data volume; repository workspaces can be on other volumes.
-          </p>
-          <section className="storage-card">
-            <div className="page-title">
-              <div>
-                <h2>Warning thresholds</h2>
-                <p>
-                  The percentage or the minimum free space, whichever is lower, determines each
-                  threshold, so a large disk warns only when little room is left.
-                </p>
-              </div>
+          <section className="surface storage-card">
+            <div className="section-heading">
+              <h2>Warning thresholds</h2>
               {!editing && (
                 <button
                   onClick={() => {
@@ -234,43 +223,49 @@ export function StoragePage({
                   }
                 }}
               >
-                <label className="check-row">
-                  <input
-                    type="checkbox"
-                    checked={draft.enabled}
-                    onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })}
-                  />
-                  Enable storage warnings
-                </label>
                 {stale && (
                   <p role="status" className="error">
                     The policy changed while you were editing. Cancel and reopen it to review the
                     latest values.
                   </p>
                 )}
-                <div className="storage-fields">
+                <Setting label="Storage warnings">
+                  <input
+                    type="checkbox"
+                    aria-label="Enable storage warnings"
+                    checked={draft.enabled}
+                    onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })}
+                  />
+                </Setting>
+                <Setting
+                  plain
+                  label="Warn below"
+                  hint="Relay warns when free space is below both. Enter 0 to leave one unset; each level needs one."
+                >
                   {field('Warn below', 'warningPercent', '%')}
+                  {field('Warn below', 'warningGiB', 'GiB')}
+                </Setting>
+                <Setting
+                  plain
+                  label="Critical below"
+                  hint="New work stops when free space is below both."
+                >
                   {field('Critical below', 'criticalPercent', '%')}
-                  {field('Minimum warning space', 'warningGiB', 'GiB')}
-                  {field('Minimum critical space', 'criticalGiB', 'GiB')}
-                </div>
-                <p className="form-note">
-                  Relay warns when free space falls below both a level's percentage and its size.
-                  Enter 0 to leave one of them unset; each level needs at least one.
-                </p>
-                <label className="field">
-                  Additional paths to monitor
+                  {field('Critical below', 'criticalGiB', 'GiB')}
+                </Setting>
+                <Setting
+                  wide
+                  label="Additional paths"
+                  hint="Relay checks these volumes before starting work, and a missing path blocks new work. It never deletes anything in them."
+                >
                   <textarea
-                    rows={4}
+                    rows={2}
+                    aria-label="Additional paths to monitor"
                     value={draft.monitoredPaths}
                     onChange={(event) => setDraft({ ...draft, monitoredPaths: event.target.value })}
                     placeholder="One absolute path per line"
                   />
-                  <span className="form-note">
-                    Relay checks these volumes before starting work. Missing paths block new work.
-                    These paths are never deleted automatically.
-                  </span>
-                </label>
+                </Setting>
                 <div className="inline-actions">
                   <button
                     type="button"
@@ -290,18 +285,23 @@ export function StoragePage({
               </form>
             ) : (
               <dl>
-                <div>
+                <div className="setting">
                   <dt>Warning</dt>
                   <dd>{thresholdText(report.policy.warningPercent, report.policy.warningBytes)}</dd>
+                  <dd>Whichever is less, so a large disk warns only when little room is left.</dd>
                 </div>
-                <div>
+                <div className="setting">
                   <dt>Critical</dt>
                   <dd>
                     {thresholdText(report.policy.criticalPercent, report.policy.criticalBytes)}
                   </dd>
+                  <dd>
+                    Critical space blocks new workspace and agent work. Running processes keep their
+                    workspace. Cleanup requires a separate action.
+                  </dd>
                 </div>
                 {report.policy.monitoredPaths.length > 0 && (
-                  <div>
+                  <div className="setting">
                     <dt>Additional paths</dt>
                     <dd>
                       {report.policy.monitoredPaths.map((path) => (
@@ -317,9 +317,8 @@ export function StoragePage({
             )}
           </section>
           {report.policy.monitoredPaths.length > 0 && (
-            <section className="storage-card">
+            <section className="surface storage-card">
               <h2>Monitored paths</h2>
-              <p>Inspect a path to see its allocated size. Scans are read-only and bounded.</p>
               <ul className="storage-paths">
                 {report.policy.monitoredPaths.map((path, index) => {
                   const result =
@@ -365,17 +364,6 @@ export function StoragePage({
             </section>
           )}
           <TaskWorkspaces tasks={tasks} />
-          <section className="storage-card">
-            <h2>Cleanup</h2>
-            <p>
-              Relay must only clean caches it owns and can prove are inactive. External build caches
-              and worktrees are never removed automatically.
-            </p>
-            <p className="form-note">
-              Critical space blocks new workspace and agent work. Running processes keep their
-              workspace. Cleanup requires a separate action.
-            </p>
-          </section>
         </>
       )}
     </section>
