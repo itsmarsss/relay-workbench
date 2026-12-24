@@ -1,6 +1,7 @@
 import { auditChatDrafts } from './chat-drafts-e2e.mjs';
 import { auditDraftRecovery } from './draft-recovery-e2e.mjs';
 import { auditMemory } from './memory-e2e.mjs';
+import { auditSkills } from './skills-e2e.mjs';
 import { auditTaskQueue } from './task-queue-e2e.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -1195,6 +1196,7 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   await auditDraftRecovery(page, origin);
   await auditTaskQueue(page, origin);
   await auditMemory(page, origin);
+  await auditSkills(page, origin);
   await page.goto(origin + '/#overview');
   await page.locator('main h1').first().waitFor();
   await page.keyboard.press('/');
@@ -1242,6 +1244,7 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
     'agents',
     'storage',
     'memory',
+    'skills',
     'inbox',
     'relay',
     'deck',
