@@ -8,7 +8,6 @@ import {
   type Direction,
   type SteerMode,
 } from './brief';
-import { ClampedText } from './DecisionOptions';
 import { useImageUpload } from './ImageUpload';
 import { ago } from './presentation';
 import { Notice, request, useMutation, useSession } from './Session';
@@ -47,6 +46,8 @@ function Entry({
   busy: boolean;
 }) {
   const { label, detail, tone } = receipt(entry, task);
+  const [open, setOpen] = useState(false);
+  const long = entry.text.length > 200 || entry.text.split('\n').length > 2;
   // The record says when a direction was sent and shown, not when it was answered.
   const answered = ['addressed', 'partly', 'declined'].includes(entry.state);
   const at = entry.endedAt || (entry.state === 'shown' && entry.shownAt) || entry.at;
@@ -57,11 +58,21 @@ function Entry({
         <span className="sr-only">Direction {entry.number}</span>
       </span>
       <div>
-        <ClampedText text={entry.text} />
+        <p className={long && !open ? 'direction-text clamped' : 'direction-text'}>{entry.text}</p>
         <p className="direction-receipt" data-tone={tone}>
           <strong>{label}</strong>
           {detail && <> {detail}</>}{' '}
           <time dateTime={at}>{(answered ? '· sent ' : '· ') + ago(at).toLowerCase()}</time>
+          {long && (
+            <button
+              type="button"
+              className="text-button"
+              aria-expanded={open}
+              onClick={() => setOpen(!open)}
+            >
+              {open ? 'Show less' : 'Show all'}
+            </button>
+          )}
         </p>
       </div>
       {onEnd && (
@@ -79,7 +90,17 @@ function Entry({
   );
 }
 
-function Ledger({ entries, task, live }: { entries: Direction[]; task: FullTask; live: boolean }) {
+function Ledger({
+  entries,
+  task,
+  live,
+  titled,
+}: {
+  entries: Direction[];
+  task: FullTask;
+  live: boolean;
+  titled: boolean;
+}) {
   const mutation = useMutation();
   const [all, setAll] = useState(false),
     [error, setError] = useState(''),
@@ -128,7 +149,10 @@ function Ledger({ entries, task, live }: { entries: Direction[]; task: FullTask;
       )}
       {!!rest.length && (
         <>
-          <h3>{pinned.length ? 'Other directions' : 'Directions'}</h3>
+          {/* A closed task's panel is already headed Directions. */}
+          {(!titled || !!pinned.length) && (
+            <h3>{pinned.length ? 'Other directions' : 'Directions'}</h3>
+          )}
           <ul>{list(all ? rest : rest.slice(0, 3))}</ul>
           {rest.length > 3 && (
             <button
@@ -148,7 +172,17 @@ function Ledger({ entries, task, live }: { entries: Direction[]; task: FullTask;
 }
 
 // The one place to tell a task's agents something, with a receipt for everything already said.
-export function Steer({ task, brief }: { task: FullTask; brief: Brief | null }) {
+// Folded while a plan waits: the plan's own note asks for another approach, and this adds an agent
+// choice and images.
+export function Steer({
+  task,
+  brief,
+  folded = false,
+}: {
+  task: FullTask;
+  brief: Brief | null;
+  folded?: boolean;
+}) {
   const { bootstrap } = useSession(),
     mutation = useMutation();
   const live = !!brief;
@@ -161,6 +195,10 @@ export function Steer({ task, brief }: { task: FullTask; brief: Brief | null }) 
     [effort, setEffort] = useState('');
   const uploads = useImageUpload((text) => setMessage((value) => value + text));
   const field = useRef<HTMLTextAreaElement>(null);
+  const [open, setOpen] = useState(!folded || location.hash.endsWith('?steer'));
+  useEffect(() => {
+    if (!folded) setOpen(true);
+  }, [folded]);
   // "Steer" on the overview leads straight to the text box.
   useEffect(() => {
     if (!location.hash.endsWith('?steer')) return;
@@ -207,13 +245,21 @@ export function Steer({ task, brief }: { task: FullTask; brief: Brief | null }) 
   }
   return (
     <section className="surface steer" aria-labelledby="steer-heading">
-      <h2 id="steer-heading">{closed ? 'Directions' : 'Steer the agent'}</h2>
+      <div className="section-heading">
+        <h2 id="steer-heading">{closed ? 'Directions' : 'Steer the agent'}</h2>
+        {!closed && folded && (
+          <button className="text-button" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? 'Hide' : 'Plan again with another agent or images'}
+          </button>
+        )}
+      </div>
       {removed && (
         <p className="muted">
-          The workspace was removed. Continue from a saved checkpoint to reopen this work.
+          The workspace was removed. To reopen this work, continue from a checkpoint in Execution
+          history.
         </p>
       )}
-      {!closed && (
+      {!closed && open && (
         <form
           {...uploads.zone}
           onSubmit={(event) => {
@@ -264,9 +310,6 @@ export function Steer({ task, brief }: { task: FullTask; brief: Brief | null }) 
               ))}
             </fieldset>
           )}
-          <p className="steer-hint" id="steer-hint">
-            {selected.hint}
-          </p>
           {starts && (
             <details className="steer-agent">
               <summary>Agent and model</summary>
@@ -308,6 +351,9 @@ export function Steer({ task, brief }: { task: FullTask; brief: Brief | null }) 
               </label>
             )}
             {uploads.control}
+            <span className="steer-hint" id="steer-hint">
+              {selected.hint}
+            </span>
             <button
               className={selected.mode === 'redirect' ? 'danger' : 'primary'}
               disabled={blocked}
@@ -320,7 +366,7 @@ export function Steer({ task, brief }: { task: FullTask; brief: Brief | null }) 
           </p>
         </form>
       )}
-      <Ledger entries={entries} task={task} live={live && !closed} />
+      <Ledger entries={entries} task={task} live={live && !closed} titled={closed} />
     </section>
   );
 }

@@ -67,6 +67,9 @@ const deciders: Record<Decision['by'], string> = { person: 'You', relay: 'Relay'
 export function BriefPanel({ task, brief }: { task: FullTask; brief: Brief }) {
   const approach = asObject(task.chosenApproach);
   const approval = brief.decisions.findLast((row) => row.text.startsWith('Approach: '));
+  // The approach row says who chose it. While a new plan waits there is no such row, and the old
+  // choice is one line of history.
+  const decisions = brief.decisions.filter((row) => !brief.approach || row !== approval);
   const description = asText(approach?.description),
     tradeoffs = asText(approach?.tradeoffs);
   const attempts = Array.isArray(task.attempts) ? task.attempts.map(asObject) : [];
@@ -77,6 +80,7 @@ export function BriefPanel({ task, brief }: { task: FullTask; brief: Brief }) {
       )
     : '';
   const written = [
+    brief.derived && 'From the last result',
     brief.updatedAt && ago(brief.updatedAt).toLowerCase(),
     brief.stage && (stageNames[brief.stage] || brief.stage),
   ].filter(Boolean);
@@ -87,11 +91,16 @@ export function BriefPanel({ task, brief }: { task: FullTask; brief: Brief }) {
       !!brief.approach && (
         <>
           {brief.approach}
-          {approval?.why && <small>{approval.why}</small>}
-          {approval?.rejected && <small>Instead of: {approval.rejected}</small>}
-          {(description || tradeoffs) && (
+          {approval && (
+            <small>
+              {deciders[approval.by]} chose this {ago(approval.at).toLowerCase()}
+            </small>
+          )}
+          {(description || tradeoffs || approval?.why || approval?.rejected) && (
             <details>
-              <summary>Description and tradeoffs</summary>
+              <summary>Reason and tradeoffs</summary>
+              {approval?.why && <Markdown text={approval.why} />}
+              {approval?.rejected && <p>Instead of: {approval.rejected}</p>}
               {description && <Markdown text={description} />}
               {tradeoffs && <Markdown text={tradeoffs} />}
             </details>
@@ -104,13 +113,13 @@ export function BriefPanel({ task, brief }: { task: FullTask; brief: Brief }) {
     ['Ruled out', !!brief.ruledOut.length && <Notes notes={brief.ruledOut} detail="why" />],
     [
       'Decisions',
-      !!brief.decisions.length && (
-        <Few items={[...brief.decisions].reverse()} ordered className="brief-decisions">
+      !!decisions.length && (
+        <Few items={[...decisions].reverse()} ordered className="brief-decisions">
           {(row, index) => (
             <li key={row.id || index}>
               <span className="brief-by">{deciders[row.by]}</span>
               <div>
-                {row === approval ? 'Chose the approach above' : row.text}
+                {row.text}
                 {row !== approval && row.why && <small>{row.why}</small>}
                 {row !== approval && row.rejected && <small>Instead of: {row.rejected}</small>}
               </div>
@@ -126,9 +135,12 @@ export function BriefPanel({ task, brief }: { task: FullTask; brief: Brief }) {
     <section className="surface brief" aria-labelledby="brief-heading">
       <div className="section-heading">
         <h2 id="brief-heading">Where it stands</h2>
-        <span className="brief-written">
+        <span
+          className="brief-written"
+          title={brief.derived ? 'No agent has written a brief for this task yet' : undefined}
+        >
           {brief.state && written.join(' · ')}
-          <CopyButton text={briefText(task.title, task.id, brief)} />
+          <CopyButton label="Copy brief" text={briefText(task.title, task.id, brief)} />
         </span>
       </div>
       {brief.derived ? (
@@ -141,11 +153,6 @@ export function BriefPanel({ task, brief }: { task: FullTask; brief: Brief }) {
             (task.status === 'draft'
               ? 'Not started. Agents keep this up to date once work begins.'
               : 'Nothing recorded yet. The first finished run writes this.')}
-        </p>
-      )}
-      {brief.derived && (
-        <p className="brief-source">
-          This comes from the last result. No agent has written a brief for this task.
         </p>
       )}
       {!!filled.length && (
