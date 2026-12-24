@@ -97,7 +97,7 @@ func (s *Server) scopeToTask(address string) error {
 		return errors.New("--agent requires task:<full task ID>")
 	}
 	s.address = address
-	s.tools = append(agentTools(), taskTools()...)
+	s.tools = append(append(agentTools(), taskTools()...), skillTools()...)
 	for _, t := range definitions() {
 		if t.Name != "task_brief" && t.Name != "task_activity" {
 			continue

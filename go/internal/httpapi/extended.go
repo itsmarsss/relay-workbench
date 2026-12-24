@@ -63,6 +63,9 @@ func (s *Server) extended(w http.ResponseWriter, r *http.Request) bool {
 	if s.agentRoute(w, r) {
 		return true
 	}
+	if s.skillRoute(w, r) {
+		return true
+	}
 	if s.catchUpRoute(w, r) {
 		return true
 	}
