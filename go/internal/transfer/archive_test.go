@@ -354,7 +354,7 @@ func TestRestoreDropsPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	for _, key := range []string{"permission:trusted", "permission:grants"} {
+	for _, key := range []string{"permission:trusted", "permission:grants", "permission:unfamiliar"} {
 		if err := db.SetMeta(key, `["tool report"]`); err != nil {
 			t.Fatal(err)
 		}
@@ -372,7 +372,7 @@ func TestRestoreDropsPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer restored.Close()
-	for _, key := range []string{"permission:trusted", "permission:grants"} {
+	for _, key := range []string{"permission:trusted", "permission:grants", "permission:unfamiliar"} {
 		if value, exists, err := restored.GetMeta(key); exists || err != nil {
 			t.Fatalf("%s was imported: %s %v", key, value, err)
 		}

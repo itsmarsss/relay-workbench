@@ -161,6 +161,17 @@ func classifyIn(tool string, input map[string]any, within checkContext) verdict 
 	case builtinTools[tool]:
 		return allowed()
 	}
+	reads := set("read list")[text(input["action"])]
+	outward := tool == "Artifact" && !reads
+	for _, word := range nameWords(tool) {
+		outward = outward || outwardWords[word] || unknownWrites[word]
+	}
+	if outward {
+		return needs(tool, "Uses "+tool+", which looks like it can send or change something elsewhere", placeRemote, undoMaybe)
+	}
+	if !within.strict {
+		return unsure()
+	}
 	return needs(tool, "Uses "+tool+", a tool Relay does not know", "", undoMaybe)
 }
 

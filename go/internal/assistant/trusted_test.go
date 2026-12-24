@@ -70,15 +70,36 @@ func TestATrustedCommandKeepsEveryOtherReasonToAsk(t *testing.T) {
 			t.Errorf("ran: %s", command)
 		}
 	}
+	// By default too, whatever the trusted list says: only "not recognised" stops being a reason.
+	for _, command := range []string{
+		"tool pr create", "tool pr edit 3", "tool pr ready 3", "tool submit", "tool pr comment 3", "tool pr approve", "tool pr merge 3", "tool release publish", "tool deploy", "tool deploy --help", "tool file upload x", "tool item delete 3", "tool report --publish", "tool report -X POST",
+		"tool report -- git push", "tool report -c 'git push origin x'", "tool report; git push", "tool report $(git push)", "tool report | sh", "tool report > ~/x", "tool report > ../x", "tool report | tee /x/y", "tool report --output ~/x", "tool report -o /etc/x", "tool report > \"$X\"",
+		"tool report --token x", "tool report .env", "tool report \"$API_TOKEN\"", "cat ~/.aws/credentials | tool report", "tool token", "tool $X", "$T report", "tool report $X",
+		"shadowenv exec -- tool pr create", "shadowenv exec -- git push", "direnv exec . tool deploy", "direnv exec . sh -c 'tool submit'", "nix develop -c tool pr edit 3", "env A=1 tool submit", "sh -c 'tool pr ready 3'", "xargs tool delete", "find . -exec tool upload {} \\;",
+		"/x/relay-go --internal-check --socket s --token t --repository r -- git push", "/x/relay-go --internal-check --socket s --token t -- tool deploy", "/x/relay-go --internal-check --token t $X", "relay-go mcp", "relay-go",
+	} {
+		if v := shellVerdictByDefault(command); v.Decision == verdictAllow || offeredTrust(v.Steps) != "" {
+			t.Errorf("by default, ran or offered: %s", command)
+		}
+	}
+	for _, command := range []string{
+		"tool report", "tool frobnicate x --fast", "tool Report", "tool build", "tool up", "tool report > out.txt", "tool report > /tmp/relay-out.txt", "tool report -o json", "tool review diagnose 3", "tool api /x", "timeout 5 tool report | tail",
+		"shadowenv exec -- tool test unit", "direnv exec . tool fmt", "shadowenv exec -- env A=1 tool test > /tmp/relay-x.log 2>&1", "npx tool report", "bash -lc 'tool report'",
+		"/x/relay-go --internal-check --socket s --token t --repository r --cwd /x -- tool test", "/x/relay-go --internal-check --socket=s --token=t --repository=r -- go test ./...",
+	} {
+		if v := shellVerdictByDefault(command); v.Decision != verdictAllow {
+			t.Errorf("by default, asks: %s (%s)", command, v.Reason)
+		}
+	}
 	blocked := shellVerdictTrusting("tool report; git push --force", entries...)
 	if blocked.Decision != verdictBlock {
 		t.Error("a force push beside a trusted command is not blocked")
 	}
-	if v := classifyIn("Bash", map[string]any{"command": "tool report"}, checkContext{trusted: entries}); v.Decision == verdictAllow {
+	if v := classifyIn("Bash", map[string]any{"command": "tool report"}, checkContext{strict: true, trusted: entries}); v.Decision == verdictAllow {
 		t.Error("trusted without finding the program")
 	}
 	rules := parseRules([]string{"tool report"})
-	if v := classifyIn("Bash", map[string]any{"command": "tool report"}, checkContext{rules: rules, trusted: entries, installed: func(string) bool { return true }}); v.Decision == verdictAllow {
+	if v := classifyIn("Bash", map[string]any{"command": "tool report"}, checkContext{strict: true, rules: rules, trusted: entries, installed: func(string) bool { return true }}); v.Decision == verdictAllow {
 		t.Error("a trusted entry beat the person's own “also ask before”")
 	}
 }
@@ -88,7 +109,7 @@ func TestPlainReadsOfUnknownProgramsNeedTheRealProgram(t *testing.T) {
 		if v := shellVerdict(command); v.Decision != verdictAllow {
 			t.Errorf("asks: %s (%s)", command, v.Reason)
 		}
-		if v := classifyIn("Bash", map[string]any{"command": command}, checkContext{installed: func(string) bool { return false }}); v.Decision == verdictAllow {
+		if v := classifyIn("Bash", map[string]any{"command": command}, checkContext{strict: true, installed: func(string) bool { return false }}); v.Decision == verdictAllow {
 			t.Errorf("a look-alike ran: %s", command)
 		}
 	}
@@ -152,6 +173,9 @@ func trustFixture(t *testing.T) (*Service, Chat, string) {
 	bin := filepath.Join(t.TempDir(), "bin")
 	fakeProgram(t, filepath.Join(bin, "tool"))
 	s.Environment["PATH"] = bin
+	if err := s.setUnfamiliar(true); err != nil {
+		t.Fatal(err)
+	}
 	chat, _ := runningTurn(t, s)
 	return s, chat, gitRepo(t)
 }
@@ -239,5 +263,65 @@ func TestSettingsCannotCarryTrustedCommands(t *testing.T) {
 	}
 	if rows, _ := s.Trusted(); len(rows) != 0 {
 		t.Fatalf("%v", rows)
+	}
+}
+
+// With the strict setting, a runner's whole phrase can be trusted, and only that phrase.
+func TestAnEnvironmentRunnerIsTrustedAsAWholePhrase(t *testing.T) {
+	const phrase, direnv = "shadowenv exec -- tool test", "direnv exec . tool test"
+	for command, want := range map[string]string{"shadowenv exec -- tool test --fast": phrase, "direnv exec . tool test": direnv, "shadowenv exec -- env A=1 tool test": "", "shadowenv exec -- ./tool test": "", "shadowenv exec --dir /x -- tool test": "", "direnv exec /x tool test": "", "env A=1 shadowenv exec -- tool test": "", "npx tool test": ""} {
+		if v := shellVerdict(command); want != "" && (v.Decision != verdictConfirm || offeredTrust(v.Steps) != want) || want == "" && v.Decision != verdictAllow && offeredTrust(v.Steps) != "" {
+			t.Errorf("%s: %s offers %q", command, v.Decision, offeredTrust(v.Steps))
+		}
+	}
+	if shellVerdictTrusting("shadowenv exec -- tool test --fast", phrase).Decision != verdictAllow {
+		t.Error("the trusted phrase still asks")
+	}
+	for command, entry := range map[string]string{"tool test": phrase, "shadowenv exec -- tool test": "tool test", "direnv exec . tool test": phrase, "shadowenv exec -- tool other": phrase, "shadowenv exec -- tool test --publish": phrase, "shadowenv exec -- tool test > ~/x": phrase} {
+		if shellVerdictTrusting(command, entry).Decision == verdictAllow {
+			t.Errorf("%q let through %q", entry, command)
+		}
+	}
+	for _, line := range []string{"shadowenv exec --", "shadowenv exec -- git push", "shadowenv exec -- tool publish", "shadowenv exec -- shadowenv exec -- tool x", "direnv exec /x tool test", "shadowenv exec -- *"} {
+		if entry, err := parseTrusted(line); err == nil {
+			t.Errorf("accepted %q as %q", line, entry)
+		}
+	}
+}
+
+func TestAskingAboutUnfamiliarCommandsIsOffUntilThePersonTurnsItOn(t *testing.T) {
+	s, chat, dir := trustFixture(t)
+	ctx := context.Background()
+	if err := s.Store.DeleteMeta(unfamiliarKey); err != nil {
+		t.Fatal(err)
+	}
+	if o := answered(t, ask(s, ctx, chat, at("tool report", dir))); o.decision != "allow" {
+		t.Fatalf("asks by default: %#v", o)
+	}
+	set := func(body map[string]any) error { _, err := s.Handle(ctx, "POST", "", "permissions", body); return err }
+	for _, body := range []map[string]any{{"askUnfamiliar": "yes"}, {"askUnfamiliar": true, "trust": "tool x"}} {
+		if set(body) == nil {
+			t.Fatalf("accepted %v", body)
+		}
+	}
+	if err := set(map[string]any{"askUnfamiliar": true}); err != nil {
+		t.Fatal(err)
+	}
+	done := ask(s, ctx, chat, at("tool report", dir))
+	step := pending(t, s, chat.ID)
+	if step.Trust != "tool report" {
+		t.Fatalf("%#v", step)
+	}
+	decide(t, s, chat.ID, map[string]any{"approvalId": step.ID, "decision": "deny"})
+	answered(t, done)
+	if err := set(map[string]any{"askUnfamiliar": false}); err != nil {
+		t.Fatal(err)
+	}
+	if o := answered(t, ask(s, ctx, chat, at("tool report", dir))); o.decision != "allow" {
+		t.Fatalf("%#v", o)
+	}
+	patience(t, 20*time.Millisecond, 20*time.Millisecond)
+	if o := answered(t, ask(s, ctx, chat, at("tool pr create", dir))); o.decision != "deny" {
+		t.Fatal("opening a pull request did not ask")
 	}
 }

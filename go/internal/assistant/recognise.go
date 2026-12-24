@@ -97,7 +97,7 @@ func readsOnly(args []string) bool {
 
 // nounBeforeRead tells "release view", which looks at a release, from "release".
 func nounBeforeRead(word, next string) bool {
-	return set("review comment release deploy merge")[word] && plainReads[next]
+	return set("review comment release deploy merge")[word] && (plainReads[next] || next == "diagnose")
 }
 
 func (s *shellCheck) unknownProgram(name string, args []string) verdict {
@@ -127,17 +127,34 @@ func (s *shellCheck) unknownProgram(name string, args []string) verdict {
 	if anyStartsUnknown(args) {
 		return needs(label, "Runs “"+show(label)+"” with options that are worked out while it runs", "", undoMaybe)
 	}
+	if !s.strict {
+		// Not knowing a program is no reason to ask unless the person chose that in Settings.
+		return unsure()
+	}
 	real := !s.shifted && s.installed != nil && s.installed(name)
 	if real && readsOnly(args) {
 		return unsure()
 	}
 	v := needs(label, "Runs “"+show(label)+"”, a program Relay does not know", "", undoMaybe)
 	_, defined := s.functions[name]
-	if real && s.plainCall && !defined {
-		if trustCovers(s.trusted, name, args) {
+	// Through an environment runner the environment picks the program, so the person trusts the
+	// whole phrase, runner included, or nothing.
+	if (real || s.runner != "") && s.plainCall && !defined {
+		entries := s.trusted
+		if s.runner != "" {
+			entries = []string{}
+			for _, line := range s.trusted {
+				if rest, ok := strings.CutPrefix(line, s.runner+" "); ok {
+					entries = append(entries, rest)
+				}
+			}
+		}
+		if trustCovers(entries, name, args) {
 			return unsure()
 		}
-		v.Steps[0].Trust = trustEntry(name, args)
+		if entry := trustEntry(name, args); entry != "" {
+			v.Steps[0].Trust = strings.TrimSpace(s.runner + " " + entry)
+		}
 	}
 	return v
 }
@@ -191,6 +208,9 @@ func (s *shellCheck) reachesOut(name string, args []string) (verdict, bool) {
 				return needs("credentials", "Gives "+name+" a login", placeRemote, undoNo), true
 			}
 		}
+		if v, ok := writtenTo(args, i); ok && s.foreign && !s.stays(v) {
+			return needs("write outside the checkout", "Has "+name+" write to "+show(v)+", outside the checkout", placeLocal, undoMaybe), true
+		}
 		if arg == "--" && i+1 < len(args) && knownProgram(args[i+1]) {
 			inner := &shellCheck{checkContext: s.checkContext, depth: s.depth + 1, command: s.command}
 			if v := inner.check(args[i+1:]); v.Decision != verdictAllow {
@@ -199,6 +219,41 @@ func (s *shellCheck) reachesOut(name string, args []string) (verdict, bool) {
 		}
 	}
 	return verdict{}, false
+}
+
+// writtenTo is the file an option at i tells a program to write.
+func writtenTo(args []string, i int) (string, bool) {
+	name, value, inline := strings.Cut(args[i], "=")
+	if !set("-o --output --out --outfile --output-file --out-dir --output-dir --dest")[name] {
+		return "", false
+	}
+	if !inline {
+		if i+1 >= len(args) {
+			return "", false
+		}
+		value = args[i+1]
+	}
+	// "-o json" names a format; a place has a slash.
+	return value, strings.Contains(value, "/")
+}
+
+// stays says whether a file is in the checkout or a temporary folder.
+func (c checkContext) stays(path string) bool {
+	switch {
+	case path == "" || path == "-" || isDigits(path) || strings.HasPrefix(path, "/dev/"):
+		return true // classifyWrite checks devices.
+	case unknown(path) || strings.Contains(path, ".."):
+		return false
+	case strings.HasPrefix(path, string(freshTemp)):
+		return true
+	}
+	for _, dir := range []string{"/tmp", "/var/tmp", "/var/folders"} {
+		// Following links, so one in a temporary folder cannot lead out of it.
+		if (within(dir, path) || within("/private"+dir, path)) && insideCheckout(dir, path) {
+			return true
+		}
+	}
+	return c.inside != nil && c.inside(path)
 }
 
 // Programs whose only job is to test, build, lint or format.

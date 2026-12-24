@@ -22,12 +22,25 @@ const (
 var trustedProgram = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,79}$`)
 var trustedSubcommand = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,59}$`)
 
+// environmentRunners start a program in the environment a repository's own files describe.
+var environmentRunners = []string{"shadowenv exec --", "direnv exec ."}
+
 // Subcommands that run whatever command follows them, so trusting one would trust anything.
 var runsAnother = set(`exec run shell sh x eval with ssh sudo script`)
 
 // parseTrusted checks an entry and returns it in its one spelling.
 func parseTrusted(line string) (string, error) {
 	words := strings.Fields(line)
+	// An environment runner may come first; it is part of what the person trusts.
+	for _, runner := range environmentRunners {
+		if rest, ok := strings.CutPrefix(strings.Join(words, " "), runner+" "); ok {
+			inner, err := parseTrusted(rest)
+			if err != nil || strings.Contains(inner, " -- ") || strings.HasPrefix(inner, "direnv ") {
+				return "", errors.New("write a program and its subcommand after “" + runner + "”")
+			}
+			return runner + " " + inner, nil
+		}
+	}
 	if len(words) == 0 || len(words) > 3 || !trustedProgram.MatchString(words[0]) {
 		return "", errors.New("write a program and its subcommand, such as “tool report”; paths and wildcards are not accepted")
 	}
@@ -136,6 +149,21 @@ func installed(searchPath, cwd string) func(string) bool {
 		}
 		return false
 	}
+}
+
+// unfamiliarKey holds whether Relay asks about commands only because it does not know them. It is
+// kept beside the trusted list, out of agents' reach, and is off unless the person turns it on.
+const unfamiliarKey = "permission:unfamiliar"
+
+func (s *Service) asksUnfamiliar() bool {
+	value, _, err := s.Store.GetMeta(unfamiliarKey)
+	return err != nil || value == "on"
+}
+
+func (s *Service) setUnfamiliar(on bool) error {
+	err := s.Store.SetMeta(unfamiliarKey, map[bool]string{true: "on", false: "off"}[on])
+	s.Store.NotifyChange()
+	return err
 }
 
 func temporary(path string) bool {

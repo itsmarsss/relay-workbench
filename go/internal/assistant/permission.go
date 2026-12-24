@@ -154,7 +154,7 @@ func (s *Service) permission(ctx context.Context, chat Chat, params map[string]a
 	}
 	cwd := text(params["cwd"])
 	trusted, _ := s.Trusted()
-	v := classifyIn(tool, input, checkContext{rules: s.confirmRules(), kept: kept(ctx, cwd), trusted: trusted, installed: installed(s.searchPath(), cwd), inside: inside(cwd)})
+	v := classifyIn(tool, input, checkContext{rules: s.confirmRules(), kept: kept(ctx, cwd), strict: s.asksUnfamiliar(), trusted: trusted, installed: installed(s.searchPath(), cwd), inside: inside(cwd)})
 	// A step allowed to run that could change the task's checkout first reserves it.
 	allow := func() (any, error) {
 		if err := s.claimFor(ctx, chat, tool, input); err != nil {

@@ -69,10 +69,7 @@ func classifyScript(source string, within checkContext, depth int, outer map[str
 	if foreign {
 		// What a program Relay does not know prints should not land just anywhere.
 		for _, path := range written {
-			if path == "" || path == "-" || isDigits(path) || strings.HasPrefix(path, "/dev/") || strings.HasPrefix(path, string(freshTemp)) && !strings.Contains(path, "..") {
-				continue
-			}
-			if unknown(path) || within.inside == nil || !within.inside(path) {
+			if !within.stays(path) {
 				result = stricter(result, needs("write outside the checkout", "Writes to "+show(path)+", outside the checkout", placeLocal, undoMaybe))
 			}
 		}
@@ -105,7 +102,9 @@ type checkContext struct {
 	kept  func(path string) bool
 	// trusted are the person's trusted commands (trusted.go). installed says whether a name is a
 	// real program on PATH outside the checkout, and inside whether a file stays in the checkout.
-	trusted   []string
+	trusted []string
+	// strict asks about a command only because Relay does not know the program.
+	strict    bool
 	installed func(name string) bool
 	inside    func(path string) bool
 	// shifted says a name may not mean the program on PATH here: PATH, an alias, a sourced file or
@@ -126,6 +125,8 @@ type shellCheck struct {
 	// foreign says it ran a program Relay has no rules for; packaged that a package manager runs
 	// one the project installed; plainCall that it is written as just the program and its words.
 	foreign, packaged, plainCall bool
+	// runner is the environment runner in front of this command ("shadowenv exec --").
+	runner string
 }
 
 var secretFile = regexp.MustCompile(`(^|/)(\.ssh|\.aws|\.gnupg|\.kube|\.netrc|_netrc|\.npmrc|\.pypirc|\.git-credentials|\.docker/config\.json|id_(rsa|dsa|ecdsa|ed25519)|\.env(\.[\w-]+)?|credentials\.(json|ya?ml|toml)|hosts\.yml|[\w.-]*\.(pem|p12|pfx|keystore))(/|$)`)
@@ -338,7 +339,7 @@ func (s *shellCheck) check(argv []string) verdict {
 		argv = rest
 	}
 	word := argv[0]
-	s.plainCall = s.depth == 0 && len(argv) == whole && !strings.Contains(word, "/")
+	s.plainCall = (s.depth == 0 || s.runner != "") && len(argv) == whole && !strings.Contains(word, "/")
 	if slash := strings.LastIndex(word, "/"); slash > 0 && !unknown(word[slash:]) && !strings.ContainsRune(word, unknownWords) && !s.command.globName {
 		// "$BUILD/bin/tests": which folder is unknown, but it is one program file.
 		word = "./" + word[slash+1:]
@@ -554,6 +555,19 @@ func (s *shellCheck) outward(name, what string, args []string) verdict {
 			}
 		}
 		return allowed()
+	case "relay-go":
+		// Relay's own check runner starts the command after its options; that command decides.
+		if len(args) > 0 && args[0] == "--internal-check" {
+			tail := skipOptions(args[1:], "--socket --token --repository --cwd --purpose -socket -token -repository -cwd -purpose")
+			if len(tail) == 0 || anyStartsUnknown(tail[:1]) {
+				break
+			}
+			s.network = false
+			inner := &shellCheck{checkContext: s.checkContext, depth: s.depth + 1, command: s.command}
+			result := stricter(unsure(), inner.check(tail))
+			s.network, s.secrets, s.foreign = inner.network, s.secrets || inner.secrets, s.foreign || inner.foreign
+			return result
+		}
 	case "nc", "ncat", "netcat":
 		if hasOption(args, "-z") && !hasOption(args, "-e", "-c", "--exec", "--sh-exec") {
 			return allowed()
@@ -874,6 +888,13 @@ func (s *shellCheck) project(name string, args []string) verdict {
 	}
 	if len(tail) > 0 {
 		inner := &shellCheck{checkContext: s.checkContext, depth: s.depth + 1, command: s.command, packaged: set("bundle poetry pdm pipenv uv hatch npm pnpm yarn bun")[name] && first != "dlx" && first != "x"}
+		if s.plainCall && !s.shifted {
+			for _, runner := range environmentRunners {
+				if strings.HasPrefix(strings.Join(append([]string{name}, args...), " "), runner+" ") && len(args) == len(tail)+2 {
+					inner.runner = runner
+				}
+			}
+		}
 		inner.shifted = true
 		result := inner.check(tail)
 		s.foreign = s.foreign || inner.foreign

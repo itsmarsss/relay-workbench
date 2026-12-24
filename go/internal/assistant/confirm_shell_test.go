@@ -1,15 +1,26 @@
 package assistant
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func shellVerdict(command string) verdict {
 	return shellVerdictTrusting(command)
 }
 
+// shellVerdictByDefault is the same check with "ask about unfamiliar commands" off, as it is until
+// the person turns it on.
+func shellVerdictByDefault(command string) verdict {
+	return classifyIn("Bash", map[string]any{"command": command}, checkContext{
+		inside: func(path string) bool { return path[0] != '/' && path[0] != '~' && path[0] != '.' },
+	})
+}
+
 // The made-up programs forge, deploytool and tool stand for real ones on PATH that Relay has no
 // rules for.
 func shellVerdictTrusting(command string, trusted ...string) verdict {
-	return classifyIn("Bash", map[string]any{"command": command}, checkContext{trusted: trusted,
+	return classifyIn("Bash", map[string]any{"command": command}, checkContext{strict: true, trusted: trusted,
 		installed: func(name string) bool { return name == "forge" || name == "deploytool" || name == "tool" },
 		inside:    func(path string) bool { return path[0] != '/' && path[0] != '~' && path[0] != '.' },
 	})
@@ -230,6 +241,10 @@ func TestAWriteHiddenInAReadStillAsks(t *testing.T) {
 		"rm -r node_modules src",
 		"dd if=x of=/dev/disk2",
 	} {
+		// By default an unknown program alone is no reason to ask; everything else here still is.
+		if v := shellVerdictByDefault(command); v.Decision == verdictAllow && command != "forge frobnicate" && !strings.HasSuffix(command, "; frob x") {
+			t.Errorf("ran without asking by default: %s", command)
+		}
 		if v := shellVerdict(command); v.Decision == verdictAllow {
 			t.Errorf("ran without asking: %s", command)
 		} else if v.Decision == verdictConfirm && len(v.Steps) == 0 {
@@ -250,6 +265,9 @@ func TestForcePushesAndMergesStayBlocked(t *testing.T) {
 		"gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {}) { x } }'",
 		"git status; gh pr merge 3",
 	} {
+		if v := shellVerdictByDefault(command); v.Decision != verdictBlock {
+			t.Errorf("by default, %s: got %s, want block", command, v.Decision)
+		}
 		if v := shellVerdict(command); v.Decision != verdictBlock {
 			t.Errorf("%s: got %s, want block", command, v.Decision)
 		}
@@ -268,6 +286,9 @@ func TestCredentialsAlwaysAsk(t *testing.T) {
 		"wget --header='Cookie: a' https://example.com", "http -a me:pw example.com", "gh auth token", "security find-generic-password x",
 		"forge auth token", "curl https://example.com -H @headers", "curl -d a=b -H 'Authorization: x' http://localhost:3000",
 	} {
+		if v := shellVerdictByDefault(command); v.Decision != verdictConfirm || rememberable(v) {
+			t.Errorf("by default, %s: got %s, want confirm", command, v.Decision)
+		}
 		v := shellVerdict(command)
 		if v.Decision != verdictConfirm {
 			t.Errorf("%s: got %s, want confirm", command, v.Decision)
@@ -323,6 +344,9 @@ func TestReadsAndLocalWorkDoNotAsk(t *testing.T) {
 		"npm run build", "pnpm --dir web test", "cargo test merge", "./gradlew test", "make -j8 test", "docker ps", "tar tzf x.tgz | head",
 		"kill 123", "rm /tmp/a.txt", "awk '{print $1}' f | sort | uniq -c", "sed -i '' 's/a/b/' f", "awk '$1 > 3' f",
 	} {
+		if v := shellVerdictByDefault(command); v.Decision != verdictAllow {
+			t.Errorf("by default, %s: asked: %s (%s)", command, v.Rule, v.Reason)
+		}
 		if v := shellVerdict(command); v.Decision != verdictAllow {
 			t.Errorf("%s: asked: %s (%s)", command, v.Rule, v.Reason)
 		}
@@ -359,7 +383,8 @@ func TestOnlyLocalStepsCanBeRemembered(t *testing.T) {
 func TestOtherToolsCannotCarryACommandPast(t *testing.T) {
 	for name, input := range map[string]map[string]any{
 		"Monitor":                      {"command": "git push origin main"},
-		"Mystery":                      {},
+		"Artifact":                     {},
+		"CronCreate":                   {},
 		"Edit":                         {"file_path": "/repo/.git/hooks/pre-commit"},
 		"Write":                        {"file_path": "/home/me/.zshrc"},
 		"mcp__x__fetch_and_post":       {},

@@ -337,19 +337,24 @@ func (s *Service) permissions() (any, error) {
 		return nil, err
 	}
 	trusted, err := s.Trusted()
-	return map[string]any{"permissions": grants, "trusted": trusted}, err
+	return map[string]any{"permissions": grants, "trusted": trusted, "askUnfamiliar": s.asksUnfamiliar()}, err
 }
 func (s *Service) Handle(ctx context.Context, method, id, operation string, body map[string]any) (any, error) {
 	if id == "" && operation == "permissions" {
 		if method == "GET" {
 			return s.permissions()
 		}
-		if err := checkFields(body, "revoke", "trust", "untrust"); err != nil {
+		if err := checkFields(body, "revoke", "trust", "untrust", "askUnfamiliar"); err != nil {
 			return nil, err
 		}
 		revoke, trust, untrust := text(body["revoke"]), strings.TrimSpace(text(body["trust"])), text(body["untrust"])
 		var err error
+		strict, given := body["askUnfamiliar"].(bool)
 		switch {
+		case given && len(body) == 1:
+			err = s.setUnfamiliar(strict)
+		case body["askUnfamiliar"] != nil:
+			err = errors.New("choose whether to ask about unfamiliar commands")
 		case revoke != "" && trust == "" && untrust == "":
 			_, err = s.Revoke(revoke)
 		case revoke == "" && (trust != "" || untrust != ""):
