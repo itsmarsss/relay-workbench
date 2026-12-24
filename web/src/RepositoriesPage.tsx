@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { Icon } from './UI';
+import { useState } from 'react';
+import { Icon, Setting } from './UI';
 import { Notice, useMutation } from './Session';
 import { RepositorySetup } from './RepositorySetup';
 import type { RelayConfig, RepositoryProfile } from './types';
@@ -14,6 +14,24 @@ type DiscoveryReport = {
 function shortPath(path: string) {
   const parts = path.split('/').filter(Boolean);
   return parts.length > 3 ? '…/' + parts.slice(-3).join('/') : path;
+}
+// How tasks use a repository, in one line.
+function repositoryFacts(repo: RepositoryProfile) {
+  return [
+    {
+      worktree: 'New worktree per task',
+      managed: 'Managed task worktree',
+      attach: 'Attached checkout',
+    }[repo.strategy],
+    repo.verificationMode === 'agent'
+      ? 'agent discovers checks'
+      : `${repo.checks.length} required ${repo.checks.length === 1 ? 'check' : 'checks'}`,
+    repo.setup.length &&
+      `${repo.setup.length} setup ${repo.setup.length === 1 ? 'command' : 'commands'}`,
+    repo.cwd && repo.cwd !== '.' && `works in ${repo.cwd}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 type Added = { repository: RepositoryProfile; existing?: boolean; detected?: string[] };
 export function RepositoriesPage({
@@ -34,10 +52,7 @@ export function RepositoriesPage({
     [added, setAdded] = useState<Added | null>(null),
     [adding, setAdding] = useState(''),
     [settingUp, setSettingUp] = useState<RepositoryProfile | null>(null);
-  const panel = useRef<HTMLElement>(null),
-    search = useRef<HTMLInputElement>(null),
-    cloneInput = useRef<HTMLInputElement>(null),
-    mutation = useMutation(),
+  const mutation = useMutation(),
     quick = useMutation();
   // One click: Relay saves a profile from what it detects; editing it is optional.
   async function addNow(path: string) {
@@ -76,155 +91,34 @@ export function RepositoriesPage({
       <div className="page-title">
         <div>
           <h1>Repositories</h1>
-          <p>Repository profiles and task workspaces.</p>
-        </div>
-        <div className="inline">
-          <button
-            onClick={() => {
-              panel.current?.scrollIntoView({
-                block: 'nearest',
-                behavior:
-                  document.documentElement.dataset.lowMotion === 'true' ? 'instant' : 'smooth',
-              });
-              search.current?.focus({ preventScroll: true });
-            }}
-          >
-            Find repositories
-          </button>
-          <button className="primary" onClick={() => onAdd()}>
-            <Icon name="plus" size={16} />
-            Add repository
-          </button>
-        </div>
-      </div>
-      <section className="surface repository-clone" aria-label="Add a repository">
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void clone();
-          }}
-        >
-          <div className="field">
-            <label htmlFor="repository-clone-url">Clone from a URL</label>
-            <div className="repository-scan-row">
-              <input
-                id="repository-clone-url"
-                ref={cloneInput}
-                required
-                value={url}
-                onChange={(event) => setUrl(event.target.value)}
-                placeholder="https://github.com/owner/repo"
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <button className="primary" disabled={quick.busy || !url.trim()}>
-                {quick.busy && !adding ? 'Cloning…' : 'Clone and add'}
-              </button>
-            </div>
-          </div>
-          <details className="discovery-scope">
-            <summary>Clone into another folder</summary>
-            <input
-              aria-label="Folder to clone into"
-              value={folder}
-              onChange={(event) => setFolder(event.target.value)}
-              placeholder="Absolute folder; ~/relay-repositories by default"
-            />
-          </details>
-        </form>
-        {quick.error && <Notice>{quick.error}</Notice>}
-        {added && (
-          <p role="status" className="repository-added">
-            <strong>{added.repository.name}</strong>{' '}
-            {added.existing ? 'was already added.' : 'is ready.'}{' '}
-            {added.detected?.length
-              ? `Install step: ${added.detected.join(', ')}.`
-              : 'No install step was needed.'}{' '}
-            An agent works out its checks from the repository’s own guidance.{' '}
-            <button
-              type="button"
-              className="text-button"
-              onClick={() => setSettingUp(added.repository)}
-            >
-              Set up with an agent
-            </button>{' '}
-            <button type="button" className="text-button" onClick={() => onEdit(added.repository)}>
-              Edit settings
-            </button>
+          <p>
+            {config.repositories.length} connected. Tasks work in their own copy of a repository.
           </p>
-        )}
-        <p className="form-note">
-          Uses your own Git login.{' '}
-          <button type="button" className="text-button" onClick={() => onAdd()}>
-            Set up a folder by hand
-          </button>
-        </p>
-      </section>
-      <div className="repository-section-heading">
-        <h2>Connected repositories</h2>
-        <span>
-          {config.repositories.length} {config.repositories.length === 1 ? 'profile' : 'profiles'}
-        </span>
+        </div>
+        <button className="primary" onClick={() => onAdd()}>
+          <Icon name="plus" size={16} />
+          Add repository
+        </button>
       </div>
       {config.repositories.length ? (
-        <div className="repository-grid">
+        <div className="quiet-list repository-list">
           {config.repositories.map((repo) => (
-            <article className="repository-card" key={repo.id}>
-              <header>
-                <span className="repo-icon">
-                  <Icon name="repository" size={22} />
-                </span>
+            <article className="quiet-row repository-card" key={repo.id}>
+              <Icon name="repository" size={16} />
+              <div className="quiet-copy">
                 <h2>
-                  {repo.name}
-                  {/* Two profiles with one name are told apart by their folder. */}
-                  {config.repositories.filter((other) => other.name === repo.name).length > 1 && (
-                    <small className="muted"> · {repo.path.split('/').filter(Boolean).pop()}</small>
-                  )}
+                  {repo.name} <code title={repo.path}>{shortPath(repo.path)}</code>
                 </h2>
-                <span className="repository-card-actions">
-                  <button onClick={() => setSettingUp(repo)}>Set up with an agent</button>
-                  <button aria-label={`Edit ${repo.name}`} onClick={() => onEdit(repo)}>
-                    Edit
-                  </button>
-                </span>
-              </header>
-              <code title={repo.path}>{shortPath(repo.path)}</code>
-              <dl>
-                <div>
-                  <dt>Workspace</dt>
-                  <dd>
-                    {
-                      {
-                        worktree: 'New worktree per task',
-                        managed: 'Managed task worktree',
-                        attach: 'Attached checkout',
-                      }[repo.strategy]
-                    }
-                  </dd>
-                </div>
-                <div>
-                  <dt>Verification</dt>
-                  <dd>
-                    {repo.verificationMode === 'agent'
-                      ? 'Agent discovers checks'
-                      : `${repo.checks.length} configured ${repo.checks.length === 1 ? 'command' : 'commands'}`}
-                  </dd>
-                </div>
-                {repo.cwd && repo.cwd !== '.' && (
-                  <div>
-                    <dt>Working directory</dt>
-                    <dd>{repo.cwd}</dd>
-                  </div>
-                )}
-                {repo.setup.length > 0 && (
-                  <div>
-                    <dt>Setup</dt>
-                    <dd>
-                      {repo.setup.length} {repo.setup.length === 1 ? 'command' : 'commands'}
-                    </dd>
-                  </div>
-                )}
-              </dl>
+                <small className="overview-facts">{repositoryFacts(repo)}</small>
+              </div>
+              <span className="repository-card-actions">
+                <button className="text-button" onClick={() => setSettingUp(repo)}>
+                  Set up with an agent
+                </button>
+                <button aria-label={`Edit ${repo.name}`} onClick={() => onEdit(repo)}>
+                  Edit
+                </button>
+              </span>
             </article>
           ))}
         </div>
@@ -237,37 +131,92 @@ export function RepositoriesPage({
           </p>
         </div>
       )}
-      <section ref={panel} className="repository-discovery" aria-label="Repository discovery">
-        <div className="section-heading">
-          <div>
-            <h2>Find repositories</h2>
-            <p>Detect local Git checkouts, then choose which to add.</p>
-          </div>
-          <button disabled={mutation.busy} onClick={() => scan(true)}>
-            {mutation.busy ? 'Scanning…' : 'Scan common folders'}
-          </button>
-        </div>
+      <section className="surface repository-add" aria-label="Find or clone a repository">
+        <h2>Find or clone a repository</h2>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void clone();
+          }}
+        >
+          <Setting
+            plain
+            wide
+            label={<label htmlFor="repository-clone-url">Clone from a URL</label>}
+            hint="Uses your own Git login."
+          >
+            <input
+              id="repository-clone-url"
+              required
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+              placeholder="https://github.com/owner/repo"
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <button disabled={quick.busy || !url.trim()}>
+              {quick.busy && !adding ? 'Cloning…' : 'Clone and add'}
+            </button>
+          </Setting>
+          {(url.trim() || folder) && (
+            <Setting wide label="Clone into" hint="An absolute folder path.">
+              <input
+                aria-label="Folder to clone into"
+                value={folder}
+                onChange={(event) => setFolder(event.target.value)}
+                placeholder="~/relay-repositories"
+              />
+            </Setting>
+          )}
+        </form>
         <form
           onSubmit={(event) => {
             event.preventDefault();
             scan();
           }}
         >
-          <div className="field">
-            <label htmlFor="repository-search-folder">Search folder</label>
-            <div className="repository-scan-row">
-              <input
-                id="repository-search-folder"
-                ref={search}
-                required
-                value={root}
-                onChange={(event) => setRoot(event.target.value)}
-                placeholder="Absolute folder path"
-              />
-              <button disabled={mutation.busy}>Scan folder</button>
-            </div>
-          </div>
+          <Setting
+            plain
+            wide
+            label={<label htmlFor="repository-search-folder">Search folder</label>}
+            hint="Lists Git checkouts up to four folders deep, for you to choose from."
+          >
+            <input
+              id="repository-search-folder"
+              required
+              value={root}
+              onChange={(event) => setRoot(event.target.value)}
+              placeholder="Absolute folder path"
+            />
+            <button disabled={mutation.busy}>Scan folder</button>
+            <button
+              type="button"
+              className="text-button"
+              disabled={mutation.busy}
+              onClick={() => scan(true)}
+            >
+              {mutation.busy ? 'Scanning…' : 'Scan common folders'}
+            </button>
+          </Setting>
         </form>
+        {quick.error && <Notice>{quick.error}</Notice>}
+        {added && (
+          <p role="status" className="repository-added">
+            <strong>{added.repository.name}</strong>{' '}
+            {added.existing ? 'was already added.' : 'is ready.'}{' '}
+            {!!added.detected?.length && `Install step: ${added.detected.join(', ')}. `}
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => setSettingUp(added.repository)}
+            >
+              Set up with an agent
+            </button>{' '}
+            <button type="button" className="text-button" onClick={() => onEdit(added.repository)}>
+              Edit settings
+            </button>
+          </p>
+        )}
         {mutation.error && <Notice>{mutation.error}</Notice>}
         <div aria-live="polite">
           {mutation.busy ? (
@@ -322,11 +271,7 @@ export function RepositoriesPage({
                 </ul>
               </details>
             </>
-          ) : (
-            <p className="form-note">
-              Scans four folders deep. Build caches, dependencies and links are skipped.
-            </p>
-          )}
+          ) : null}
         </div>
       </section>
       {settingUp && (

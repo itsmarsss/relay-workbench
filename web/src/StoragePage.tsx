@@ -24,14 +24,14 @@ function TaskWorkspaces({ tasks }: { tasks: Task[] }) {
   const total = rows.reduce((sum, row) => sum + BigInt(row.size.allocatedBytes), 0n);
   if (!rows.length && !usage.measuring.length) return null;
   return (
-    <section className="storage-card">
+    <section className="surface">
       <div className="section-heading">
         <h2>Task workspaces</h2>
         {rows.length > 0 && <strong>{formatBytes(total)}</strong>}
       </div>
-      <p>
-        Source checkouts and their build output, per task. Build output is usually most of it and is
-        safe to delete once a task's work is pushed.
+      <p className="form-note">
+        Source and build output. Build output is most of it and safe to delete once the work is
+        pushed. Relay never removes these on its own.
       </p>
       <ul className="workspace-sizes">
         {rows.map(({ task, size }) => (
@@ -140,7 +140,7 @@ export function StoragePage({
       <div className="page-title">
         <div>
           <h1>Storage</h1>
-          <p>Monitor free space before it disrupts work.</p>
+          {report && <p>{report.scope}. Repositories can be on other volumes.</p>}
         </div>
         <button type="button" onClick={() => void refresh()}>
           Refresh
@@ -156,11 +156,10 @@ export function StoragePage({
       ) : (
         <>
           <div className={`storage-status storage-${report.pressure.state}`}>
-            <div>
-              <span className="eyebrow">{report.scope}</span>
-              <h2>{formatBytes(report.pressure.space.availableBytes)} free</h2>
-              <p>{report.pressure.message}</p>
-            </div>
+            <h2>
+              {formatBytes(report.pressure.space.availableBytes)} free{' '}
+              <small>of {formatBytes(report.pressure.space.totalBytes)}</small>
+            </h2>
             <strong>
               {report.pressure.state === 'critical'
                 ? 'Critical'
@@ -170,6 +169,7 @@ export function StoragePage({
                     ? 'Warnings off'
                     : 'Healthy'}
             </strong>
+            {report.pressure.state !== 'normal' && <p>{report.pressure.message}</p>}
           </div>
           <div
             className="storage-meter"
@@ -187,19 +187,9 @@ export function StoragePage({
               }}
             />
           </div>
-          <p className="form-note">
-            Bar shows free space · {formatBytes(report.pressure.space.totalBytes)} total · This
-            checks the Relay data volume; repository workspaces can be on other volumes.
-          </p>
-          <section className="storage-card">
-            <div className="page-title">
-              <div>
-                <h2>Warning thresholds</h2>
-                <p>
-                  The percentage or the minimum free space, whichever is lower, determines each
-                  threshold, so a large disk warns only when little room is left.
-                </p>
-              </div>
+          <section className="surface storage-card">
+            <div className="section-heading">
+              <h2>Warning thresholds</h2>
               {!editing && (
                 <button
                   onClick={() => {
@@ -290,18 +280,23 @@ export function StoragePage({
               </form>
             ) : (
               <dl>
-                <div>
+                <div className="setting">
                   <dt>Warning</dt>
                   <dd>{thresholdText(report.policy.warningPercent, report.policy.warningBytes)}</dd>
+                  <dd>Whichever is less, so a large disk warns only when little room is left.</dd>
                 </div>
-                <div>
+                <div className="setting">
                   <dt>Critical</dt>
                   <dd>
                     {thresholdText(report.policy.criticalPercent, report.policy.criticalBytes)}
                   </dd>
+                  <dd>
+                    Critical space blocks new workspace and agent work. Running processes keep their
+                    workspace. Cleanup requires a separate action.
+                  </dd>
                 </div>
                 {report.policy.monitoredPaths.length > 0 && (
-                  <div>
+                  <div className="setting">
                     <dt>Additional paths</dt>
                     <dd>
                       {report.policy.monitoredPaths.map((path) => (
@@ -317,9 +312,8 @@ export function StoragePage({
             )}
           </section>
           {report.policy.monitoredPaths.length > 0 && (
-            <section className="storage-card">
+            <section className="surface storage-card">
               <h2>Monitored paths</h2>
-              <p>Inspect a path to see its allocated size. Scans are read-only and bounded.</p>
               <ul className="storage-paths">
                 {report.policy.monitoredPaths.map((path, index) => {
                   const result =
@@ -365,17 +359,6 @@ export function StoragePage({
             </section>
           )}
           <TaskWorkspaces tasks={tasks} />
-          <section className="storage-card">
-            <h2>Cleanup</h2>
-            <p>
-              Relay must only clean caches it owns and can prove are inactive. External build caches
-              and worktrees are never removed automatically.
-            </p>
-            <p className="form-note">
-              Critical space blocks new workspace and agent work. Running processes keep their
-              workspace. Cleanup requires a separate action.
-            </p>
-          </section>
         </>
       )}
     </section>
