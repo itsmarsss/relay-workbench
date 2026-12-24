@@ -17,13 +17,25 @@ func coordinationPrompt(db *store.Store, id, provider string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	packet, err := json.Marshal(map[string]any{"address": address, "inbox": inbox, "notebook": notes})
+	tools := ""
+	if provider == "claude" || provider == "codex" {
+		tools = " Reach them with the Relay MCP tools agent_directory, agent_inbox and message_agent."
+	}
+	rules := "OTHER AGENTS\nYour address is " + address + ". " + agentmail.Rules + tools
+	content := map[string]any{}
+	if data, _ := json.Marshal(inbox); len(data) > len("null") {
+		content["inbox"] = inbox
+	}
+	if notes.Markdown != "" || len(notes.Links) > 0 {
+		content["notebook"] = notes
+		rules += " " + notebook.Rules
+	}
+	if len(content) == 0 {
+		return rules, nil
+	}
+	packet, err := json.Marshal(content)
 	if err != nil {
 		return "", err
 	}
-	tools := ""
-	if provider == "claude" || provider == "codex" {
-		tools = " Use Relay MCP agent_directory, agent_inbox and message_agent for relevant handoffs. Read the latest notes with read_notebook before using update_notebook. Never change a person's notes without their request."
-	}
-	return agentmail.Rules + " " + notebook.Rules + tools + "\n" + string(packet) + "\n", nil
+	return rules + "\n" + string(packet), nil
 }

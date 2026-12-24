@@ -77,9 +77,18 @@ func startVerification(ctx context.Context, task map[string]any, id string, entr
 	return session, nil
 }
 
-// verdictRules tells the verifier what the gate checks. Without them it reported success next to a
+// checkRules tell the verifier what the gate checks. Without them it reported success next to a
 // failing check it had judged unrelated, which cost a repair round that could not help.
-const verdictRules = " Return complete only if the last run of every check that is not diagnostic passed: Relay refuses it otherwise, even when the failure has nothing to do with the change. List each command once, with the exit code of its last run, and let a check finish rather than stopping it. If a check fails because of the change, return changes_requested. If it fails for a reason outside the change (it fails without the change too, or this machine lacks a tool, service or credential), return blocked, name the check and give the evidence, so a person can decide whether to waive it. Compare with the base commit in a temporary directory outside the workspace, never by switching, stashing or adding worktrees. Never mark a check that verification needs as diagnostic because it failed."
+const checkRules = `
+SUPERVISED CHECKS
+Run every check through the helper below, in this session: Relay compares your report with what the helper recorded, and results from earlier runs do not count. Copy the helper command exactly each time; "invalid verification session" means its token was copied wrong.
+- Report each command once in checks, with the exit code of its last run. Its repository, cwd, command and arguments must match the helper call character for character: copy the cwd from the workspaces below, never retype it. Let a check finish rather than stopping it. Never claim a check ran unless the helper completed it.
+- Each requirement needs its source and the index of at least one check, and every repository needs one. Put what no check covers in risks. Return an empty reuse list.
+- --purpose diagnostic marks a check that only helps you look into something. It satisfies no requirement. Never mark a check that verification needs as diagnostic because it failed.
+Your verdict:
+- complete only if the last run of every check that is not diagnostic passed. Relay refuses it otherwise, even when the failure has nothing to do with the change.
+- changes_requested if a check fails because of the change.
+- blocked if a check fails for a reason outside the change: it fails without the change too, or this machine lacks a tool, service or credential. Name the check and give the evidence, so a person can decide whether to waive it. Compare with the base commit in a temporary directory outside the workspace, never by switching, stashing or adding worktrees.`
 
 func (s *verificationSession) prompt(worker string, entries []stageWorkspace) (string, error) {
 	workspaces := make([]map[string]string, 0, len(entries))
@@ -108,13 +117,13 @@ func (s *verificationSession) prompt(worker string, entries []stageWorkspace) (s
 	}
 	mandatory := ""
 	if len(configured) > 0 {
-		mandatory = " These configured checks are mandatory; run each through the helper exactly as written, with the same command and arguments and no added flags: " + strings.Join(configured, "; ") + "."
+		mandatory = "\nThese configured checks are mandatory; run each through the helper exactly as written, with the same command and arguments and no added flags: " + strings.Join(configured, "; ") + "."
 	}
 	rejected := ""
 	if s.rejected != "" {
-		rejected = " Relay could not use the previous verification of this work: " + strings.Join(strings.Fields(s.rejected), " ") + " Avoid that this time."
+		rejected = "\nRelay could not use the previous verification of this work: " + strings.Join(strings.Fields(s.rejected), " ") + " Avoid that this time."
 	}
-	return "\nSUPERVISED VERIFICATION:\nUse this helper for every verification check. Choose checks appropriate to the touched surfaces and repository guidance; do not infer whole-repository coverage. Each reported check must exactly match its supervised repository, cwd, command, argument list and exit code. Include requirements and their check indices in the structured verification report. Diagnostic checks may be marked --purpose diagnostic and do not satisfy verification requirements. Never claim a check ran unless the helper completed it. Results from earlier attempts cannot be reused in this stage, whatever prior handoffs suggest: run every check you report through the helper in this session and return an empty verification.reuse list." + verdictRules + mandatory + rejected + "\n" + string(encoded), nil
+	return "\n" + checkRules + mandatory + rejected + "\n" + string(encoded), nil
 }
 
 func (s *verificationSession) finish(result harness.RunResult, runErr error) ([]any, error) {
