@@ -1233,6 +1233,7 @@ export function TasksPage({
       {linking && (
         <Modal
           title="Link pull request"
+          className="is-small"
           returnFocus={menuTrigger.current}
           onClose={() => {
             if (!mutation.busy) setLinking(null);
@@ -1337,6 +1338,7 @@ export function TasksPage({
       {deleting && (
         <Modal
           title="Delete task?"
+          className="is-small"
           returnFocus={menuTrigger.current}
           onClose={() => {
             if (!mutation.busy) setDeleting(null);

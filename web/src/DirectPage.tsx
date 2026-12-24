@@ -70,13 +70,7 @@ export function DirectPage({
   }
   return (
     <section className="direct-page">
-      <div>
-        <h1>Direct agent</h1>
-        <p>
-          Work in your coding agent’s own terminal. Your messages go straight to the CLI. Relay
-          keeps the workspace available and waits for you to start any workflow.
-        </p>
-      </div>
+      <h1>Direct agent</h1>
       {(projects.some((p) => !p.archived) || projectId) && (
         <div className="direct-scope">
           <Select
@@ -174,9 +168,9 @@ export function DirectPage({
                 {busy ? 'Creating…' : 'Choose agent'}
               </button>
             </div>
-            <p>
-              Creates a draft to hold your work. Choose your CLI and confirm before repository setup
-              runs. You can return to the draft later.
+            <p className="form-note">
+              Talk to your coding agent in its own terminal. Relay keeps the work as a draft and
+              asks before repository setup runs; no workflow starts.
             </p>
             {error && (
               <p role="alert" className="error">
@@ -199,24 +193,20 @@ export function DirectPage({
             }}
           />
         </div>
-        <p>Open a fresh terminal or rejoin an open one. Pause running tasks before taking over.</p>
+        <p>Pause a running task before taking over.</p>
         {hits.length ? (
-          <div className="surface">
+          <div className="quiet-list">
             {hits.slice(0, limit).map((task) => (
-              <button key={task.id} onClick={() => onTalk(task)}>
-                <Icon name="terminal" size={18} />
-                <span>
+              <button className="quiet-row" key={task.id} onClick={() => onTalk(task)}>
+                <span className="quiet-copy">
                   <strong>{task.title}</strong>
-                  <small>
-                    {task.directTerminal === 'opening'
-                      ? 'Opening terminal · '
-                      : task.directTerminal
-                        ? 'Rejoin terminal · '
-                        : ''}
-                    {taskOption(task).detail}
-                  </small>
+                  <small className="overview-facts">{taskOption(task).detail}</small>
                 </span>
-                <Icon name="arrow" size={16} />
+                {task.directTerminal && (
+                  <time>
+                    {task.directTerminal === 'opening' ? 'Opening terminal' : 'Rejoin terminal'}
+                  </time>
+                )}
               </button>
             ))}
           </div>

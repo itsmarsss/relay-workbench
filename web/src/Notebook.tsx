@@ -125,7 +125,9 @@ export function Notebook({ scope, onClose }: { scope: Scope; onClose: () => void
       <div key={link} className="notebook-url">
         <a href={url.href} target="_blank" rel="noreferrer noopener" title={link}>
           <strong>{url.host}</strong>
-          <span>{url.pathname + url.search + url.hash}</span>
+          <span>
+            <bdi>{url.pathname + url.search + url.hash}</bdi>
+          </span>
         </a>
         {!page?.readOnly && (
           <button
@@ -191,7 +193,7 @@ export function Notebook({ scope, onClose }: { scope: Scope; onClose: () => void
               ? 'This notebook is read-only.'
               : page.needsReview
                 ? 'Review imported notes before sharing them with agents.'
-                : 'You and this agent can edit these notes. Saved notes and pinned links provide context for future turns.'}
+                : 'You and the agent both edit these. Saved notes and pinned links are context for its next turns.'}
           </p>
           {changed && data.data && (
             <div className="notebook-conflict" role="alert">

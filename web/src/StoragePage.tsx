@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useWorkspaceSizes, type WorkspaceSize } from './useWorkspaceSizes';
+import { Setting } from './UI';
 import { statusLabel, type Task } from './types';
 import {
   availablePercent,
@@ -30,8 +31,8 @@ function TaskWorkspaces({ tasks }: { tasks: Task[] }) {
         {rows.length > 0 && <strong>{formatBytes(total)}</strong>}
       </div>
       <p className="form-note">
-        Source and build output. Build output is most of it and safe to delete once the work is
-        pushed. Relay never removes these on its own.
+        Source and build output. Build output is usually most of it and is safe to delete once the
+        work is pushed. Relay never removes these on its own.
       </p>
       <ul className="workspace-sizes">
         {rows.map(({ task, size }) => (
@@ -76,23 +77,21 @@ export function StoragePage({
     key: 'warningPercent' | 'criticalPercent' | 'warningGiB' | 'criticalGiB',
     units: string,
   ) => (
-    <label className="field">
-      {label}
-      <div className="number-field">
-        <input
-          type="number"
-          min={0}
-          max={units === '%' ? 100 : 8388607}
-          step={units === '%' ? 1 : 'any'}
-          required
-          value={draft?.[key] || ''}
-          onChange={(event) =>
-            setDraft((current) => (current ? { ...current, [key]: event.target.value } : current))
-          }
-        />
-        <span>{units}</span>
-      </div>
-    </label>
+    <>
+      <input
+        type="number"
+        aria-label={`${label} (${units})`}
+        min={0}
+        max={units === '%' ? 100 : 8388607}
+        step={units === '%' ? 1 : 'any'}
+        required
+        value={draft?.[key] || ''}
+        onChange={(event) =>
+          setDraft((current) => (current ? { ...current, [key]: event.target.value } : current))
+        }
+      />
+      <span>{units}</span>
+    </>
   );
   const [scans, setScans] = useState<Record<string, StorageScan>>({}),
     [scanning, setScanning] = useState<string | null>(null);
@@ -224,43 +223,49 @@ export function StoragePage({
                   }
                 }}
               >
-                <label className="check-row">
-                  <input
-                    type="checkbox"
-                    checked={draft.enabled}
-                    onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })}
-                  />
-                  Enable storage warnings
-                </label>
                 {stale && (
                   <p role="status" className="error">
                     The policy changed while you were editing. Cancel and reopen it to review the
                     latest values.
                   </p>
                 )}
-                <div className="storage-fields">
+                <Setting label="Storage warnings">
+                  <input
+                    type="checkbox"
+                    aria-label="Enable storage warnings"
+                    checked={draft.enabled}
+                    onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })}
+                  />
+                </Setting>
+                <Setting
+                  plain
+                  label="Warn below"
+                  hint="Relay warns when free space is below both. Enter 0 to leave one unset; each level needs one."
+                >
                   {field('Warn below', 'warningPercent', '%')}
+                  {field('Warn below', 'warningGiB', 'GiB')}
+                </Setting>
+                <Setting
+                  plain
+                  label="Critical below"
+                  hint="New work stops when free space is below both."
+                >
                   {field('Critical below', 'criticalPercent', '%')}
-                  {field('Minimum warning space', 'warningGiB', 'GiB')}
-                  {field('Minimum critical space', 'criticalGiB', 'GiB')}
-                </div>
-                <p className="form-note">
-                  Relay warns when free space falls below both a level's percentage and its size.
-                  Enter 0 to leave one of them unset; each level needs at least one.
-                </p>
-                <label className="field">
-                  Additional paths to monitor
+                  {field('Critical below', 'criticalGiB', 'GiB')}
+                </Setting>
+                <Setting
+                  wide
+                  label="Additional paths"
+                  hint="Relay checks these volumes before starting work, and a missing path blocks new work. It never deletes anything in them."
+                >
                   <textarea
-                    rows={4}
+                    rows={2}
+                    aria-label="Additional paths to monitor"
                     value={draft.monitoredPaths}
                     onChange={(event) => setDraft({ ...draft, monitoredPaths: event.target.value })}
                     placeholder="One absolute path per line"
                   />
-                  <span className="form-note">
-                    Relay checks these volumes before starting work. Missing paths block new work.
-                    These paths are never deleted automatically.
-                  </span>
-                </label>
+                </Setting>
                 <div className="inline-actions">
                   <button
                     type="button"

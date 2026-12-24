@@ -147,6 +147,7 @@ export function SetupList({ onlyProblems = false }: { onlyProblems?: boolean }) 
       {confirm && chosen && (
         <Modal
           title={`${chosen.label}?`}
+          className="is-small"
           onClose={() => setConfirm(null)}
           onSubmit={(event) => {
             event.preventDefault();
