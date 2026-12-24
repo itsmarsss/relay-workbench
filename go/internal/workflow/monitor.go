@@ -145,6 +145,9 @@ func (c *Coordinator) beginMonitor(id, revision, repositoryID string, plan monit
 			monitor["tool"] = "script"
 		default:
 			monitor["harness"] = provider
+			if plan.write != nil {
+				monitor["writing"] = true
+			}
 		}
 		target["publicationMonitor"] = monitor
 	}); err != nil {
