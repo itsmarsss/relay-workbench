@@ -20,6 +20,7 @@ import (
 	"relay.local/relay/internal/process"
 	"relay.local/relay/internal/projects"
 	"relay.local/relay/internal/recovery"
+	"relay.local/relay/internal/skills"
 	"relay.local/relay/internal/store"
 	"relay.local/relay/internal/tasksummary"
 	"relay.local/relay/internal/verification"
@@ -320,13 +321,15 @@ func (s *StageRunner) Run(ctx context.Context, taskID string, options StageOptio
 		if err == nil {
 			break
 		}
-		if !errors.Is(err, store.ErrTaskChanged) || retry == 5 {
+		// Context the person edited or turned off meanwhile is simply read again.
+		if !errors.Is(err, store.ErrTaskChanged) && !errors.Is(err, store.ErrMetadataChanged) || retry == 5 {
 			return err
 		}
 		// Direction is welcome right up to the start. Anything else that changed needs a fresh look.
 		if raw, task, err = s.onlyDirectionChanged(taskID, raw); err != nil {
 			return err
 		}
+		task["imageAttachments"] = images
 	}
 	expected := ""
 	if session != nil {
@@ -386,6 +389,14 @@ func (s *StageRunner) prepareStart(raw json.RawMessage, task map[string]any, tas
 	if config.Model != "" {
 		attempt["model"] = config.Model
 	}
+	// The person's writing style, custom instructions and skills (skills.go).
+	given, prompt, err := giveSkills(s.Store, task, stage, prompt, options.AgentURL != "" && provider != "pi", guards)
+	if err != nil {
+		return "", nil, err
+	}
+	if !given.Empty() {
+		attempt["givenSkills"] = given
+	}
 	if debugging {
 		attempt["role"], attempt["relation"], attempt["executionAccess"] = "debug", "Diagnosis", "host"
 		if source := text(object(task["recovery"])["sourceAttemptId"]); source != "" {
@@ -438,6 +449,9 @@ func (s *StageRunner) prepareStart(raw json.RawMessage, task map[string]any, tas
 	}
 	return prompt, func() error {
 		_, err := s.Store.CompareAndSwapWithMeta(taskID, raw, data, event, guards)
+		if err == nil {
+			given.Started(s.Store, skills.Use{RunID: id, TaskID: taskID, Stage: stage})
+		}
 		return err
 	}, nil
 }

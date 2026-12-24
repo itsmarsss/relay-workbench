@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"relay.local/relay/internal/brief"
 	"relay.local/relay/internal/harness"
+	"relay.local/relay/internal/skills"
 	"relay.local/relay/internal/store"
 	"relay.local/relay/internal/task"
 	"relay.local/relay/internal/tasksummary"
@@ -151,7 +153,10 @@ func (c *Coordinator) ForkCheckpoint(ctx context.Context, sourceID string, body 
 	if err != nil {
 		return nil, err
 	}
-	if _, err = c.store.InsertTaskWithMeta(raw, mustJSON(map[string]any{"type": "fork", "source": "relay", "summary": "Restoring a separate continuation from " + saved.Stage + ".", "sourceTaskId": sourceID, "checkpointId": saved.ID}), c.inheritedBrief(sourceID, id, saved.At)); err != nil {
+	inherited := map[string]string{}
+	maps.Copy(inherited, c.inheritedBrief(sourceID, id, saved.At))
+	maps.Copy(inherited, skills.Inherit(c.store, sourceID, id))
+	if _, err = c.store.InsertTaskWithMeta(raw, mustJSON(map[string]any{"type": "fork", "source": "relay", "summary": "Restoring a separate continuation from " + saved.Stage + ".", "sourceTaskId": sourceID, "checkpointId": saved.ID}), inherited); err != nil {
 		return nil, err
 	}
 	jobCtx, cancel := context.WithCancel(context.Background())
