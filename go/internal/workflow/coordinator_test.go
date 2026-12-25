@@ -632,6 +632,44 @@ func TestCoordinatorContinuesFromCommitsMadeOutsideRelay(t *testing.T) {
 	}
 }
 
+func TestCoordinatorFollowsABranchFastForwardedToTheMainline(t *testing.T) {
+	c, db, id, _ := coordinatorFixture(t, "exit 0")
+	if _, err := c.Start(id); err != nil {
+		t.Fatal(err)
+	}
+	waitCoordinator(t, c, id)
+	value := coordinatorTask(t, db, id)
+	root, base := text(value["workspaceRoot"]), text(value["baseCommit"])
+	source := text(object(value["repository"])["path"])
+	gitFixture(t, source, "update-ref", "refs/remotes/origin/main", base)
+	gitFixture(t, source, "stash", "-q", "--include-untracked")
+	gitFixture(t, source, "commit", "-q", "--allow-empty", "-m", "mainline moves")
+	gitFixture(t, source, "branch", "-f", "trunk")
+	runner := workspace.Runner{WorkerExecutable: c.worker, WorkerArgs: c.args, Environment: c.env}
+	mainline, err := runner.Head(context.Background(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gitFixture(t, root, "reset", "-q", "--hard")
+	gitFixture(t, root, "merge", "-q", "--ff-only", mainline)
+	// Only a local mainline has these commits: they may be the task's own, not published yet.
+	if fork, err := runner.ForkPoint(context.Background(), root, mainline); err != nil || fork != base {
+		t.Fatalf("unpublished work dropped: fork=%v want %v (%v)", fork, base, err)
+	}
+	// The remote has them too, so the branch now starts there.
+	gitFixture(t, source, "update-ref", "refs/remotes/origin/main", mainline)
+	guard, err := c.storageGuard()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = c.prepare(context.Background(), id, guard, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if value = coordinatorTask(t, db, id); text(value["workspaceHead"]) != mainline || text(value["baseCommit"]) != mainline {
+		t.Fatalf("base did not follow: head=%v base=%v want %v", value["workspaceHead"], value["baseCommit"], mainline)
+	}
+}
+
 func TestPartialWorkspaceSaysWhatToRemove(t *testing.T) {
 	root := t.TempDir()
 	entry := map[string]any{"workspaceDraft": map[string]any{"root": root}}

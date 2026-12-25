@@ -202,7 +202,13 @@ func (r Runner) ForkPoint(ctx context.Context, root, head string) (string, error
 			continue
 		}
 		base = strings.TrimSpace(base)
-		if !commitPattern.MatchString(base) || base == head {
+		if !commitPattern.MatchString(base) {
+			continue
+		}
+		// The whole branch is on this mainline. On a remote's, it was brought up to date with no
+		// commits of its own and starts here. On a local one, the task's work may have been
+		// merged there and not published, so it still counts as the task's.
+		if base == head && !strings.HasPrefix(ref, "refs/remotes/") {
 			continue
 		}
 		count, err := r.git(ctx, root, "rev-list", "--count", base+".."+head)
