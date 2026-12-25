@@ -567,8 +567,8 @@ func (c *Coordinator) publishOnce(ctx context.Context, id, repositoryID, attempt
 			if err != nil || content != text(delivery["content"]) {
 				return errors.New("accepted content changed; review it before publishing")
 			}
-			ancestor, err := inspector.IsAncestor(ctx, entry.root, text(delivery["originalHead"]), state.Head)
-			if err != nil || !ancestor {
+			kept, err := keepsAcceptedHistory(ctx, inspector, entry.root, entry.baseCommit, text(delivery["originalHead"]), state.Head)
+			if err != nil || !kept {
 				return errors.New("publication history changed; inspect it before continuing")
 			}
 			if entry.id != repositoryID && (text(delivery["status"]) != "complete" || text(delivery["commit"]) != state.Head || !state.Clean) {
@@ -763,8 +763,8 @@ func (c *Coordinator) publishOnce(ctx context.Context, id, repositoryID, attempt
 		if err != nil || same != content {
 			return errors.New("accepted content changed during publication; reverify before continuing")
 		}
-		ancestor, err := inspector.IsAncestor(ctx, active.root, state.Head, final.Head)
-		if err != nil || !ancestor {
+		kept, err := keepsAcceptedHistory(ctx, inspector, active.root, active.baseCommit, state.Head, final.Head)
+		if err != nil || !kept {
 			return errors.New("publication changed branch history; reverify before continuing")
 		}
 		if final.Head == active.baseCommit {
@@ -842,6 +842,20 @@ func noCommittedArtifacts(ctx context.Context, git workspace.Runner, root, from,
 		return errors.New("the commit includes build or cache artefacts (" + strings.Join(limitList(added, 6), ", ") + "); nothing was pushed by Relay. Remove them from the commit, then try again")
 	}
 	return nil
+}
+
+// keepsAcceptedHistory is whether head only adds to the accepted commits, or replaces the last of
+// them with one commit on the same base, as amending does. Everything below that commit is then
+// accepted history, so nothing else came in. Callers check separately that the content is the same.
+func keepsAcceptedHistory(ctx context.Context, git workspace.Runner, root, base, accepted, head string) (bool, error) {
+	if added, err := git.IsAncestor(ctx, root, accepted, head); err != nil || added {
+		return added, err
+	}
+	if based, err := git.IsAncestor(ctx, root, base, head); err != nil || !based || head == base {
+		return false, err
+	}
+	commits, total, err := git.CommitsBetween(ctx, root, accepted, head, 1)
+	return err == nil && total == 1 && len(commits) == 1 && !commits[0].Merge, err
 }
 
 func sameMessage(a, b string) bool {

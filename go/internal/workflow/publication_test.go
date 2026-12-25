@@ -97,6 +97,85 @@ func TestPublicationAgentCommitsAcceptedContentWithoutChangingSource(t *testing.
 	}
 }
 
+// The accepted work is a commit and an edit on top of it, which the agent may amend into that
+// commit: the pull request then holds exactly what was accepted. Anything else still stops.
+func TestPublicationAcceptsAnAmendedCommitOnlyWithTheSameContentAndBase(t *testing.T) {
+	const commit = "git -c user.name=Fixture -c user.email=fixture@example.invalid commit -q "
+	const amend = "git add -A\n" + commit + "--amend -m 'test: publish'\n"
+	for _, item := range []struct{ name, script, want string }{
+		{"amended", amend, ""},
+		{"other content", "echo extra >> file.txt\n" + amend, "accepted content changed"},
+		// The mainline moved by a commit that changes no file, so only the base differs.
+		{"other base", "git add -A\ntree=$(git write-tree)\nGIT_AUTHOR_NAME=F GIT_AUTHOR_EMAIL=f@example.invalid GIT_COMMITTER_NAME=F GIT_COMMITTER_EMAIL=f@example.invalid\nexport GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL\nmoved=$(git commit-tree -p HEAD^ -m upstream HEAD^^{tree})\ngit reset -q --hard $(git commit-tree -p $moved -m 'test: publish' $tree)\n", "changed branch history"},
+		{"other message", "git add -A\n" + commit + "--amend -m other\n", "commit message differs"},
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			c, db, id, _, program := acceptedPublicationFixture(t)
+			value := coordinatorTask(t, db, id)
+			root := text(value["workspaceRoot"])
+			gitFixture(t, root, "add", "-A")
+			gitFixture(t, root, "commit", "-q", "-m", "first")
+			if err := os.WriteFile(filepath.Join(root, "file.txt"), []byte("approved change\nand an edit\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			inspector := workspace.Runner{WorkerExecutable: c.worker, WorkerArgs: c.args, Environment: c.env}
+			snapshot, err := inspector.Snapshot(context.Background(), []workspace.Workspace{{RepositoryID: "repo", Root: root}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			value["verifiedFingerprint"], value["reviewedFingerprint"] = snapshot.Combined, snapshot.Combined
+			object(array(value["approvals"])[1])["fingerprint"] = snapshot.Combined
+			if err = updateWorkspace(value, "repo", func(entry map[string]any) { entry["acceptedFingerprint"] = snapshot.Combined }); err != nil {
+				t.Fatal(err)
+			}
+			saved(t, db, value)
+			accepted := strings.TrimSpace(gitOutput(t, root, "rev-parse", "HEAD"))
+			script := "#!/bin/sh\ncat >/dev/null\n" + item.script + "printf '%s\\n' '" + publicationHandoff("complete") + "'\n"
+			if err = os.WriteFile(program, []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := db.Get(id)
+			plan := PublishPlan{Branch: "team/change", CommitMessage: "test: publish", Title: "Change", Body: "Body", Base: "main", Draft: true}
+			if _, err = c.PublishConfirmed(context.Background(), id, store.TaskRevision(raw), "repo", &plan); err != nil {
+				t.Fatal(err)
+			}
+			waitCoordinator(t, c, id)
+			value = coordinatorTask(t, db, id)
+			delivery, head := object(value["delivery"]), strings.TrimSpace(gitOutput(t, root, "rev-parse", "HEAD"))
+			if head == accepted {
+				t.Fatal("the agent did not replace the commit")
+			}
+			if item.want != "" {
+				if delivery["status"] != "blocked" || !strings.Contains(text(delivery["summary"]), item.want) || object(value["publication"])["url"] != nil {
+					t.Fatalf("not stopped: %v %v", delivery["status"], delivery["summary"])
+				}
+				return
+			}
+			if delivery["status"] != "complete" || delivery["commit"] != head || object(value["publication"])["url"] != "https://code.example/team/repo/pull/7" {
+				t.Fatalf("not recorded: %v %v", delivery["status"], delivery["summary"])
+			}
+			// A publication that stopped after the agent amended can be tried again.
+			delivery["status"], delivery["commit"] = "blocked", nil
+			value["publication"] = nil
+			for _, entry := range array(value["repositories"]) {
+				object(entry)["publication"], object(entry)["delivery"] = nil, delivery
+			}
+			saved(t, db, value)
+			raw, _ = db.Get(id)
+			if err = os.WriteFile(program, []byte("#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '"+publicationHandoff("complete")+"'\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = c.PublishConfirmed(context.Background(), id, store.TaskRevision(raw), "repo", &plan); err != nil {
+				t.Fatal(err)
+			}
+			waitCoordinator(t, c, id)
+			if delivery = object(coordinatorTask(t, db, id)["delivery"]); delivery["status"] != "complete" || delivery["commit"] != head {
+				t.Fatalf("not recorded on the second try: %v %v", delivery["status"], delivery["summary"])
+			}
+		})
+	}
+}
+
 func TestPublicationDoesNotStartWhenAcceptedWorkspaceChanged(t *testing.T) {
 	c, db, id, _, program := acceptedPublicationFixture(t)
 	marker := filepath.Join(t.TempDir(), "started")
