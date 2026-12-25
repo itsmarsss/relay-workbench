@@ -194,7 +194,10 @@ func runWorkQueue(ctx context.Context, s *Server, args map[string]any) (any, str
 		if wait := object(task["waitingFor"]); wait != nil {
 			card["waitingFor"] = briefFields(wait, 260, "reason", "since")
 		}
-		need := waitingOn(task)
+		need := ""
+		if !archived(task) {
+			need = waitingOn(task)
+		}
 		if len(item.updates) > 0 {
 			card["updates"] = item.updates
 			for _, update := range item.updates {

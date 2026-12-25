@@ -420,7 +420,7 @@ func runBoard(ctx context.Context, s *Server, args map[string]any) (any, string,
 			card["placedByHand"] = true
 		}
 		byLane[lane] = append(byLane[lane], card)
-		if waitingOn(t) != "" {
+		if waitingOn(t) != "" && !archived(t) {
 			attention = append(attention, map[string]any{"id": card["id"], "title": t["title"], "status": t["status"], "column": lane, "needs": waitingOn(t)})
 		}
 	}

@@ -345,15 +345,8 @@ test('hiding finished work keeps open PRs, ongoing work, and decisions visible o
       filteredTasks(tasks, boardFilters(boardURL(view) + hash))
         .map((t) => t.id)
         .sort();
-    assert.deepEqual(show(''), [
-      'backlog',
-      'blocked',
-      'final',
-      'follow-up',
-      'manual',
-      'queued',
-      'review',
-    ]);
+    assert.deepEqual(show(''), ['backlog', 'blocked', 'follow-up', 'queued', 'review']);
+    assert.deepEqual(show('&scope=archived'), ['cancelled', 'final', 'manual', 'shipped']);
     assert.deepEqual(show('&scope=investigated'), ['investigated']);
     assert.deepEqual(show('&stage=cancelled'), ['cancelled']);
     assert.deepEqual(show('&scope=attention'), ['blocked']);
@@ -380,4 +373,28 @@ test('the unfinished preference is opt-in and bookmarks and saved views pin both
   );
   assert.deepEqual(boardFilters(presets[0]!.url, defaults), all);
   assert.deepEqual(boardFilters(presets[1]!.url), active);
+});
+
+test('archived work has its own tab and stays out of All tasks, except a live run', () => {
+  const base: Task = { id: 'open', title: 'Task', status: 'draft' };
+  const shipped = { value: 'finished', lane: 'finished' };
+  const tasks: Task[] = [
+    base,
+    { ...base, id: 'shipped', statusOverride: shipped },
+    { ...base, id: 'cancelled', statusOverride: { value: 'cancelled', lane: 'cancelled' } },
+    { ...base, id: 'live', status: 'running', statusOverride: shipped },
+  ];
+  const show = (hash: string) =>
+    filteredTasks(tasks, boardFilters(hash))
+      .map((t) => t.id)
+      .sort();
+  assert.deepEqual(show('#tasks'), ['live', 'open']);
+  assert.deepEqual(show('#tasks?scope=archived'), ['cancelled', 'shipped']);
+  assert.deepEqual(show('#tasks?scope=archived&stage=cancelled'), ['cancelled']);
+  assert.deepEqual(show('#tasks?stage=finished'), ['live', 'shipped']);
+  // Links saved when Shipped was its own tab.
+  assert.deepEqual(show('#tasks?scope=finished'), ['cancelled', 'shipped']);
+  // Saved card order still covers archived columns.
+  const ranked = tasks.map((task, boardRank) => ({ ...task, boardRank }));
+  assert.deepEqual(boardOrder(ranked), ['open', 'shipped', 'cancelled', 'live']);
 });

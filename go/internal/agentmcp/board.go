@@ -178,6 +178,12 @@ func shortIDs(tasks []map[string]any) map[string]string {
 }
 
 // waitingOn says what a card in an attention lane needs, and which tool does it.
+// archived cards were shipped or cancelled, so nothing in them waits for the person.
+func archived(task map[string]any) bool {
+	lane := taskLane(task)
+	return lane == "finished" || lane == "cancelled"
+}
+
 func waitingOn(task map[string]any) string {
 	if text(task["directTerminal"]) != "" {
 		return "A person has a direct terminal. Wait for it to close before starting work."

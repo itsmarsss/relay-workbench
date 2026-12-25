@@ -200,7 +200,8 @@ independently. A task linked to several projects counts once in the combined vie
 
 In **All tasks**, filter by project, repositories, agent, stage or ticket. Select
 **Hide finished** to reduce clutter while keeping live work, open pull requests and
-pending decisions visible. Select a specific stage to see its full results. Save a view
+pending decisions visible. Shipped and cancelled tasks are in **Archived** instead; move a
+card to either column to archive it. Select a specific stage to see its full results. Save a view
 to revisit the same filters with current results. Select up to eight tasks across filters and
 choose **Open in deck** to watch them together in a new tab. Relay keeps up to ten deck tabs.
 Your selection stays in this browser tab through task visits and reloads until you open it or

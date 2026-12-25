@@ -474,3 +474,19 @@ func (b *safeBuffer) Write(p []byte) (int, error) {
 	return b.b.Write(p)
 }
 func (b *safeBuffer) String() string { b.mu.Lock(); defer b.mu.Unlock(); return b.b.String() }
+
+func TestArchivedCardsAskForNothing(t *testing.T) {
+	merged := []any{map[string]any{"state": "merged"}}
+	for _, task := range []map[string]any{
+		{"status": "awaiting_plan", "statusOverride": map[string]any{"value": "finished", "lane": "finished"}},
+		{"status": "blocked", "statusOverride": map[string]any{"value": "cancelled", "lane": "cancelled"}},
+		{"status": "paused", "pullRequests": merged},
+	} {
+		if !archived(task) {
+			t.Errorf("still asks: %v", task)
+		}
+	}
+	if archived(map[string]any{"status": "blocked", "statusOverride": map[string]any{"value": "parked", "lane": "parked"}}) {
+		t.Error("a parked card is not archived")
+	}
+}

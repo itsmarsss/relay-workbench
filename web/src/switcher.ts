@@ -1,4 +1,4 @@
-import { taskProjects, isQueued } from './board.ts';
+import { taskProjects, isArchived, isQueued } from './board.ts';
 import { lastActivity, statusLabel, taskViews, type Task, type TaskView } from './types.ts';
 import { currentStage, repositoryNames, stageNames, ticketRef } from './presentation.ts';
 
@@ -32,7 +32,10 @@ export function projectLoad(tasks: Task[]) {
       item.total++;
       if (isQueued(task)) item.queued++;
       else if (task.currentRun?.status === 'running' || task.status === 'running') item.running++;
-      else if (['awaiting_plan', 'awaiting_final', 'blocked', 'interrupted'].includes(task.status))
+      else if (
+        !isArchived(task) &&
+        ['awaiting_plan', 'awaiting_final', 'blocked', 'interrupted'].includes(task.status)
+      )
         item.waiting++;
       groups.set(id, item);
     }

@@ -269,7 +269,7 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
   await page.getByRole('checkbox', { name: 'Empty stages', exact: true }).uncheck();
   assert.equal(await page.locator('.task-lane').count(), 1, 'Empty stages can be hidden');
   await page.getByRole('checkbox', { name: 'Empty stages', exact: true }).check();
-  assert.equal(await page.locator('.task-lane').count(), 12);
+  assert.equal(await page.locator('.task-lane').count(), 10);
   await page.reload();
   await page.getByRole('checkbox', { name: 'Empty stages', exact: true }).waitFor();
   assert.ok(await page.getByRole('checkbox', { name: 'Empty stages', exact: true }).isChecked());
@@ -398,7 +398,13 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
     'board override',
   );
   assert.equal((await (await fetch(origin + '/api/tasks/' + task.id)).json()).status, 'draft');
-  await page.goto(origin + '/#tasks?view=board');
+  // Shipped work leaves All tasks for its own tab, and a search there points to it.
+  await scopes.getByRole('button', { name: /^Archived\s*1$/ }).waitFor();
+  assert.equal(await page.locator('.task-card').count(), 0);
+  await page.getByRole('searchbox', { name: 'Search tasks' }).fill('Workspace fixture');
+  await page.getByRole('button', { name: 'Show 1 archived task', exact: true }).click();
+  await page.locator('.task-card').waitFor();
+  await page.goto(origin + '/#tasks?view=board&scope=archived');
   const cardIsVisible = () =>
     page.locator('.task-board .task-card').evaluate((card) => {
       const region = card.closest('.task-board').getBoundingClientRect(),
@@ -430,7 +436,7 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
     scrollPosition,
     'Refresh preserves page position',
   );
-  await page.goto(origin + '/#tasks?view=list');
+  await page.goto(origin + '/#tasks?view=list&scope=archived');
   await page.getByRole('button', { name: 'Actions for Workspace fixture' }).click();
   await page.getByRole('button', { name: 'Delete task' }).click();
   await page.getByRole('dialog', { name: 'Delete task?' }).waitFor();

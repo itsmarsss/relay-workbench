@@ -16,6 +16,8 @@ import {
   taskProjects,
   filteredTasks,
   taskScopes,
+  archivedLanes,
+  isArchived,
   inTaskScope,
   inTaskView,
   foldedLanes,
@@ -301,18 +303,23 @@ export function TasksPage({
     () =>
       filteredTasks(
         tasks,
-        { ...filters, scope: 'all', hideFinished: false },
+        { ...filters, scope: 'every', hideFinished: false },
         filters.layout === 'board',
       ),
     [tasks, filters],
   );
   const allView = { ...filters, scope: 'all' };
-  const allRows = filters.hideFinished
-    ? narrowed.filter((task) => inTaskView(task, allView))
-    : narrowed;
+  const allRows = narrowed.filter((task) => inTaskView(task, allView));
   const visible =
     filters.scope === 'all' ? allRows : narrowed.filter((task) => inTaskScope(task, filters.scope));
-  const hiddenCount = filters.scope === 'all' ? narrowed.length - allRows.length : 0;
+  const archivedMatches = narrowed.filter(isArchived).length;
+  const plainAll = filters.scope === 'all' && !filters.stage;
+  const hiddenCount = plainAll ? narrowed.length - archivedMatches - allRows.length : 0;
+  // A search that only an archived task answers should say where it is.
+  const archivedHits = plainAll && filters.query.trim() ? archivedMatches : 0;
+  const total = filters.stage
+    ? tasks.length
+    : tasks.filter((task) => isArchived(task) === (filters.scope === 'archived')).length;
   const filterCount = [
     filters.repositories.length,
     filters.agent,
@@ -360,7 +367,14 @@ export function TasksPage({
     );
   const populated = columns.filter(([lane]) => visible.some((task) => taskLane(task) === lane));
   // The board never reflows mid-drag; every stage stays reachable from the dock instead.
-  const lanes = filters.showEmpty || tasks.length === 0 ? columns : populated;
+  const lanes =
+    filters.showEmpty || tasks.length === 0
+      ? columns.filter(
+          (column) =>
+            archivedLanes.includes(column[0]) === (filters.scope === 'archived') ||
+            populated.includes(column),
+        )
+      : populated;
   const dragged = tasks.find((task) => task.id === dragging);
   // Zones only claim the highlight; the page clears it once the pointer is over none of them,
   // so crossing a zone's own children never flickers.
@@ -854,11 +868,16 @@ export function TasksPage({
       )}
       <div className="task-results-toolbar">
         <p role="status">
-          {loading ? 'Loading tasks…' : `${visible.length} of ${tasks.length} tasks`}
+          {loading ? 'Loading tasks…' : `${visible.length} of ${total} tasks`}
           {!loading && !!hiddenCount && (
             <span className="sr-only"> · {hiddenCount} finished tasks hidden</span>
           )}
         </p>
+        {!loading && !!archivedHits && !!visible.length && (
+          <button className="text-button" onClick={() => filter({ scope: 'archived' })}>
+            {archivedHits} more in Archived
+          </button>
+        )}
         {onOpenDeck && !!available.length && !!room && (
           <button
             className="text-button"
@@ -895,7 +914,7 @@ export function TasksPage({
           {filters.scope === 'all' && !filters.stage && (
             <label
               className="inline"
-              title="Hide accepted, investigated, shipped and cancelled tasks. Open pull requests, live runs and pending decisions stay visible."
+              title="Hide accepted and investigated tasks. Open pull requests, live runs and pending decisions stay visible."
             >
               <input
                 type="checkbox"
@@ -970,6 +989,13 @@ export function TasksPage({
           <button className="primary" onClick={onCreate}>
             <Icon name="plus" size={16} />
             Create task
+          </button>
+        </div>
+      ) : archivedHits > 0 && !visible.length ? (
+        <div className="empty-state">
+          <h2>Only archived tasks match</h2>
+          <button onClick={() => filter({ scope: 'archived' })}>
+            Show {archivedHits} archived {archivedHits === 1 ? 'task' : 'tasks'}
           </button>
         </div>
       ) : hiddenCount > 0 && !visible.length ? (

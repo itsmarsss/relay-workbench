@@ -38,3 +38,12 @@ test('project workload counts shared work once per project and ignores cosmetic 
   );
   assert.equal(groups[1]?.total, 1);
 });
+test('archived work does not count as waiting', () => {
+  const parked = { ...task, status: 'blocked', statusOverride: null, currentRun: undefined };
+  const archived = {
+    ...parked,
+    id: 'b',
+    statusOverride: { value: 'cancelled', lane: 'cancelled' },
+  };
+  assert.equal(projectLoad([parked, archived])[0]?.waiting, 1);
+});

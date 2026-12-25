@@ -97,7 +97,12 @@ export function boardFilters(
     layout: ['board', 'list'].includes(q.get('view') || '')
       ? (q.get('view') as 'board' | 'list')
       : defaults.layout || 'list',
-    scope: taskScopes.some(([id]) => id === q.get('scope')) ? q.get('scope')! : 'all',
+    // Links saved when Shipped was its own tab open Archived.
+    scope: taskScopes.some(([id]) => id === q.get('scope'))
+      ? q.get('scope')!
+      : q.get('scope') === 'finished'
+        ? 'archived'
+        : 'all',
     stage: columns.some(([id]) => id === q.get('stage')) ? q.get('stage')! : '',
     sort: ['priority', 'recent', 'title'].includes(q.get('sort') || '')
       ? q.get('sort')!
@@ -171,16 +176,25 @@ export const taskScopes = [
   ['parked', 'Parked'],
   ['investigated', 'Investigated'],
   ['done', 'Accepted'],
-  ['finished', 'Shipped'],
+  ['archived', 'Archived'],
 ] as const;
 
 export const isQueued = (task: Task) =>
   !!task.waitingFor || task.status === 'queued' || task.currentRun?.status === 'queued';
 
-export function inTaskScope(task: Task, scope: string) {
+// Shipped and cancelled work is archived: it has its own tab and stays out of every other view.
+// A live run is never archived, wherever its card was moved.
+export const archivedLanes: readonly string[] = ['finished', 'cancelled'];
+export const isArchived = (task: Task) =>
+  archivedLanes.includes(taskLane(task)) && !inTaskScope(task, 'active');
+
+// 'every' is internal: it spans All tasks and Archived, for counts and saved card order.
+export function inTaskScope(task: Task, scope: string): boolean {
+  if (scope === 'archived') return isArchived(task);
+  if (scope === 'all') return !isArchived(task);
   const lane = taskLane(task);
   return (
-    scope === 'all' ||
+    scope === 'every' ||
     (scope === 'attention'
       ? ['approach', 'final', 'attention'].includes(lane)
       : scope === 'active'
@@ -196,10 +210,13 @@ export function inTaskView(
   task: Task,
   filters: Pick<BoardFilters, 'scope' | 'stage' | 'hideFinished'>,
 ) {
+  // Asking for a stage by name opens it from All tasks, archived or not.
+  if (filters.stage && taskLane(task) !== filters.stage) return false;
+  if (filters.stage && filters.scope === 'all') return true;
   if (!inTaskScope(task, filters.scope)) return false;
-  if (filters.stage) return taskLane(task) === filters.stage;
+  if (filters.stage) return true;
   if (!filters.hideFinished || filters.scope !== 'all') return true;
-  if (!['investigated', 'done', 'finished', 'cancelled'].includes(taskLane(task))) return true;
+  if (!['investigated', 'done'].includes(taskLane(task))) return true;
   return (
     inTaskScope(task, 'active') ||
     ['awaiting_plan', 'awaiting_final', 'manual'].includes(task.status) ||
@@ -267,7 +284,7 @@ export function filteredTasks(
       );
     });
 }
-const everything = { ...boardFilters(''), layout: 'board' as const };
+const everything = { ...boardFilters(''), layout: 'board' as const, scope: 'every' };
 // Ids of the cards the user has placed, in the order they hold on the board.
 export const boardOrder = (tasks: Task[]) =>
   filteredTasks(tasks, everything, true)
