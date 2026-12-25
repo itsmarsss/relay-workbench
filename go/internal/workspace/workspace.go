@@ -71,7 +71,7 @@ func (r Runner) git(ctx context.Context, cwd string, args ...string) (string, er
 		if detail == "" {
 			detail = strings.TrimSpace(result.Stdout)
 		}
-		return "", fmt.Errorf("git %s failed: %s", args[0], detail)
+		return "", r.explain(ctx, cwd, fmt.Errorf("git %s failed: %s", args[0], detail))
 	}
 	if !utf8.ValidString(result.Stdout) {
 		return "", errors.New("git output is not valid UTF-8")
@@ -90,7 +90,7 @@ func (r Runner) gitInto(ctx context.Context, cwd string, sink io.Writer, args ..
 		return fmt.Errorf("git %s in %s: %w", args[0], cwd, err)
 	}
 	if result.ExitCode != 0 {
-		return fmt.Errorf("git %s failed: %s", args[0], strings.TrimSpace(result.Stderr))
+		return r.explain(ctx, cwd, fmt.Errorf("git %s failed: %s", args[0], strings.TrimSpace(result.Stderr)))
 	}
 	return nil
 }
@@ -108,7 +108,7 @@ func (r Runner) Inspect(ctx context.Context, profile Profile) (Info, error) {
 	}
 	root, err := filepath.EvalSymlinks(strings.TrimSpace(output))
 	if err != nil {
-		return Info{}, err
+		return Info{}, r.explain(ctx, path, err)
 	}
 	cwd := profile.Cwd
 	if cwd == "" {
@@ -122,7 +122,7 @@ func (r Runner) Inspect(ctx context.Context, profile Profile) (Info, error) {
 		return Info{}, err
 	}
 	if !within(root, cwd) {
-		return Info{}, errors.New("working directory must be inside the repository")
+		return Info{}, r.explain(ctx, path, errors.New("working directory must be inside the repository"))
 	}
 	rel, err := filepath.Rel(root, cwd)
 	if err != nil {

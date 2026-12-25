@@ -416,6 +416,17 @@ func Execute(ctx context.Context, request RunRequest) (RunResult, error) {
 	if request.Debug {
 		executionStage = "investigate"
 	}
+	// Settings that every checkout of a repository shares must be the same after the run. An
+	// inspector that does not read them (in tests) has none to compare.
+	shared, _ := request.Inspector.(interface {
+		GitSettings(context.Context, []workspace.Workspace) (workspace.GitSettings, error)
+	})
+	var settings workspace.GitSettings
+	if shared != nil {
+		if settings, err = shared.GitSettings(ctx, request.Workspaces); err != nil {
+			return RunResult{}, err
+		}
+	}
 	var result RunResult
 	err = request.Store.WithOwnership(func(stateRoot string, verify func() error) error {
 		guard, guardErr := workspace.GuardedRunExpected(ctx, request.Lease, request.TaskID, request.Workspaces, mode, request.ActiveRepositoryID, request.Admission, request.Inspector, request.ExpectedBefore, func(runCtx context.Context) error {
@@ -627,6 +638,16 @@ func Execute(ctx context.Context, request RunRequest) (RunResult, error) {
 			return nil
 		})
 		result.Guard = guard
+		if shared != nil && ctx.Err() == nil {
+			// This comes before what else went wrong, which it probably caused.
+			after, err := shared.GitSettings(ctx, request.Workspaces)
+			if err == nil {
+				err = settings.Changed(after)
+			}
+			if err != nil {
+				return err
+			}
+		}
 		return guardErr
 	})
 	if err != nil {

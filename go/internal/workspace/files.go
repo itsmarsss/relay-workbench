@@ -41,7 +41,7 @@ func (r Runner) RunGit(ctx context.Context, root string, args []string, input []
 		return "", err
 	}
 	if result.ExitCode != 0 {
-		return "", fmt.Errorf("git %s failed: %s", args[0], strings.TrimSpace(result.Stderr))
+		return "", r.explain(ctx, root, fmt.Errorf("git %s failed: %s", args[0], strings.TrimSpace(result.Stderr)))
 	}
 	return result.Stdout, nil
 }

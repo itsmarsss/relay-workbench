@@ -528,7 +528,12 @@ func (s *StageRunner) finish(taskID, attemptID, stage, provider string, count, c
 				}
 			}
 			var failure *verification.ValidationError
-			if stage == "verify" && base != nil && errors.As(attemptErr, &failure) && failure.Code == "VERIFICATION_CHECK_FAILED" {
+			var settings *workspace.GitSettingsError
+			if errors.As(attemptErr, &settings) {
+				// Another run, or a debugger, cannot help until a person has put the settings back.
+				attempt["error"] = settings.Error()
+				task["status"], task["error"] = "blocked", settings.Error()
+			} else if stage == "verify" && base != nil && errors.As(attemptErr, &failure) && failure.Code == "VERIFICATION_CHECK_FAILED" {
 				summary, decision := baseFailureDecision(task, attemptID, base)
 				task["status"], task["error"], task["blockerDecision"] = "blocked", summary, decision
 			} else if stage == "verify" && errors.As(attemptErr, &failure) && failure.Code == "VERIFICATION_CHECK_FAILED" {

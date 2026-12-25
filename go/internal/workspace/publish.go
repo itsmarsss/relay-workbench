@@ -246,7 +246,7 @@ func (r Runner) stepInput(ctx context.Context, root string, input []byte, args .
 		return "", fmt.Errorf("git %s in %s: %w", args[0], root, err)
 	}
 	if result.ExitCode != 0 {
-		return "", stepError(args, result)
+		return "", r.explain(ctx, root, stepError(args, result))
 	}
 	return result.Stdout, nil
 }

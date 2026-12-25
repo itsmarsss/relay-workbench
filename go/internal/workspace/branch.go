@@ -58,7 +58,7 @@ func (r Runner) step(ctx context.Context, root string, args ...string) (string, 
 		return "", err
 	}
 	if result.ExitCode != 0 {
-		return "", stepError(args, result)
+		return "", r.explain(ctx, root, stepError(args, result))
 	}
 	return result.Stdout, nil
 }

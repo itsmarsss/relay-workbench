@@ -48,6 +48,14 @@ Editing prepared task requirements revokes the selected approach and Auto delega
 
 Each task checkout has one writer at a time (a stage, publication, a terminal, an operator turn that edits), across Go processes too; tasks in separate worktrees of one repository run in parallel up to the concurrency setting. State the worktrees share (adding or removing a worktree, checkpoint refs, fetch, push) changes only under a short, queued repository lock. Accepting, approving, pausing and resolving a blocker never wait on another task. A queued task reports what it waits for (an agent slot, its checkout, the repository lock) in `waitingFor`, and `/api/health` reports agents holding a slot as `running` and waiting jobs as `queued`.
 
+### Shared Git settings
+
+All checkouts of a repository share one Git config file, and a plain copy of a task checkout still points at it. A test suite that sets up Git in such a copy can break every checkout.
+
+- **Prevention.** Agents are told to keep Git out of plain copies. New task worktrees use a relative `.git` pointer, so Git usually refuses to run in a copy placed elsewhere. It can still work when the copy sits at a depth where the relative path leads to the repository.
+- **Detection.** Relay compares `core.worktree`, `core.bare`, `core.hooksPath`, `core.fsmonitor` and `core.sshCommand` before and after every agent run. A change blocks the task and names the file, the setting, both values and the command that undoes it. Any task whose Git command fails because of `core.worktree` or `core.bare` names that cause too.
+- **Repair.** Relay never edits the config. Run the command, then resume the task.
+
 ## Pull request checks
 
 Scheduled checks never start an agent to read a pull request. `gh` repositories are read with `gh`. Every other repository uses a status script, one per repository, kept in the `status-script:<repositoryId>` metadata record.

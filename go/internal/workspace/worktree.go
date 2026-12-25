@@ -138,6 +138,7 @@ func (r Runner) createOwned(ctx context.Context, area *WorktreeArea, profile Pro
 	if _, err = r.git(ctx, info.Root, "worktree", "add", "-b", draft.Branch, draft.Root, draft.BaseCommit); err != nil {
 		return draft, &WorktreeError{draft, err}
 	}
+	detachCopies(draft.Root)
 	target, err := r.Inspect(ctx, Profile{Path: draft.Root, Cwd: info.RelativeCwd})
 	if err != nil {
 		return draft, &WorktreeError{draft, err}
