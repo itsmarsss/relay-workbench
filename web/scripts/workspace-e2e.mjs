@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import net from 'node:net';
 import { chromium } from 'playwright';
+// Relay does not trust programs in a shared temporary folder, which is what tmpdir() is on Linux.
+const tools = await mkdtemp(join(import.meta.dirname, '../node_modules/.relay-e2e-tools-'));
 const directory = await mkdtemp(join(tmpdir(), 'relay-workspace-e2e-')),
   root = resolve('..'),
   binary = join(directory, 'relay-go');
@@ -127,15 +129,14 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
     { mode: 0o700 },
   );
   // A program Relay has no rules for.
-  await mkdir(join(directory, 'bin'));
-  await writeFile(join(directory, 'bin', 'fixturetool'), '#!/bin/sh\n', { mode: 0o700 });
+  await writeFile(join(tools, 'fixturetool'), '#!/bin/sh\n', { mode: 0o700 });
   server = spawn(
     binary,
     ['--data-dir', join(directory, 'state'), '--web-dir', resolve('dist'), '--port', String(port)],
     {
       cwd: root,
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, PATH: join(directory, 'bin') + ':' + process.env.PATH },
+      env: { ...process.env, PATH: tools + ':' + process.env.PATH },
     },
   );
   for (const stream of [server.stdout, server.stderr]) stream.on('data', (d) => (output += d));
@@ -957,4 +958,5 @@ let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{
     await new Promise((r) => server.once('exit', r));
   }
   await rm(directory, { recursive: true, force: true });
+  await rm(tools, { recursive: true, force: true });
 }
