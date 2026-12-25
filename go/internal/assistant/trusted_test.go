@@ -141,7 +141,35 @@ func fakeProgram(t *testing.T, path string) {
 	}
 }
 
+// Tests keep their stand-in programs in the system's temporary folder, which on Linux is one of the
+// shared ones. Only a folder of the test's own counts as shared here.
+func ownTemporary(t *testing.T) string {
+	t.Helper()
+	shared, before := t.TempDir(), sharedTemporary
+	real, err := filepath.EvalSymlinks(shared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sharedTemporary = []string{shared, real}
+	t.Cleanup(func() { sharedTemporary = before })
+	return shared
+}
+
+func TestProgramsInSharedTemporaryFoldersAreNotTrusted(t *testing.T) {
+	for _, path := range []string{"/tmp/bin/tool", "/private/tmp/tool", "/var/tmp/x/tool"} {
+		if !temporary(path) {
+			t.Errorf("%s counts as installed", path)
+		}
+	}
+	bin := filepath.Join(ownTemporary(t), "bin")
+	fakeProgram(t, filepath.Join(bin, "tool"))
+	if installed(bin, gitRepo(t))("tool") {
+		t.Fatal("trusted a program from a shared temporary folder")
+	}
+}
+
 func TestInstalledSkipsLookAlikes(t *testing.T) {
+	ownTemporary(t)
 	home, repo := t.TempDir(), gitRepo(t)
 	bin, local := filepath.Join(home, "bin"), filepath.Join(repo, "bin")
 	fakeProgram(t, filepath.Join(bin, "tool"))
@@ -169,6 +197,7 @@ func TestInstalledSkipsLookAlikes(t *testing.T) {
 
 func trustFixture(t *testing.T) (*Service, Chat, string) {
 	t.Helper()
+	ownTemporary(t)
 	s, _, _ := fixture(t)
 	bin := filepath.Join(t.TempDir(), "bin")
 	fakeProgram(t, filepath.Join(bin, "tool"))

@@ -169,8 +169,11 @@ func (s *Service) setUnfamiliar(on bool) error {
 	return err
 }
 
+// sharedTemporary are folders any program can write to, so a program found there is not trusted.
+var sharedTemporary = []string{"/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"}
+
 func temporary(path string) bool {
-	for _, dir := range []string{"/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"} {
+	for _, dir := range sharedTemporary {
 		if within(dir, path) {
 			return true
 		}
