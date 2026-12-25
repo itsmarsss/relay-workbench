@@ -221,7 +221,7 @@ func (launch *taskAgentLaunch) prompt(db *store.Store, value, entry map[string]a
 	if err != nil || len(data) > 512*1024 {
 		return nil, errors.New("task agent context is invalid or too large")
 	}
-	instructions := "You are the interactive Claude agent for one Relay task. Wait for the person to direct you. Preserve existing work. Relay runs no workflow stages on this task while this terminal is open. " + harness.NoSelfCredit + "\n" + harness.WritingStyle + "\n" +
+	instructions := "You are the interactive Claude agent for one Relay task. Wait for the person to direct you. Preserve existing work. Relay runs no workflow stages on this task while this terminal is open. " + harness.NoSelfCredit + "\n" + harness.GitRules + "\n" + harness.WritingStyle + "\n" +
 		"Use Relay MCP agent_directory to find available addresses, agent_inbox to check for messages and message_agent to ask or reply to task:<taskId>, project:<projectId> or relay. " + agentmail.Rules + "\n" +
 		"The brief is the shared account of this task that the person and later agents read. Call update_brief when the person decides something, an approach is ruled out or the state changes. They will not read this terminal again.\n" +
 		"Use read_notebook and update_notebook for this task's notebook. " + notebook.Rules + "\n" +

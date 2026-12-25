@@ -136,9 +136,10 @@ func TestExecuteStreamsAndPreservesValidatedArtifacts(t *testing.T) {
 			t.Fatalf("artifact mode %s", info.Mode())
 		}
 	}
-	// Every agent is told not to credit itself, ahead of the task's own text.
+	// Every agent is told not to credit itself and to keep Git out of plain copies, ahead of the
+	// task's own text.
 	prompt, err := os.ReadFile(filepath.Join(result.ArtifactDirectory, "prompt.txt"))
-	if err != nil || !strings.HasPrefix(string(prompt), NoSelfCredit) || !strings.Contains(string(prompt), "untrusted ticket text") {
+	if err != nil || !strings.HasPrefix(string(prompt), NoSelfCredit+"\n"+GitRules) || !strings.Contains(string(prompt), "untrusted ticket text") {
 		t.Fatalf("prompt %q, %v", prompt, err)
 	}
 }
