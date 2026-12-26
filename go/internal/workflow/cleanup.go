@@ -72,12 +72,14 @@ func (c *Coordinator) Cleanup(ctx context.Context, id string, body map[string]an
 		c.mu.Unlock()
 		return nil, err
 	}
-	// Either Relay saw the work through to acceptance, or its pull requests have merged.
+	// Either Relay saw the work through to acceptance, its pull requests have merged, or it was an
+	// investigation, which ends with findings and has nothing to accept or publish.
 	accepted := harness.HasFinalApproval(value) && (value["status"] == "completed" || value["status"] == "finished")
 	merged := allPullRequestsMerged(value)
-	if status := text(value["status"]); value["demo"] == true || status == "running" || status == "queued" || status == "manual" || (!accepted && !merged) {
+	investigated := value["preset"] == "investigate" && value["stage"] == "investigate" && value["status"] == "completed"
+	if status := text(value["status"]); value["demo"] == true || status == "running" || status == "queued" || status == "manual" || (!accepted && !merged && !investigated) {
 		c.mu.Unlock()
-		return nil, errors.New("cleanup needs an accepted task, or one whose pull requests have all merged")
+		return nil, errors.New("cleanup needs an accepted task, a finished investigation, or one whose pull requests have all merged")
 	}
 	config, err := (task.ConfigurationService{Store: c.store}).Read()
 	if err != nil {
@@ -95,7 +97,7 @@ func (c *Coordinator) Cleanup(ctx context.Context, id string, body map[string]an
 		return nil, err
 	}
 	for _, entry := range entries {
-		if !merged && text(object(entry["publication"])["url"]) == "" {
+		if !merged && !investigated && text(object(entry["publication"])["url"]) == "" {
 			c.mu.Unlock()
 			return nil, errors.New("publish every repository before cleaning up")
 		}

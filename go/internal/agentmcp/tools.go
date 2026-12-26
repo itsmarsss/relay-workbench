@@ -323,7 +323,7 @@ func definitions() []Tool {
 			Description: "Create a fresh draft from a read-only task imported from another Relay.",
 			Schema:      schema(with(map[string]any{}, true), "taskId")},
 		{Name: "cleanup_workspace", Destructive: true, Run: runCleanup,
-			Description: "Remove an accepted (or fully merged) task's worktrees and local branches. Local changes block it. includeIgnored also removes ignored files such as build output.",
+			Description: "Remove the worktrees of an accepted or fully merged task, or a finished investigation. Branches stay. Local changes block it. includeIgnored also removes ignored files such as build output.",
 			Schema:      schema(with(map[string]any{"includeIgnored": boolean("Also remove ignored files.")}, true), "taskId")},
 		{Name: "set_board_lane", Run: runLane,
 			Description: "Move a card to a board column without changing its workflow (a board note, as dragging a card does), or back to its automatic column with lane automatic.",

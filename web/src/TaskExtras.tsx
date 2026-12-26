@@ -961,7 +961,7 @@ export function CleanupDialog({ task, onClose }: { task: FullTask; onClose: () =
   const [includeIgnored, setIncludeIgnored] = useState(false);
   return (
     <Modal
-      title="Remove published worktrees?"
+      title="Remove clean worktrees?"
       onClose={() => {
         if (!mutation.busy) onClose();
       }}
@@ -987,8 +987,9 @@ export function CleanupDialog({ task, onClose }: { task: FullTask; onClose: () =
       }
     >
       <p>
-        Removes this instance’s clean worktrees after every repository is published. Branches, pull
-        requests and checkpoints stay available. Continue from a checkpoint to work again.
+        Removes this task’s clean worktrees once its work is published or its investigation is
+        finished. Branches, pull requests, findings and checkpoints stay available. Continue from a
+        checkpoint to work again.
       </p>
       <label className="check-row">
         <input

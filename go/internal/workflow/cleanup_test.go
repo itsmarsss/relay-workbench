@@ -155,3 +155,39 @@ func TestMergedTaskCleansManagedCheckoutWithItsCommand(t *testing.T) {
 		t.Fatalf("cleanup not recorded: %#v", value["workspaceCleanup"])
 	}
 }
+
+// An investigation ends with findings, not an accepted change, and its clean checkout can go too.
+func TestFinishedInvestigationCanBeCleanedUp(t *testing.T) {
+	c, db, id, _, _ := acceptedPublicationFixture(t)
+	value := coordinatorTask(t, db, id)
+	root := text(value["workspaceRoot"])
+	value["preset"], value["stage"], value["status"], value["approvals"] = "investigate", "investigate", "paused", []any{}
+	saved(t, db, value)
+	cleanup := func() error {
+		body := revisionBody(t, db, id)
+		body["includeIgnored"] = false
+		_, err := c.Cleanup(context.Background(), id, body)
+		return err
+	}
+	if err := cleanup(); err == nil || !strings.Contains(err.Error(), "finished investigation") {
+		t.Fatalf("unfinished investigation: %v", err)
+	}
+	value = coordinatorTask(t, db, id)
+	value["status"] = "completed"
+	saved(t, db, value)
+	// Something left in the checkout still blocks it.
+	if err := cleanup(); err == nil {
+		t.Fatal("investigation with local changes cleaned")
+	}
+	gitFixture(t, root, "add", "-A")
+	gitFixture(t, root, "reset", "-q", "--hard")
+	if err := cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Fatal("worktree retained")
+	}
+	if value = coordinatorTask(t, db, id); object(value["workspaceCleanup"])["status"] != "removed" {
+		t.Fatal("cleanup state missing")
+	}
+}
