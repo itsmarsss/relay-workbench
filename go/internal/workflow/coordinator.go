@@ -1915,6 +1915,10 @@ func (c *Coordinator) setup(ctx context.Context, id string, guard storage.Guard,
 					_, eventErr := c.store.Event(id, event)
 					return eventErr
 				}})
+				if errors.Is(runErr, process.ErrOutputLimit) || errors.Is(runErr, process.ErrOutputBackpressure) {
+					// Stopped for printing too much, not for anything it did: it can run again.
+					return setupTooNoisy(name, text(command["command"]), args)
+				}
 				if runErr != nil {
 					return runErr
 				}
@@ -1996,6 +2000,15 @@ func setupFailure(repository, command string, args []string, code int, output st
 		return &setupError{fmt.Sprintf("Setup for %s could not run %s: command not found. If it moved (a toolchain update can replace a versioned path), point the repository's setup at the command by name or its new path", repository, command), details}
 	}
 	return &setupError{fmt.Sprintf("Setup for %s failed: `%s` exited %d", repository, line, code), details}
+}
+
+// setupTooNoisy explains a setup command stopped for printing more than Relay can record.
+func setupTooNoisy(repository, command string, args []string) error {
+	failure := setupFailure(repository, command, args, 1, "").(*setupError)
+	line := text(failure.details["command"])
+	failure.message = fmt.Sprintf("Setup for %s stopped: `%s` printed more output than Relay can record. Make it quieter (a -q or --quiet option, say), or resume to run it again", repository, line)
+	failure.details["output"] = "Stopped: too much output."
+	return failure
 }
 
 // setupFailed records a setup command that failed on its own, so an explicit resume can run setup

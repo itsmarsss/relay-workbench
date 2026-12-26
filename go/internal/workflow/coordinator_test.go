@@ -361,6 +361,36 @@ func TestCoordinatorRetriesFailedSetupOnResume(t *testing.T) {
 	}
 }
 
+// A setup command that floods its output is stopped, says why, and can run again.
+func TestCoordinatorRetriesNoisySetupOnResume(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "flooded-once")
+	c, db, id, _ := coordinatorFixture(t, "cat >/dev/null\nprintf '%s\\n' '"+stageFinal()+"'")
+	c.env["RELAY_SETUP_MARKER"] = marker
+	value := coordinatorTask(t, db, id)
+	setup := []any{map[string]any{"command": "/bin/sh", "args": []any{"-c", `if [ ! -e "$RELAY_SETUP_MARKER" ]; then touch "$RELAY_SETUP_MARKER"; yes flood | head -c 12000000; fi`}}}
+	object(value["repository"])["setup"] = setup
+	object(object(array(value["repositories"])[0])["repository"])["setup"] = setup
+	body, _ := json.Marshal(value)
+	if err := db.Save(body, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Start(id); err != nil {
+		t.Fatal(err)
+	}
+	waitCoordinator(t, c, id)
+	value = coordinatorTask(t, db, id)
+	if value["status"] != "blocked" || value["setupRunning"] != nil || !strings.Contains(text(value["error"]), "printed more output than Relay can record") {
+		t.Fatalf("noisy setup was not explained: %v %v", value["status"], value["error"])
+	}
+	if _, err := c.Resume(id); err != nil {
+		t.Fatalf("noisy setup could not be retried: %v", err)
+	}
+	waitCoordinator(t, c, id)
+	if value = coordinatorTask(t, db, id); value["status"] != "awaiting_plan" || value["setupCompleted"] != true {
+		t.Fatalf("retried setup did not continue: %v %v", value["status"], value["error"])
+	}
+}
+
 // A preparation that failed before leaving a checkout starts again; one that left files does not.
 func TestCoordinatorRetriesPreparationThatLeftNothing(t *testing.T) {
 	c, db, id, source := coordinatorFixture(t, "cat >/dev/null\nprintf '%s\\n' '"+stageFinal()+"'")
