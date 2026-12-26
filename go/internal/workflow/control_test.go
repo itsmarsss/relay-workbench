@@ -279,3 +279,30 @@ func TestPullRequestLinksAreBoardNotesThatLeaveWorkflowGatesAlone(t *testing.T) 
 		t.Fatal("link saved beside a tracked pull request")
 	}
 }
+
+// Editing one field of a draft leaves the repository settings chosen for that task alone.
+func TestEditKeepsTaskRepositorySettings(t *testing.T) {
+	c, db, id, _ := coordinatorFixture(t, "exit 1")
+	command := func(line string) []any {
+		return []any{map[string]any{"command": "/bin/sh", "args": []any{"-c", line}}}
+	}
+	edit := func(body map[string]any) map[string]any {
+		t.Helper()
+		body["taskRevision"] = revisionBody(t, db, id)["taskRevision"]
+		if _, err := c.Control(context.Background(), id, "edit", body); err != nil {
+			t.Fatal(err)
+		}
+		return object(object(array(coordinatorTask(t, db, id)["repositories"])[0])["repository"])
+	}
+	setup := func(repository map[string]any) string {
+		return text(array(object(array(repository["setup"])[0])["args"])[1])
+	}
+	edit(map[string]any{"repositorySettings": []any{map[string]any{"id": "repo", "setup": command("own"), "instructions": "Only here"}}})
+	repository := edit(map[string]any{"description": "Changed later"})
+	if setup(repository) != "own" || repository["instructions"] != "Only here" {
+		t.Fatalf("editing the description reset the settings: %v", repository)
+	}
+	if repository = edit(map[string]any{"repositorySettings": []any{map[string]any{"id": "repo", "setup": command("newer")}}}); setup(repository) != "newer" {
+		t.Fatalf("new settings were not applied: %v", repository)
+	}
+}

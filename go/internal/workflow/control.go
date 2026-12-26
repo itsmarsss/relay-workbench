@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -235,6 +236,10 @@ func (c *Coordinator) control(ctx context.Context, id, operation string, body ma
 				return nil, errors.New("repository scope is fixed once a workspace exists; create a continuation instead")
 			}
 			draft[key] = item
+		}
+		if _, given := body["repositorySettings"]; !given && !hasWorkspace && value["demo"] != true {
+			// The task's own setup, checks and instructions outlive an edit to something else.
+			draft["repositorySettings"] = keptSettings(entries, array(draft["repositoryIds"]))
 		}
 		if hasWorkspace {
 			profiles := []any{}
@@ -645,4 +650,23 @@ func (c *Coordinator) configureContinuation(value, body map[string]any) error {
 		efforts["implement"] = effort
 	}
 	return nil
+}
+
+// keptSettings lists the settings each still-selected repository already has on a task.
+func keptSettings(entries, selected []any) []any {
+	settings := []any{}
+	for _, item := range entries {
+		repository := object(object(item)["repository"])
+		if !slices.Contains(selected, repository["id"]) {
+			continue
+		}
+		setting := map[string]any{"id": repository["id"]}
+		for _, key := range []string{"cwd", "checks", "setup", "instructions", "verificationMode"} {
+			if repository[key] != nil {
+				setting[key] = repository[key]
+			}
+		}
+		settings = append(settings, setting)
+	}
+	return settings
 }
